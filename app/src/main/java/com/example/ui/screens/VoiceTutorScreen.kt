@@ -1,13 +1,23 @@
 package com.example.ui.screens
 
 import android.Manifest
+import android.content.Context
 import android.content.pm.PackageManager
+import android.graphics.Bitmap
+import android.graphics.Canvas as AndroidCanvas
+import android.graphics.ImageDecoder
+import android.graphics.Paint as AndroidPaint
+import android.net.Uri
+import android.os.Build
+import android.provider.MediaStore
+import android.provider.OpenableColumns
 import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloat
@@ -22,6 +32,7 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -34,6 +45,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -43,16 +55,25 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Send
+import androidx.compose.material.icons.rounded.AttachFile
 import androidx.compose.material.icons.rounded.CallEnd
+import androidx.compose.material.icons.rounded.CastForEducation
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Description
 import androidx.compose.material.icons.rounded.Menu
 import androidx.compose.material.icons.rounded.Mic
+import androidx.compose.material.icons.rounded.PhotoCamera
+import androidx.compose.material.icons.rounded.PhotoLibrary
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Stop
+import androidx.compose.material.icons.rounded.Subtitles
 import androidx.compose.material.icons.rounded.VolumeOff
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilledTonalIconButton
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -66,32 +87,55 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
+import androidx.core.content.FileProvider
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.core.audio.NoviqAudioFeedback
 import com.example.core.haptics.LocalNoviqHaptics
 import com.example.data.model.MessageSender
 import com.example.data.model.QuotaUsageMode
 import com.example.data.model.SubjectArea
+import com.example.data.repository.GeminiLiveVoice
 import com.example.data.repository.VoiceProfile
+import com.example.ui.components.ExpressiveFloatingPillBar
+import com.example.ui.components.ProgressiveBlurScrim
 import com.example.ui.components.QuotaLimitBanner
 import com.example.ui.components.QuotaStatusPill
-import com.example.ui.components.WaterDropRippleIndicator
+import com.example.ui.components.SoftReliefSurface
+import com.example.ui.components.UsageStatisticsSheet
+import com.example.ui.components.progressiveEdgeMask
+import com.example.ui.viewmodel.VoiceTurnItem
 import com.example.ui.viewmodel.VoiceViewModel
+import com.example.voice.HeyNoviqWakeState
 import com.example.voice.VoiceCallState
 import com.example.voice.VoiceTutorController
+import kotlinx.coroutines.launch
+import java.io.File
+import kotlin.math.PI
+import kotlin.math.abs
+import kotlin.math.sin
 
 @Composable
 fun VoiceTutorScreen(
@@ -99,13 +143,22 @@ fun VoiceTutorScreen(
     voiceSpeechRate: Float,
     voiceProfile: VoiceProfile = VoiceProfile.SERENA,
     voiceName: String = "",
+    liveVoicePreset: GeminiLiveVoice = GeminiLiveVoice.KORE,
+    liveVoiceSpeechRate: Float = 1.0f,
+    liveVoiceName: String = "",
+    liveCaptionsEnabled: Boolean = true,
+    onToggleCaptions: (Boolean) -> Unit = {},
     reduceMotion: Boolean,
     responseRippleSoundEnabled: Boolean = false,
+    autoListenOnWake: Boolean = false,
+    onConsumeAutoListen: () -> Unit = {},
     onOpenDrawer: () -> Unit = {},
+    onEndVoiceSession: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
     val haptics = LocalNoviqHaptics.current
+    val uiScope = rememberCoroutineScope()
 
     val callState by viewModel.callState.collectAsStateWithLifecycle()
     val selectedSubject by viewModel.selectedSubject.collectAsStateWithLifecycle()
@@ -114,6 +167,9 @@ fun VoiceTutorScreen(
     val amplitude by viewModel.amplitude.collectAsStateWithLifecycle()
     val statusMessage by viewModel.statusMessage.collectAsStateWithLifecycle()
     val todayUsage by viewModel.todayUsage.collectAsStateWithLifecycle()
+    val attachedImage by viewModel.attachedImage.collectAsStateWithLifecycle()
+    val attachedContextLabel by viewModel.attachedContextLabel.collectAsStateWithLifecycle()
+    val isScreenShareActive by viewModel.isScreenShareActive.collectAsStateWithLifecycle()
 
     var hasAudioPermission by remember {
         mutableStateOf(
@@ -124,7 +180,10 @@ fun VoiceTutorScreen(
         )
     }
 
+    var pendingCameraUri by remember { mutableStateOf<Uri?>(null) }
+    var boardNotesText by remember { mutableStateOf("") }
     var fallbackText by remember { mutableStateOf("") }
+    var showUsageSheet by remember { mutableStateOf(false) }
 
     val voiceController = remember(context) {
         lateinit var controller: VoiceTutorController
@@ -147,17 +206,28 @@ fun VoiceTutorScreen(
         controller
     }
 
-    LaunchedEffect(voiceSpeechRate, voiceProfile, voiceName) {
+    LaunchedEffect(liveVoiceSpeechRate, liveVoicePreset, liveVoiceName, voiceSpeechRate, voiceProfile, voiceName) {
         voiceController.setVoiceConfig(
-            rate = voiceSpeechRate,
-            pitch = voiceProfile.pitch,
-            voiceName = voiceName
+            rate = liveVoiceSpeechRate.takeIf { it > 0f } ?: voiceSpeechRate,
+            pitch = liveVoicePreset.pitch,
+            voiceName = liveVoiceName.ifBlank { voiceName }
         )
     }
 
     DisposableEffect(voiceController) {
+        HeyNoviqWakeState.setInAppMicBusy(true)
         onDispose {
+            HeyNoviqWakeState.setInAppMicBusy(false)
             voiceController.release()
+        }
+    }
+
+    LaunchedEffect(autoListenOnWake, hasAudioPermission) {
+        if (autoListenOnWake) {
+            onConsumeAutoListen()
+            if (hasAudioPermission && viewModel.checkVoiceLimitBeforeListening()) {
+                voiceController.startListening()
+            }
         }
     }
 
@@ -167,6 +237,7 @@ fun VoiceTutorScreen(
         hasAudioPermission = granted
         if (granted) {
             if (viewModel.checkVoiceLimitBeforeListening()) {
+                uiScope.launch { NoviqAudioFeedback.playDictationCue(starting = true) }
                 voiceController.startListening()
             }
         } else {
@@ -174,9 +245,69 @@ fun VoiceTutorScreen(
         }
     }
 
+    val takePictureLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.TakePicture()
+    ) { success ->
+        val uri = pendingCameraUri
+        if (success && uri != null) {
+            decodeVoiceBitmapFromUri(context, uri)?.let { bmp ->
+                viewModel.attachImage(bmp, "Foto de cámara")
+            }
+        }
+        pendingCameraUri = null
+    }
+
+    fun launchCameraCapture() {
+        val cacheDir = File(context.cacheDir, "voice_camera").apply { mkdirs() }
+        val imageFile = File(cacheDir, "voice_capture_${System.currentTimeMillis()}.jpg")
+        val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", imageFile)
+        pendingCameraUri = uri
+        takePictureLauncher.launch(uri)
+    }
+
+    val cameraPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        if (granted) {
+            launchCameraCapture()
+        } else {
+            viewModel.onSpeechError("Activa el permiso de cámara para compartir tu cuaderno en Voz en vivo.")
+        }
+    }
+
+    val photoPickerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.PickVisualMedia()
+    ) { uri: Uri? ->
+        if (uri != null) {
+            decodeVoiceBitmapFromUri(context, uri)?.let { bmp ->
+                viewModel.attachImage(bmp, "Foto de galería")
+            }
+        }
+    }
+
+    val documentPickerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri: Uri? ->
+        if (uri != null) {
+            val displayName = resolveDocumentDisplayName(context, uri)
+            val mimeType = context.contentResolver.getType(uri).orEmpty()
+            if (mimeType.startsWith("image/")) {
+                decodeVoiceBitmapFromUri(context, uri)?.let { bmp ->
+                    viewModel.attachImage(bmp, "Archivo: $displayName")
+                }
+            } else {
+                val snippet = readReadableTextSnippet(context, uri)
+                viewModel.attachDocumentContext(
+                    label = displayName,
+                    summary = snippet.ifBlank { "Documento compartido ($displayName, tipo $mimeType)." }
+                )
+            }
+        }
+    }
+
     val listState = rememberLazyListState()
     LaunchedEffect(turns.size) {
-        if (turns.isNotEmpty()) {
+        if (turns.isNotEmpty() && !liveCaptionsEnabled) {
             listState.animateScrollToItem(turns.size - 1)
         }
     }
@@ -193,64 +324,108 @@ fun VoiceTutorScreen(
         }
     }
 
-    Column(
-        modifier = modifier
-            .fillMaxSize()
-            .padding(horizontal = 16.dp),
-        horizontalAlignment = Alignment.CenterHorizontally
+    Box(
+        modifier = modifier.fillMaxSize(),
+        contentAlignment = Alignment.TopCenter
     ) {
+        ProgressiveBlurScrim(
+            isTop = true,
+            height = 84.dp,
+            modifier = Modifier.align(Alignment.TopCenter)
+        )
+        ProgressiveBlurScrim(
+            isTop = false,
+            height = 56.dp,
+            modifier = Modifier.align(Alignment.BottomCenter)
+        )
+
         Column(
             modifier = Modifier
                 .widthIn(max = 720.dp)
-                .fillMaxSize(),
+                .fillMaxSize()
+                .padding(horizontal = 16.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            // Header with Hamburger Menu
-            Row(
+            // Floating M3 Expressive Header with Hamburger Menu & Clickable Usage Pill
+            ExpressiveFloatingPillBar(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(top = 6.dp, bottom = 6.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
+                    .padding(top = 6.dp, bottom = 8.dp)
             ) {
                 Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 6.dp, vertical = 4.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    IconButton(
-                        onClick = {
-                            haptics.tap()
-                            onOpenDrawer()
-                        },
-                        modifier = Modifier
-                            .minimumInteractiveComponentSize()
-                            .testTag("voice_open_drawer_button")
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Menu,
-                            contentDescription = "Abrir menú lateral"
-                        )
+                        IconButton(
+                            onClick = {
+                                haptics.tap()
+                                onOpenDrawer()
+                            },
+                            modifier = Modifier
+                                .minimumInteractiveComponentSize()
+                                .testTag("voice_open_drawer_button")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Menu,
+                                contentDescription = "Abrir menú lateral"
+                            )
+                        }
+                        Column {
+                            Text(
+                                text = "Voz en vivo",
+                                style = MaterialTheme.typography.titleLarge,
+                                fontWeight = FontWeight.ExtraBold
+                            )
+                            Text(
+                                text = "${liveVoicePreset.label} · ${todayUsage.recommendedVoiceTier.displayName}",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
                     }
-                    Column {
-                        Text(
-                            text = "Voz en vivo",
-                            style = MaterialTheme.typography.titleLarge,
-                            fontWeight = FontWeight.ExtraBold
+
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        FilterChip(
+                            selected = liveCaptionsEnabled,
+                            onClick = {
+                                haptics.tap()
+                                onToggleCaptions(!liveCaptionsEnabled)
+                            },
+                            leadingIcon = {
+                                Icon(
+                                    imageVector = Icons.Rounded.Subtitles,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                            },
+                            label = {
+                                Text(
+                                    text = if (liveCaptionsEnabled) "Subtítulos" else "Chat",
+                                    style = MaterialTheme.typography.labelSmall
+                                )
+                            },
+                            modifier = Modifier.testTag("voice_captions_toggle")
                         )
-                        Text(
-                            text = "${voiceProfile.label} · ${todayUsage.recommendedVoiceTier.displayName}",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
+
+                        val usedPct = todayUsage.displayedUsedPercent()
+                        QuotaStatusPill(
+                            label = "Uso",
+                            usedPercent = usedPct,
+                            isWarning = usedPct >= 85 || !todayUsage.isModeAvailable(QuotaUsageMode.VOICE),
+                            onClick = { showUsageSheet = true }
                         )
                     }
                 }
-
-                val usedPct = todayUsage.displayedUsedPercent()
-                QuotaStatusPill(
-                    label = "Uso",
-                    usedPercent = usedPct,
-                    isWarning = usedPct >= 85 || !todayUsage.isModeAvailable(QuotaUsageMode.VOICE)
-                )
             }
 
             // Subject Selector
@@ -279,16 +454,17 @@ fun VoiceTutorScreen(
                 }
             }
 
-            Spacer(modifier = Modifier.height(10.dp))
+            Spacer(modifier = Modifier.height(6.dp))
 
-            // Voice Orb & State Indicator
-            VoiceStudyOrb(
+            // Fluid Multi-Harmonic Audio Wave Visualizer (replaces static circle orb)
+            VoiceAudioWaveVisualizer(
                 callState = effectiveState,
                 amplitude = amplitude,
-                reduceMotion = reduceMotion
+                reduceMotion = reduceMotion,
+                modifier = Modifier.testTag("voice_audio_wave_visualizer")
             )
 
-            Spacer(modifier = Modifier.height(8.dp))
+            Spacer(modifier = Modifier.height(6.dp))
 
             val stateContainerColor by animateColorAsState(
                 targetValue = when (effectiveState) {
@@ -336,20 +512,194 @@ fun VoiceTutorScreen(
                         style = MaterialTheme.typography.labelLarge,
                         fontWeight = FontWeight.SemiBold,
                         modifier = Modifier
-                            .padding(horizontal = 16.dp, vertical = 7.dp)
+                            .padding(horizontal = 16.dp, vertical = 6.dp)
                             .testTag("voice_state_badge")
                     )
                 }
             }
 
-            if (partialTranscript.isNotBlank()) {
-                Text(
-                    text = "“$partialTranscript”",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.primary,
-                    textAlign = TextAlign.Center,
-                    modifier = Modifier.padding(top = 8.dp, start = 16.dp, end = 16.dp)
+            // In-Call Multimodal Share Strip: Cámara, Fotos, Archivos/Drive, Pantalla/Pizarra
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState())
+                    .padding(top = 8.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                FilterChip(
+                    selected = false,
+                    onClick = {
+                        haptics.tap()
+                        val granted = ContextCompat.checkSelfPermission(
+                            context,
+                            Manifest.permission.CAMERA
+                        ) == PackageManager.PERMISSION_GRANTED
+                        if (granted) {
+                            launchCameraCapture()
+                        } else {
+                            cameraPermissionLauncher.launch(Manifest.permission.CAMERA)
+                        }
+                    },
+                    leadingIcon = {
+                        Icon(Icons.Rounded.PhotoCamera, contentDescription = null, modifier = Modifier.size(16.dp))
+                    },
+                    label = { Text("Cámara", style = MaterialTheme.typography.labelMedium) },
+                    modifier = Modifier.testTag("voice_share_camera_button")
                 )
+                FilterChip(
+                    selected = false,
+                    onClick = {
+                        haptics.tap()
+                        photoPickerLauncher.launch(
+                            PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                        )
+                    },
+                    leadingIcon = {
+                        Icon(Icons.Rounded.PhotoLibrary, contentDescription = null, modifier = Modifier.size(16.dp))
+                    },
+                    label = { Text("Fotos", style = MaterialTheme.typography.labelMedium) },
+                    modifier = Modifier.testTag("voice_share_photos_button")
+                )
+                FilterChip(
+                    selected = false,
+                    onClick = {
+                        haptics.tap()
+                        documentPickerLauncher.launch(arrayOf("application/pdf", "text/*", "image/*"))
+                    },
+                    leadingIcon = {
+                        Icon(Icons.Rounded.AttachFile, contentDescription = null, modifier = Modifier.size(16.dp))
+                    },
+                    label = { Text("Archivos / Drive", style = MaterialTheme.typography.labelMedium) },
+                    modifier = Modifier.testTag("voice_share_files_button")
+                )
+                FilterChip(
+                    selected = isScreenShareActive,
+                    onClick = {
+                        haptics.tap()
+                        viewModel.toggleScreenShare()
+                    },
+                    leadingIcon = {
+                        Icon(Icons.Rounded.CastForEducation, contentDescription = null, modifier = Modifier.size(16.dp))
+                    },
+                    label = { Text("Pantalla / Pizarra", style = MaterialTheme.typography.labelMedium) },
+                    modifier = Modifier.testTag("voice_share_screen_button")
+                )
+            }
+
+            // Interactive Screen / Whiteboard Share Panel
+            AnimatedVisibility(
+                visible = isScreenShareActive,
+                enter = fadeIn() + expandVertically(),
+                exit = fadeOut() + shrinkVertically()
+            ) {
+                SoftReliefSurface(
+                    shape = RoundedCornerShape(16.dp),
+                    elevation = 3.dp,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 8.dp)
+                ) {
+                    Column(
+                        modifier = Modifier.padding(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Text(
+                            text = "Pizarra de estudio compartida",
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                        OutlinedTextField(
+                            value = boardNotesText,
+                            onValueChange = { boardNotesText = it },
+                            placeholder = {
+                                Text(
+                                    "Escribe la ecuación, ejercicio o apunte que estás viendo para que Noviq lo analice contigo…",
+                                    style = MaterialTheme.typography.bodySmall
+                                )
+                            },
+                            minLines = 2,
+                            maxLines = 4,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End)
+                        ) {
+                            FilledTonalButton(
+                                onClick = {
+                                    val textToBoard = boardNotesText.trim().ifBlank {
+                                        "Tema actual: ${selectedSubject.displayName}"
+                                    }
+                                    val boardBitmap = renderStudyBoardBitmap(
+                                        subjectName = selectedSubject.displayName,
+                                        boardText = textToBoard
+                                    )
+                                    viewModel.attachImage(boardBitmap, "Pizarra compartida")
+                                    haptics.confirm()
+                                }
+                            ) {
+                                Text("Compartir vista con Noviq")
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Attached Image or Document Badge
+            AnimatedVisibility(
+                visible = attachedImage != null || !attachedContextLabel.isNullOrBlank(),
+                enter = fadeIn() + expandVertically(),
+                exit = fadeOut() + shrinkVertically()
+            ) {
+                SoftReliefSurface(
+                    shape = RoundedCornerShape(14.dp),
+                    elevation = 2.dp,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 6.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        val bmp = attachedImage
+                        if (bmp != null) {
+                            Image(
+                                bitmap = bmp.asImageBitmap(),
+                                contentDescription = "Material visual compartido",
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier
+                                    .size(42.dp)
+                                    .clip(RoundedCornerShape(8.dp))
+                            )
+                        } else {
+                            Icon(
+                                imageVector = Icons.Rounded.Description,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary
+                            )
+                        }
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = attachedContextLabel ?: "Material compartido",
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Text(
+                                text = "Noviq lo usará en tu siguiente pregunta por voz",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        IconButton(onClick = { viewModel.clearAttachment() }) {
+                            Icon(Icons.Rounded.Close, contentDescription = "Quitar material compartido")
+                        }
+                    }
+                }
             }
 
             AnimatedVisibility(
@@ -359,12 +709,12 @@ fun VoiceTutorScreen(
             ) {
                 Column {
                     if (effectiveState == VoiceCallState.LIMIT_REACHED) {
-                        Spacer(modifier = Modifier.height(10.dp))
+                        Spacer(modifier = Modifier.height(8.dp))
                         QuotaLimitBanner(
                             message = statusMessage ?: todayUsage.friendlyVoiceLimitMessage()
                         )
                     } else if (statusMessage != null) {
-                        Spacer(modifier = Modifier.height(8.dp))
+                        Spacer(modifier = Modifier.height(6.dp))
                         Surface(
                             shape = RoundedCornerShape(14.dp),
                             color = MaterialTheme.colorScheme.surfaceVariant,
@@ -375,21 +725,31 @@ fun VoiceTutorScreen(
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 textAlign = TextAlign.Center,
-                                modifier = Modifier.padding(12.dp)
+                                modifier = Modifier.padding(10.dp)
                             )
                         }
                     }
                 }
             }
 
-            // Transcript History
+            // Live Captions Stage (default) OR Transcript History when captions are toggled off
             Box(
                 modifier = Modifier
                     .weight(1f)
                     .fillMaxWidth()
                     .padding(vertical = 8.dp)
             ) {
-                if (turns.isEmpty()) {
+                if (liveCaptionsEnabled) {
+                    LiveCaptionsStage(
+                        turns = turns,
+                        partialTranscript = partialTranscript,
+                        subject = selectedSubject,
+                        callState = effectiveState,
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .testTag("voice_live_captions_stage")
+                    )
+                } else if (turns.isEmpty()) {
                     Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                         Text(
                             text = "Toca el micrófono para preguntarle en voz alta a Noviq sobre ${selectedSubject.displayName}.",
@@ -402,9 +762,11 @@ fun VoiceTutorScreen(
                 } else {
                     LazyColumn(
                         state = listState,
-                        contentPadding = PaddingValues(vertical = 4.dp),
+                        contentPadding = PaddingValues(vertical = 10.dp),
                         verticalArrangement = Arrangement.spacedBy(8.dp),
-                        modifier = Modifier.fillMaxSize()
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .progressiveEdgeMask(topFadeDp = 18.dp, bottomFadeDp = 18.dp)
                     ) {
                         items(turns) { turn ->
                             val isUser = turn.sender == MessageSender.USER
@@ -437,7 +799,7 @@ fun VoiceTutorScreen(
                 }
             }
 
-            // Optional typed turn fallback if speech recognizer isn't available on emulator
+            // Optional typed turn fallback if speech recognizer isn't available on device/emulator
             if (!voiceController.isRecognitionAvailable && effectiveState != VoiceCallState.LIMIT_REACHED) {
                 Row(
                     modifier = Modifier
@@ -472,7 +834,7 @@ fun VoiceTutorScreen(
                 }
             }
 
-            // Call Control Bar
+            // Call Control Bar: Mute, Mic, Reset, and Explicit Finalizar
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -488,12 +850,29 @@ fun VoiceTutorScreen(
                     },
                     enabled = effectiveState == VoiceCallState.SPEAKING,
                     modifier = Modifier
-                        .size(52.dp)
+                        .size(48.dp)
                         .testTag("voice_mute_button")
                 ) {
                     Icon(
                         imageVector = Icons.Rounded.VolumeOff,
                         contentDescription = "Silenciar voz de Noviq"
+                    )
+                }
+
+                FilledTonalIconButton(
+                    onClick = {
+                        haptics.tap()
+                        voiceController.stopListening()
+                        voiceController.stopSpeaking()
+                        viewModel.clearConversation()
+                    },
+                    modifier = Modifier
+                        .size(48.dp)
+                        .testTag("voice_reset_button")
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Refresh,
+                        contentDescription = "Reiniciar conversación de voz"
                     )
                 }
 
@@ -517,7 +896,7 @@ fun VoiceTutorScreen(
                     color = micContainerColor,
                     shadowElevation = 4.dp,
                     modifier = Modifier
-                        .size(72.dp)
+                        .size(70.dp)
                         .scale(micScale)
                 ) {
                     IconButton(
@@ -525,11 +904,13 @@ fun VoiceTutorScreen(
                             haptics.confirm()
                             when (effectiveState) {
                                 VoiceCallState.LISTENING -> {
+                                    uiScope.launch { NoviqAudioFeedback.playDictationCue(starting = false) }
                                     voiceController.stopListening()
                                 }
                                 VoiceCallState.SPEAKING -> {
                                     voiceController.stopSpeaking()
                                     if (viewModel.checkVoiceLimitBeforeListening()) {
+                                        uiScope.launch { NoviqAudioFeedback.playDictationCue(starting = true) }
                                         voiceController.startListening()
                                     }
                                 }
@@ -539,6 +920,7 @@ fun VoiceTutorScreen(
                                     if (!hasAudioPermission) {
                                         permissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
                                     } else if (viewModel.checkVoiceLimitBeforeListening()) {
+                                        uiScope.launch { NoviqAudioFeedback.playDictationCue(starting = true) }
                                         voiceController.startListening()
                                     }
                                 }
@@ -566,101 +948,385 @@ fun VoiceTutorScreen(
                             } else {
                                 Color.White
                             },
-                            modifier = Modifier.size(32.dp)
+                            modifier = Modifier.size(30.dp)
                         )
                     }
                 }
 
-                FilledTonalIconButton(
+                FilledTonalButton(
                     onClick = {
+                        haptics.confirm()
                         voiceController.stopListening()
                         voiceController.stopSpeaking()
                         viewModel.clearConversation()
+                        onEndVoiceSession()
                     },
+                    colors = ButtonDefaults.filledTonalButtonColors(
+                        containerColor = MaterialTheme.colorScheme.errorContainer,
+                        contentColor = MaterialTheme.colorScheme.onErrorContainer
+                    ),
+                    shape = RoundedCornerShape(24.dp),
                     modifier = Modifier
-                        .size(52.dp)
-                        .testTag("voice_reset_button")
+                        .height(48.dp)
+                        .testTag("voice_end_button")
                 ) {
                     Icon(
-                        imageVector = if (turns.isEmpty()) Icons.Rounded.Refresh else Icons.Rounded.CallEnd,
-                        contentDescription = "Reiniciar llamada de estudio"
+                        imageVector = Icons.Rounded.CallEnd,
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp)
                     )
+                    Spacer(Modifier.width(4.dp))
+                    Text("Finalizar", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
+                }
+            }
+        }
+    }
+
+    if (showUsageSheet) {
+        UsageStatisticsSheet(
+            todayUsage = todayUsage,
+            activeMode = QuotaUsageMode.VOICE,
+            reduceMotion = reduceMotion,
+            onDismiss = { showUsageSheet = false }
+        )
+    }
+}
+
+@Composable
+private fun LiveCaptionsStage(
+    turns: List<VoiceTurnItem>,
+    partialTranscript: String,
+    subject: SubjectArea,
+    callState: VoiceCallState,
+    modifier: Modifier = Modifier
+) {
+    val latestUserText = partialTranscript.takeIf { it.isNotBlank() }
+        ?: turns.lastOrNull { it.sender == MessageSender.USER }?.text
+    val latestNoviqText = turns.lastOrNull { it.sender == MessageSender.TUTOR }?.text
+
+    Box(
+        modifier = modifier.padding(horizontal = 4.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        if (latestUserText.isNullOrBlank() && latestNoviqText.isNullOrBlank()) {
+            SoftReliefSurface(
+                shape = RoundedCornerShape(22.dp),
+                elevation = 2.dp,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(
+                    modifier = Modifier.padding(18.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Text(
+                        text = "Subtítulos automáticos activos",
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                    Text(
+                        text = "Lo que digas y lo que responda Noviq aparecerá aquí al instante mientras practicas ${subject.displayName}.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        textAlign = TextAlign.Center
+                    )
+                }
+            }
+        } else {
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                if (!latestUserText.isNullOrBlank()) {
+                    SoftReliefSurface(
+                        shape = RoundedCornerShape(20.dp),
+                        containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.72f),
+                        elevation = 2.dp,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Text(
+                                text = if (callState == VoiceCallState.LISTENING) "Tú (en vivo)" else "Tú dijiste",
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.onPrimaryContainer
+                            )
+                            Text(
+                                text = "“$latestUserText”",
+                                style = MaterialTheme.typography.bodyLarge,
+                                color = MaterialTheme.colorScheme.onPrimaryContainer
+                            )
+                        }
+                    }
+                }
+
+                if (!latestNoviqText.isNullOrBlank()) {
+                    SoftReliefSurface(
+                        shape = RoundedCornerShape(20.dp),
+                        containerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.94f),
+                        elevation = 4.dp,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Text(
+                                text = if (callState == VoiceCallState.SPEAKING) "Noviq · Hablando" else "Noviq",
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.primary
+                            )
+                            AnimatedContent(
+                                targetState = latestNoviqText,
+                                label = "noviq_live_caption_text"
+                            ) { caption ->
+                                Text(
+                                    text = caption,
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.Medium,
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                            }
+                        }
+                    }
                 }
             }
         }
     }
 }
 
+/**
+ * Fluid multi-harmonic wave visualizer replacing the static circle orb.
+ * Pre-allocates Paths outside Canvas draw loop for smooth 60/120 Hz rendering.
+ */
 @Composable
-private fun VoiceStudyOrb(
+fun VoiceAudioWaveVisualizer(
     callState: VoiceCallState,
     amplitude: Float,
-    reduceMotion: Boolean
+    reduceMotion: Boolean,
+    modifier: Modifier = Modifier
 ) {
     val primary = MaterialTheme.colorScheme.primary
     val tertiary = MaterialTheme.colorScheme.tertiary
+    val secondary = MaterialTheme.colorScheme.secondary
     val error = MaterialTheme.colorScheme.error
+    val neonCyan = Color(0xFF38BDF8)
 
-    val pulse = if (reduceMotion || callState == VoiceCallState.IDLE || callState == VoiceCallState.LIMIT_REACHED) {
-        0.15f
+    val phase = if (reduceMotion) {
+        0.25f
     } else {
-        val transition = rememberInfiniteTransition(label = "voice_orb")
+        val transition = rememberInfiniteTransition(label = "voice_wave_ribbon")
         val anim by transition.animateFloat(
             initialValue = 0f,
             targetValue = 1f,
             animationSpec = infiniteRepeatable(
-                animation = tween(durationMillis = 1400, easing = FastOutSlowInEasing),
-                repeatMode = RepeatMode.Reverse
+                animation = tween(durationMillis = 2200, easing = LinearEasing),
+                repeatMode = RepeatMode.Restart
             ),
-            label = "orb_pulse"
+            label = "wave_phase"
         )
         anim
     }
 
-    val ringColor = when (callState) {
-        VoiceCallState.LISTENING -> primary
+    val intensity by animateFloatAsState(
+        targetValue = when (callState) {
+            VoiceCallState.LISTENING -> (0.48f + amplitude * 0.52f).coerceIn(0.45f, 1f)
+            VoiceCallState.SPEAKING -> 0.85f
+            VoiceCallState.THINKING -> 0.62f
+            VoiceCallState.LIMIT_REACHED, VoiceCallState.ERROR -> 0.25f
+            VoiceCallState.IDLE -> 0.28f
+        },
+        animationSpec = if (reduceMotion) tween(0) else tween(220),
+        label = "wave_intensity"
+    )
+
+    val wavePathA = remember { Path() }
+    val wavePathB = remember { Path() }
+    val wavePathC = remember { Path() }
+
+    val mainColor = when (callState) {
+        VoiceCallState.LISTENING -> neonCyan
         VoiceCallState.SPEAKING -> tertiary
-        VoiceCallState.THINKING -> primary.copy(alpha = 0.7f)
-        VoiceCallState.LIMIT_REACHED,
-        VoiceCallState.ERROR -> error
-        VoiceCallState.IDLE -> primary.copy(alpha = 0.4f)
+        VoiceCallState.THINKING -> secondary
+        VoiceCallState.LIMIT_REACHED, VoiceCallState.ERROR -> error
+        VoiceCallState.IDLE -> primary
     }
 
-    Box(
-        modifier = Modifier.size(148.dp),
-        contentAlignment = Alignment.Center
+    Canvas(
+        modifier = modifier
+            .fillMaxWidth()
+            .height(124.dp)
     ) {
-        if (callState == VoiceCallState.THINKING || callState == VoiceCallState.SPEAKING) {
-            WaterDropRippleIndicator(
-                isActive = true,
-                reduceMotion = reduceMotion,
-                size = 148.dp
-            )
-        } else {
-            Canvas(modifier = Modifier.fillMaxSize()) {
-                val baseRadius = size.minDimension * 0.30f
-                val dynamicBoost = if (callState == VoiceCallState.LISTENING) {
-                    amplitude * size.minDimension * 0.14f
-                } else {
-                    pulse * size.minDimension * 0.08f
-                }
+        val w = size.width
+        val h = size.height
+        val cy = h * 0.5f
 
-                drawCircle(
-                    color = ringColor.copy(alpha = 0.14f),
-                    radius = baseRadius + dynamicBoost + 18f
-                )
-                drawCircle(
-                    color = ringColor.copy(alpha = 0.45f),
-                    radius = baseRadius + dynamicBoost * 0.6f + 6f,
-                    style = Stroke(width = 4f)
-                )
-                drawCircle(
-                    brush = Brush.radialGradient(
-                        colors = listOf(ringColor, ringColor.copy(alpha = 0.72f))
-                    ),
-                    radius = baseRadius
-                )
+        drawCircle(
+            brush = Brush.radialGradient(
+                colors = listOf(
+                    mainColor.copy(alpha = 0.24f * intensity),
+                    primary.copy(alpha = 0.12f * intensity),
+                    Color.Transparent
+                ),
+                center = Offset(w * 0.5f, cy),
+                radius = w * 0.42f
+            ),
+            center = Offset(w * 0.5f, cy),
+            radius = w * 0.42f
+        )
+
+        val barCount = 26
+        val barWidth = (w * 0.68f) / (barCount * 1.8f)
+        val startX = w * 0.16f
+        val barSpacing = (w * 0.68f) / barCount
+        for (i in 0 until barCount) {
+            val normX = i / barCount.toFloat()
+            val envelope = sin(normX * PI).toFloat()
+            val harmonic = abs(sin((normX * 4.5f + phase * 2f) * PI)).toFloat()
+            val barHeight = (10f + (h * 0.56f) * intensity * envelope * (0.35f + 0.65f * harmonic))
+            val x = startX + i * barSpacing
+            drawRoundRect(
+                color = mainColor.copy(alpha = 0.22f + 0.25f * envelope),
+                topLeft = Offset(x, cy - barHeight / 2f),
+                size = Size(barWidth, barHeight),
+                cornerRadius = CornerRadius(barWidth / 2f, barWidth / 2f)
+            )
+        }
+
+        fun buildRibbon(path: Path, freq: Float, phaseShift: Float, ampScale: Float) {
+            path.reset()
+            val steps = 56
+            for (step in 0..steps) {
+                val u = step / steps.toFloat()
+                val x = u * w
+                val envelope = sin(u * PI).toFloat()
+                val angle = (u * freq * 2f * PI + phase * 2f * PI + phaseShift).toFloat()
+                val y = cy + sin(angle) * (h * 0.36f) * intensity * ampScale * envelope
+                if (step == 0) path.moveTo(x, y) else path.lineTo(x, y)
             }
         }
+
+        buildRibbon(wavePathA, freq = 2.2f, phaseShift = 0f, ampScale = 1.0f)
+        buildRibbon(wavePathB, freq = 3.1f, phaseShift = 1.9f, ampScale = 0.72f)
+        buildRibbon(wavePathC, freq = 1.6f, phaseShift = 3.4f, ampScale = 0.55f)
+
+        drawPath(
+            path = wavePathC,
+            color = secondary.copy(alpha = 0.45f),
+            style = Stroke(width = 3.dp.toPx(), cap = StrokeCap.Round)
+        )
+        drawPath(
+            path = wavePathB,
+            color = primary.copy(alpha = 0.72f),
+            style = Stroke(width = 3.5.dp.toPx(), cap = StrokeCap.Round)
+        )
+        drawPath(
+            path = wavePathA,
+            brush = Brush.horizontalGradient(listOf(primary, mainColor, tertiary)),
+            style = Stroke(width = 4.5.dp.toPx(), cap = StrokeCap.Round)
+        )
     }
+}
+
+private fun decodeVoiceBitmapFromUri(context: Context, uri: Uri): Bitmap? {
+    return runCatching {
+        val raw = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            val source = ImageDecoder.createSource(context.contentResolver, uri)
+            ImageDecoder.decodeBitmap(source) { decoder, info, _ ->
+                val maxSide = maxOf(info.size.width, info.size.height)
+                if (maxSide > 1280) {
+                    val ratio = 1280f / maxSide.toFloat()
+                    decoder.setTargetSize(
+                        (info.size.width * ratio).toInt().coerceAtLeast(1),
+                        (info.size.height * ratio).toInt().coerceAtLeast(1)
+                    )
+                }
+                decoder.isMutableRequired = true
+            }
+        } else {
+            @Suppress("DEPRECATION")
+            MediaStore.Images.Media.getBitmap(context.contentResolver, uri)
+        }
+        val maxDim = maxOf(raw.width, raw.height)
+        if (maxDim > 1280) {
+            val scale = 1280f / maxDim.toFloat()
+            Bitmap.createScaledBitmap(
+                raw,
+                (raw.width * scale).toInt().coerceAtLeast(1),
+                (raw.height * scale).toInt().coerceAtLeast(1),
+                true
+            )
+        } else {
+            raw
+        }
+    }.getOrNull()
+}
+
+private fun resolveDocumentDisplayName(context: Context, uri: Uri): String {
+    return runCatching {
+        context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { cursor ->
+            if (cursor.moveToFirst()) {
+                val idx = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+                if (idx >= 0) cursor.getString(idx) else null
+            } else null
+        }
+    }.getOrNull()?.takeIf { it.isNotBlank() } ?: uri.lastPathSegment.orEmpty().ifBlank { "Archivo compartido" }
+}
+
+private fun readReadableTextSnippet(context: Context, uri: Uri): String {
+    return runCatching {
+        context.contentResolver.openInputStream(uri)?.use { stream ->
+            val bytes = stream.readNBytes(2048)
+            val decoded = String(bytes, Charsets.UTF_8)
+            val printable = decoded.count { it.isLetterOrDigit() || it.isWhitespace() || it in ".,;:+-=()/*" }
+            if (decoded.isNotEmpty() && printable.toFloat() / decoded.length.toFloat() > 0.72f) {
+                decoded.trim().take(1200)
+            } else {
+                ""
+            }
+        }.orEmpty()
+    }.getOrDefault("")
+}
+
+private fun renderStudyBoardBitmap(subjectName: String, boardText: String): Bitmap {
+    val bmp = Bitmap.createBitmap(720, 420, Bitmap.Config.ARGB_8888)
+    val canvas = AndroidCanvas(bmp)
+    canvas.drawColor(android.graphics.Color.rgb(15, 23, 42))
+
+    val headerPaint = AndroidPaint(AndroidPaint.ANTI_ALIAS_FLAG).apply {
+        color = android.graphics.Color.rgb(56, 189, 248)
+        textSize = 28f
+        isFakeBoldText = true
+    }
+    canvas.drawText("Pizarra Noviq · $subjectName", 36f, 58f, headerPaint)
+
+    val linePaint = AndroidPaint(AndroidPaint.ANTI_ALIAS_FLAG).apply {
+        color = android.graphics.Color.argb(90, 56, 189, 248)
+        strokeWidth = 2f
+    }
+    canvas.drawLine(36f, 76f, 684f, 76f, linePaint)
+
+    val bodyPaint = AndroidPaint(AndroidPaint.ANTI_ALIAS_FLAG).apply {
+        color = android.graphics.Color.WHITE
+        textSize = 26f
+    }
+    val words = boardText.split(Regex("\\s+"))
+    val lines = mutableListOf<String>()
+    var current = StringBuilder()
+    for (word in words) {
+        val candidate = if (current.isEmpty()) word else "$current $word"
+        if (bodyPaint.measureText(candidate) <= 640f) {
+            current = StringBuilder(candidate)
+        } else {
+            lines.add(current.toString())
+            current = StringBuilder(word)
+        }
+    }
+    if (current.isNotEmpty()) lines.add(current.toString())
+
+    var y = 128f
+    lines.take(8).forEach { line ->
+        canvas.drawText(line, 36f, y, bodyPaint)
+        y += 38f
+    }
+    return bmp
 }

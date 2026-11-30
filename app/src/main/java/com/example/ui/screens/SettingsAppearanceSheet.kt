@@ -66,7 +66,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
-import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
@@ -89,6 +89,8 @@ import com.example.data.repository.VisualVariant
 import com.example.data.repository.WallpaperCategory
 import com.example.data.repository.WallpaperPreset
 import com.example.ui.components.NoviqLogoBadge
+import com.example.ui.components.PreloadedWallpaperCanvas
+import com.example.ui.theme.LocalIsDarkTheme
 import com.example.ui.viewmodel.SettingsViewModel
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -133,9 +135,10 @@ fun SettingsAppearanceSheetContent(
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
         Text(
-            text = "Apariencia y Liquid Glass",
+            text = "Apariencia, fondos y fuentes",
             style = MaterialTheme.typography.titleLarge,
-            fontWeight = FontWeight.Bold
+            fontWeight = FontWeight.Bold,
+            color = MaterialTheme.colorScheme.onSurface
         )
 
         // Theme Mode + Dynamic Color
@@ -188,9 +191,9 @@ fun SettingsAppearanceSheetContent(
 
         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f))
 
-        // 8 Icon Styles (including classic B/W options)
+        // 8 Icon Styles (actual launcher icon + in-app badge)
         Text(
-            text = "Estilo de ícono Noviq (8 variantes)",
+            text = "Estilo de ícono Noviq (app y pantalla de inicio)",
             style = MaterialTheme.typography.titleSmall,
             fontWeight = FontWeight.Bold,
             color = MaterialTheme.colorScheme.primary
@@ -220,12 +223,16 @@ fun SettingsAppearanceSheetContent(
                 Surface(
                     shape = RoundedCornerShape(16.dp),
                     color = cardBg,
+                    contentColor = if (selected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface,
                     border = if (selected) BorderStroke(2.dp, MaterialTheme.colorScheme.primary) else null,
                     modifier = Modifier
                         .weight(1f, fill = true)
                         .widthIn(min = 140.dp)
                         .scale(cardScale)
-                        .clickable { viewModel.setIconStyle(iconOption) }
+                        .clickable {
+                            haptics.tap()
+                            viewModel.setIconStyle(iconOption)
+                        }
                         .testTag("icon_style_${iconOption.name.lowercase()}")
                 ) {
                     Row(
@@ -252,7 +259,11 @@ fun SettingsAppearanceSheetContent(
                             Text(
                                 text = iconOption.subtitle,
                                 style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                color = if (selected) {
+                                    MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.85f)
+                                } else {
+                                    MaterialTheme.colorScheme.onSurfaceVariant
+                                },
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
@@ -298,6 +309,7 @@ fun SettingsAppearanceSheetContent(
                     } else {
                         MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f)
                     },
+                    contentColor = if (selected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface,
                     border = if (selected) BorderStroke(2.dp, MaterialTheme.colorScheme.primary) else null,
                     modifier = Modifier
                         .weight(1f, fill = true)
@@ -332,7 +344,11 @@ fun SettingsAppearanceSheetContent(
                             Text(
                                 text = variant.subtitle,
                                 style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                color = if (selected) {
+                                    MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.85f)
+                                } else {
+                                    MaterialTheme.colorScheme.onSurfaceVariant
+                                },
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
@@ -344,9 +360,9 @@ fun SettingsAppearanceSheetContent(
 
         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f))
 
-        // Backgrounds + 30 Preloaded Wallpapers across 5 Categories
+        // Backgrounds + 36 Preloaded Wallpapers across 6 Categories
         Text(
-            text = "Fondos y galería preinstalada (30 estilos)",
+            text = "Fondos y galería preinstalada (36 estilos)",
             style = MaterialTheme.typography.titleSmall,
             fontWeight = FontWeight.Bold,
             color = MaterialTheme.colorScheme.primary
@@ -403,6 +419,7 @@ fun SettingsAppearanceSheetContent(
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
 
+        val isDark = LocalIsDarkTheme.current
         FlowRow(
             horizontalArrangement = Arrangement.spacedBy(10.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
@@ -414,34 +431,45 @@ fun SettingsAppearanceSheetContent(
                     prefs.wallpaperPreset == preset
                 Surface(
                     shape = RoundedCornerShape(16.dp),
-                    border = if (isSelected) BorderStroke(2.5.dp, MaterialTheme.colorScheme.primary) else null,
+                    color = MaterialTheme.colorScheme.surface,
+                    contentColor = MaterialTheme.colorScheme.onSurface,
+                    tonalElevation = 2.dp,
+                    border = if (isSelected) BorderStroke(2.5.dp, MaterialTheme.colorScheme.primary) else BorderStroke(
+                        1.dp,
+                        MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)
+                    ),
                     modifier = Modifier
                         .weight(1f, fill = true)
                         .widthIn(min = 96.dp)
-                        .clickable { viewModel.setWallpaperPreset(preset) }
+                        .shadow(
+                            elevation = if (isSelected) 8.dp else 4.dp,
+                            shape = RoundedCornerShape(16.dp)
+                        )
+                        .clickable {
+                            haptics.tap()
+                            viewModel.setWallpaperPreset(preset)
+                        }
                         .testTag("wallpaper_preset_${preset.name.lowercase()}")
                 ) {
                     Column {
                         Box(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .height(54.dp)
-                                .background(
-                                    Brush.linearGradient(
-                                        colors = listOf(
-                                            Color(preset.primaryHex),
-                                            Color(preset.secondaryHex),
-                                            Color(preset.accentHex)
-                                        )
-                                    )
-                                ),
+                                .height(64.dp),
                             contentAlignment = Alignment.TopEnd
                         ) {
+                            PreloadedWallpaperCanvas(
+                                preset = preset,
+                                phase = 0.65f,
+                                isDark = isDark,
+                                baseBackground = MaterialTheme.colorScheme.surface,
+                                isThumbnail = true
+                            )
                             if (isSelected) {
                                 Icon(
                                     imageVector = Icons.Rounded.CheckCircle,
                                     contentDescription = "Fondo activo",
-                                    tint = Color.White,
+                                    tint = MaterialTheme.colorScheme.primary,
                                     modifier = Modifier.padding(6.dp).size(16.dp)
                                 )
                             }
@@ -450,6 +478,7 @@ fun SettingsAppearanceSheetContent(
                             text = preset.label,
                             style = MaterialTheme.typography.labelSmall,
                             fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                            color = MaterialTheme.colorScheme.onSurface,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp)
@@ -525,41 +554,7 @@ fun SettingsAppearanceSheetContent(
 
         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f))
 
-        // Liquid Glass + Animation Speed + Battery Saver
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween
-        ) {
-            Column(modifier = Modifier.weight(1f)) {
-                Text("Efecto Liquid Glass", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
-                Text(
-                    text = "Superficies translúcidas con brillo especular y desenfoque.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
-            Switch(
-                checked = prefs.liquidGlassEnabled,
-                onCheckedChange = { viewModel.setLiquidGlassEnabled(it) },
-                modifier = Modifier.testTag("liquid_glass_switch")
-            )
-        }
-
-        AnimatedVisibility(visible = prefs.liquidGlassEnabled) {
-            Column {
-                Text(
-                    text = "Intensidad de desenfoque: ${(prefs.liquidGlassBlur * 100).toInt()}%",
-                    style = MaterialTheme.typography.labelLarge
-                )
-                Slider(
-                    value = prefs.liquidGlassBlur,
-                    onValueChange = { viewModel.setLiquidGlassBlur(it) },
-                    valueRange = 0.15f..1f
-                )
-            }
-        }
-
+        // Clean 3D Depth & Motion Controls (Liquid Glass removed for crisp 3D shadows)
         Text("Velocidad de animaciones", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -738,7 +733,11 @@ fun SettingsAppearanceSheetContent(
                         Text(
                             text = fontOption.subtitle,
                             style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            color = if (selected) {
+                                MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.85f)
+                            } else {
+                                MaterialTheme.colorScheme.onSurfaceVariant
+                            },
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
@@ -797,7 +796,11 @@ fun SettingsAppearanceSheetContent(
                             Text(
                                 text = pack.subtitle,
                                 style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                color = if (isSelected) {
+                                    MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.85f)
+                                } else {
+                                    MaterialTheme.colorScheme.onSurfaceVariant
+                                },
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )

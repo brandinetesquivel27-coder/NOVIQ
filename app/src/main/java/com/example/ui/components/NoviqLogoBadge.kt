@@ -36,7 +36,7 @@ import com.example.ui.theme.LocalIsDarkTheme
 @Composable
 fun NoviqLogoBadge(
     variant: VisualVariant,
-    iconStyle: IconMonochromeStyle = IconMonochromeStyle.AUTO_CONTRAST,
+    iconStyle: IconMonochromeStyle = IconMonochromeStyle.CRISTAL,
     isSelected: Boolean = false,
     reduceMotion: Boolean = false,
     modifier: Modifier = Modifier,
@@ -44,37 +44,28 @@ fun NoviqLogoBadge(
     cornerRadius: Dp = 14.dp
 ) {
     val isDark = LocalIsDarkTheme.current
-    val resolvedLightBg = when (iconStyle) {
-        IconMonochromeStyle.WHITE -> true
-        IconMonochromeStyle.AUTO_CONTRAST -> !isDark
-        else -> false
-    }
+    val resolvedLightBg = iconStyle == IconMonochromeStyle.CLARO || (iconStyle == IconMonochromeStyle.SIMPLE && !isDark)
 
     val targetContainer = when (iconStyle) {
-        IconMonochromeStyle.BLACK -> Color(0xFF0A0A0C)
-        IconMonochromeStyle.WHITE -> Color(0xFFFFFFFF)
-        IconMonochromeStyle.CHARCOAL -> Color(0xFF1E2024)
-        IconMonochromeStyle.AUTO_CONTRAST -> if (resolvedLightBg) Color(0xFFFFFFFF) else Color(0xFF0D0F12)
-        IconMonochromeStyle.NEON_NQ -> Color(0xFF091326)
-        IconMonochromeStyle.CRYSTAL_GLASS -> if (isDark) Color(0xFF1A2538) else Color(0xFFEAF4FF)
-        IconMonochromeStyle.ROYAL_INDIGO -> Color(0xFF1E1B4B)
-        IconMonochromeStyle.EMERALD_STEM -> Color(0xFF064E3B)
+        IconMonochromeStyle.CLARO -> Color(0xFFFFFFFF)
+        IconMonochromeStyle.OSCURO -> Color(0xFF0A0A0C)
+        IconMonochromeStyle.AZUL_NOCHE -> Color(0xFF1E2030)
+        IconMonochromeStyle.DEGRADADO -> Color(0xFF3B82F6)
+        IconMonochromeStyle.GRADIENTE -> Color(0xFF091326)
+        IconMonochromeStyle.CRISTAL -> if (isDark) Color(0xFF1A2538) else Color(0xFFEAF4FF)
+        IconMonochromeStyle.ELEGANTE -> Color(0xFF111827)
+        IconMonochromeStyle.SIMPLE -> if (isDark) Color(0xFF18181B) else Color(0xFFF4F4F5)
     }
 
     val targetBorder = when (iconStyle) {
-        IconMonochromeStyle.BLACK -> if (isSelected) Color.White else Color(0xFF374151)
-        IconMonochromeStyle.WHITE -> if (isSelected) Color(0xFF111111) else Color(0xFFD1D5DB)
-        IconMonochromeStyle.AUTO_CONTRAST -> when {
-            isSelected && resolvedLightBg -> Color(0xFF111111)
-            isSelected -> Color.White
-            resolvedLightBg -> Color(0xFFD1D5DB)
-            else -> Color(0xFF374151)
-        }
-        IconMonochromeStyle.CHARCOAL -> if (isSelected) Color.White else Color(0xFF4B5563)
-        IconMonochromeStyle.NEON_NQ -> Color(0xFF38BDF8)
-        IconMonochromeStyle.CRYSTAL_GLASS -> if (isDark) Color(0xFF7DD3FC) else Color(0xFF0284C7)
-        IconMonochromeStyle.ROYAL_INDIGO -> Color(0xFFA5B4FC)
-        IconMonochromeStyle.EMERALD_STEM -> Color(0xFF34D399)
+        IconMonochromeStyle.CLARO -> if (isSelected) Color(0xFF111111) else Color(0xFFD1D5DB)
+        IconMonochromeStyle.OSCURO -> if (isSelected) Color.White else Color(0xFF374151)
+        IconMonochromeStyle.AZUL_NOCHE -> if (isSelected) Color.White else Color(0xFF4338CA)
+        IconMonochromeStyle.DEGRADADO -> Color(0xFF93C5FD)
+        IconMonochromeStyle.GRADIENTE -> Color(0xFF38BDF8)
+        IconMonochromeStyle.CRISTAL -> if (isDark) Color(0xFF7DD3FC) else Color(0xFF0284C7)
+        IconMonochromeStyle.ELEGANTE -> Color(0xFFD97706)
+        IconMonochromeStyle.SIMPLE -> if (isSelected) Color.Gray else Color.Transparent
     }
 
     val containerColor by animateColorAsState(
@@ -96,9 +87,8 @@ fun NoviqLogoBadge(
         label = "icon_scale"
     )
 
-    val useInvertedInk = iconStyle == IconMonochromeStyle.WHITE ||
-        (iconStyle == IconMonochromeStyle.AUTO_CONTRAST && resolvedLightBg) ||
-        (iconStyle == IconMonochromeStyle.CRYSTAL_GLASS && !isDark)
+    val useInvertedInk = iconStyle == IconMonochromeStyle.CLARO ||
+        (iconStyle == IconMonochromeStyle.SIMPLE && !isDark)
 
     val logoFilter = when {
         useInvertedInk -> ColorFilter.colorMatrix(
@@ -111,9 +101,8 @@ fun NoviqLogoBadge(
                 )
             )
         )
-        iconStyle == IconMonochromeStyle.NEON_NQ -> ColorFilter.tint(Color(0xFF7DD3FC))
-        iconStyle == IconMonochromeStyle.EMERALD_STEM -> ColorFilter.tint(Color(0xFFA7F3D0))
-        iconStyle == IconMonochromeStyle.ROYAL_INDIGO -> ColorFilter.tint(Color(0xFFE0E7FF))
+        iconStyle == IconMonochromeStyle.GRADIENTE || iconStyle == IconMonochromeStyle.DEGRADADO -> ColorFilter.tint(Color(0xFF7DD3FC))
+        iconStyle == IconMonochromeStyle.ELEGANTE -> ColorFilter.tint(Color(0xFFFDE68A))
         else -> ColorFilter.colorMatrix(
             ColorMatrix().apply {
                 setToSaturation(0f)
@@ -123,15 +112,15 @@ fun NoviqLogoBadge(
 
     val shape = RoundedCornerShape(cornerRadius)
     val bgBrush = when (iconStyle) {
-        IconMonochromeStyle.NEON_NQ -> Brush.linearGradient(listOf(Color(0xFF071121), Color(0xFF172554)))
-        IconMonochromeStyle.CRYSTAL_GLASS -> Brush.linearGradient(
+        IconMonochromeStyle.GRADIENTE -> Brush.linearGradient(listOf(Color(0xFF071121), Color(0xFF172554), Color(0xFF7C3AED)))
+        IconMonochromeStyle.DEGRADADO -> Brush.linearGradient(listOf(Color(0xFF2563EB), Color(0xFF93C5FD)))
+        IconMonochromeStyle.CRISTAL -> Brush.linearGradient(
             listOf(
                 containerColor.copy(alpha = 0.88f),
                 targetBorder.copy(alpha = 0.24f)
             )
         )
-        IconMonochromeStyle.ROYAL_INDIGO -> Brush.linearGradient(listOf(Color(0xFF1E1B4B), Color(0xFF312E81)))
-        IconMonochromeStyle.EMERALD_STEM -> Brush.linearGradient(listOf(Color(0xFF064E3B), Color(0xFF0F766E)))
+        IconMonochromeStyle.AZUL_NOCHE -> Brush.linearGradient(listOf(Color(0xFF1E2030), Color(0xFF312E81)))
         else -> Brush.linearGradient(listOf(containerColor, containerColor))
     }
 

@@ -106,8 +106,11 @@ import com.example.data.repository.StudyLanguage
 import com.example.data.repository.ThemeMode
 import com.example.data.repository.VisualVariant
 import com.example.ui.components.BreathingNoviqLogo
-import com.example.ui.components.GeminiAttributionPill
+import com.example.ui.components.ExpressiveFloatingPillBar
+import com.example.ui.components.GoogleBrandPill
+import com.example.ui.components.ProgressiveBlurScrim
 import com.example.ui.components.SoftReliefSurface
+import com.example.ui.components.progressiveEdgeMask
 import com.example.ui.theme.LocalIsDarkTheme
 import com.example.ui.theme.LocalLiquidGlassConfig
 import java.util.Calendar
@@ -239,6 +242,17 @@ fun AuthScreen(
             )
         }
 
+        ProgressiveBlurScrim(
+            isTop = true,
+            height = 64.dp,
+            modifier = Modifier.align(Alignment.TopCenter)
+        )
+        ProgressiveBlurScrim(
+            isTop = false,
+            height = 96.dp,
+            modifier = Modifier.align(Alignment.BottomCenter)
+        )
+
         Column(
             modifier = Modifier
                 .widthIn(max = 560.dp)
@@ -249,6 +263,7 @@ fun AuthScreen(
                 modifier = Modifier
                     .weight(1f)
                     .fillMaxWidth()
+                    .progressiveEdgeMask(topFadeDp = 22.dp, bottomFadeDp = 28.dp)
                     .verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
@@ -283,7 +298,7 @@ fun AuthScreen(
                             .padding(horizontal = 24.dp),
                         verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        GeminiAttributionPill()
+                        GoogleBrandPill()
 
                         Text(
                             text = stringResource(R.string.welcome_headline),
@@ -696,14 +711,19 @@ fun AuthScreen(
                 }
             }
 
-            // 4. Pixel-style bottom bar (left secondary text action + right glowing pill CTA)
-            Row(
+            // 4. Pixel-style Expressive Floating Pill Bottom Dock
+            ExpressiveFloatingPillBar(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 20.dp, vertical = 14.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
+                    .padding(horizontal = 16.dp, vertical = 10.dp)
             ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 10.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
                 if (activeAccount != null) {
                     TextButton(
                         onClick = {
@@ -724,13 +744,7 @@ fun AuthScreen(
                         )
                     }
                 } else {
-                    Text(
-                        text = stringResource(R.string.powered_by_gemini),
-                        style = MaterialTheme.typography.labelMedium,
-                        color = primaryColor,
-                        fontWeight = FontWeight.SemiBold,
-                        modifier = Modifier.padding(start = 4.dp)
-                    )
+                    GoogleBrandPill(modifier = Modifier.padding(start = 2.dp))
                 }
 
                 if (activeAccount != null) {
@@ -814,6 +828,7 @@ fun AuthScreen(
                         }
                     }
                 }
+            }
             }
         }
     }

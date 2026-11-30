@@ -40,10 +40,12 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.core.audio.NoviqAudioFeedback
 import com.example.data.repository.IconMonochromeStyle
 import com.example.data.repository.VisualVariant
 import com.example.ui.theme.LocalLiquidGlassConfig
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 private val SplashEaseOutExpo = CubicBezierEasing(0.16f, 1f, 0.3f, 1f)
 
@@ -71,6 +73,7 @@ fun NoviqSplashMorphOverlay(
             delay(180L)
             onSplashFinished()
         } else {
+            launch { NoviqAudioFeedback.playStartupRhythmicChime() }
             progress.snapTo(0f)
             progress.animateTo(
                 targetValue = 1f,
@@ -224,7 +227,7 @@ fun NoviqSplashMorphOverlay(
                     }
                 )
                 Text(
-                    text = "Tutor educativo · v14.5",
+                    text = "Tutor educativo · v16.1",
                     style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.primary,
                     modifier = Modifier.graphicsLayer {

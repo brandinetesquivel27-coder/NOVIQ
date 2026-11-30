@@ -18,7 +18,8 @@ data class TutorRequest(
     val attachedImage: Bitmap? = null,
     val preferredModelTier: AutoModelTier = AutoModelTier.AUTO_ECO_LITE,
     val studyLanguage: StudyLanguage = StudyLanguage.ES_LATAM,
-    val includeSources: Boolean = true
+    val includeSources: Boolean = true,
+    val deepResearchEnabled: Boolean = false
 )
 
 data class DynamicWelcomeContent(

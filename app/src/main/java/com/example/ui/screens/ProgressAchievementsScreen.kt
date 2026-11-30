@@ -50,14 +50,17 @@ import com.example.data.model.AchievementBadge
 import com.example.data.model.DailyUsage
 import com.example.data.model.StudyProgressSummary
 import com.example.data.model.UiState
-import com.example.ui.components.GeminiAttributionPill
+import com.example.ui.components.ExpressiveFloatingPillBar
+import com.example.ui.components.GoogleBrandPill
 import com.example.ui.components.NoviqHighlightedTitle
+import com.example.ui.components.ProgressiveBlurScrim
 import com.example.ui.components.SoftReliefSurface
 import com.example.ui.components.SubjectDistributionDonutChart
 import com.example.ui.components.SubjectTimeBarChart
-import com.example.ui.components.UnifiedQuotaPercentageBar
+import com.example.ui.components.UsageStatisticsCard
 import com.example.ui.components.WeeklyConsistencyAreaChart
 import com.example.ui.components.formatDurationShort
+import com.example.ui.components.progressiveEdgeMask
 import com.example.ui.viewmodel.ProgressViewModel
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -72,53 +75,20 @@ fun ProgressAchievementsScreen(
     val progressState by viewModel.progressState.collectAsStateWithLifecycle()
     val haptics = LocalNoviqHaptics.current
 
-    Column(
-        modifier = modifier
-            .fillMaxSize()
-            .padding(horizontal = 16.dp),
-        horizontalAlignment = Alignment.CenterHorizontally
+    Box(
+        modifier = modifier.fillMaxSize(),
+        contentAlignment = Alignment.TopCenter
     ) {
         LazyColumn(
-            contentPadding = PaddingValues(top = 10.dp, bottom = 28.dp),
+            contentPadding = PaddingValues(top = 86.dp, bottom = 44.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp),
             modifier = Modifier
                 .widthIn(max = 760.dp)
                 .fillMaxSize()
+                .padding(horizontal = 16.dp)
+                .progressiveEdgeMask(topFadeDp = 34.dp, bottomFadeDp = 32.dp)
                 .testTag("progress_screen_list")
         ) {
-            item {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Row(
-                        modifier = Modifier.weight(1f),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        IconButton(
-                            onClick = {
-                                haptics.tap()
-                                onOpenDrawer()
-                            },
-                            modifier = Modifier
-                                .minimumInteractiveComponentSize()
-                                .testTag("progress_open_drawer_button")
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.Menu,
-                                contentDescription = "Abrir menú lateral"
-                            )
-                        }
-                        NoviqHighlightedTitle(
-                            title = "Logros y Progreso",
-                            subtitle = "Tu constancia y tiempo real dedicado por materia."
-                        )
-                    }
-                    GeminiAttributionPill()
-                }
-            }
 
             when (val state = progressState) {
                 UiState.Loading -> {
@@ -286,49 +256,13 @@ fun ProgressAchievementsScreen(
                     }
 
                     // 5. Rechargeable Quota Status Summary (5h / Daily / Weekly)
+                    // 5. Central Usage Statistics Card (6h unified quota & Lite/Auto/Deep cooldowns)
                     item {
-                        SoftReliefSurface(
-                            shape = RoundedCornerShape(24.dp),
-                            elevation = 3.dp,
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Column(
-                                modifier = Modifier.padding(18.dp),
-                                verticalArrangement = Arrangement.spacedBy(10.dp)
-                            ) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.AutoAwesome,
-                                        contentDescription = null,
-                                        tint = MaterialTheme.colorScheme.primary
-                                    )
-                                    Text(
-                                        text = "Cupos recargables Gemini",
-                                        style = MaterialTheme.typography.titleMedium,
-                                        fontWeight = FontWeight.Bold
-                                    )
-                                }
-                                Text(
-                                    text = "Ventana general de 6 horas · Recarga por modo",
-                                    style = MaterialTheme.typography.labelLarge,
-                                    color = MaterialTheme.colorScheme.primary
-                                )
-                                UnifiedQuotaPercentageBar(todayUsage = todayUsage)
-                                QuotaMiniRow(
-                                    label = "Energía diaria acumulada",
-                                    used = todayUsage.dailyUsedPercent.toInt(),
-                                    limit = todayUsage.dailyLimitPercent.toInt()
-                                )
-                                QuotaMiniRow(
-                                    label = "Energía semanal acumulada",
-                                    used = todayUsage.weeklyUsedPercent.toInt(),
-                                    limit = todayUsage.weeklyLimitPercent.toInt()
-                                )
-                            }
-                        }
+                        UsageStatisticsCard(
+                            todayUsage = todayUsage,
+                            reduceMotion = reduceMotion,
+                            showDailyWeeklyTotals = true
+                        )
                     }
 
                     // 6. Unlockable Achievements Section
@@ -359,6 +293,59 @@ fun ProgressAchievementsScreen(
                         }
                     }
                 }
+            }
+        }
+
+        // Top & Bottom Progressive Blur Scrims + Floating M3 Expressive Header Pill
+        ProgressiveBlurScrim(
+            isTop = true,
+            height = 92.dp,
+            modifier = Modifier.align(Alignment.TopCenter)
+        )
+        ProgressiveBlurScrim(
+            isTop = false,
+            height = 48.dp,
+            modifier = Modifier.align(Alignment.BottomCenter)
+        )
+        ExpressiveFloatingPillBar(
+            modifier = Modifier
+                .align(Alignment.TopCenter)
+                .widthIn(max = 760.dp)
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 6.dp)
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 8.dp, vertical = 6.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Row(
+                    modifier = Modifier.weight(1f),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    IconButton(
+                        onClick = {
+                            haptics.tap()
+                            onOpenDrawer()
+                        },
+                        modifier = Modifier
+                            .minimumInteractiveComponentSize()
+                            .testTag("progress_open_drawer_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Menu,
+                            contentDescription = "Abrir menú lateral"
+                        )
+                    }
+                    NoviqHighlightedTitle(
+                        title = "Logros y Progreso",
+                        subtitle = "Constancia por materia y estadísticas de uso."
+                    )
+                }
+                GoogleBrandPill()
             }
         }
     }
@@ -419,36 +406,6 @@ private fun ProgressMetricTile(
                 overflow = TextOverflow.Ellipsis
             )
         }
-    }
-}
-
-@Composable
-private fun QuotaMiniRow(
-    label: String,
-    used: Int,
-    limit: Int
-) {
-    val ratio = if (limit > 0) (used.toFloat() / limit.toFloat()).coerceIn(0f, 1f) else 0f
-    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween
-        ) {
-            Text(label, style = MaterialTheme.typography.bodySmall)
-            Text(
-                text = "$used / $limit",
-                style = MaterialTheme.typography.labelMedium,
-                fontWeight = FontWeight.Bold,
-                color = MaterialTheme.colorScheme.primary
-            )
-        }
-        LinearProgressIndicator(
-            progress = { ratio },
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(6.dp)
-                .clip(RoundedCornerShape(50))
-        )
     }
 }
 

@@ -1,5 +1,6 @@
 package com.example.ui.viewmodel
 
+import android.graphics.Bitmap
 import android.util.Log
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
@@ -60,6 +61,18 @@ class VoiceViewModel(
 
     private val _statusMessage = MutableStateFlow<String?>(null)
     val statusMessage: StateFlow<String?> = _statusMessage.asStateFlow()
+
+    private val _attachedImage = MutableStateFlow<Bitmap?>(null)
+    val attachedImage: StateFlow<Bitmap?> = _attachedImage.asStateFlow()
+
+    private val _attachedContextLabel = MutableStateFlow<String?>(null)
+    val attachedContextLabel: StateFlow<String?> = _attachedContextLabel.asStateFlow()
+
+    private val _attachedDocumentSummary = MutableStateFlow<String?>(null)
+    val attachedDocumentSummary: StateFlow<String?> = _attachedDocumentSummary.asStateFlow()
+
+    private val _isScreenShareActive = MutableStateFlow(false)
+    val isScreenShareActive: StateFlow<Boolean> = _isScreenShareActive.asStateFlow()
 
     private val userProfile: StateFlow<UserProfile?> = sessionRepository.observeUserProfile(currentUserId)
         .catch { error ->
@@ -136,10 +149,37 @@ class VoiceViewModel(
         }
     }
 
+    fun attachImage(bitmap: Bitmap, label: String) {
+        _attachedImage.value = bitmap
+        _attachedContextLabel.value = label
+        _attachedDocumentSummary.value = null
+    }
+
+    fun attachDocumentContext(label: String, summary: String?) {
+        _attachedImage.value = null
+        _attachedContextLabel.value = label
+        _attachedDocumentSummary.value = summary
+    }
+
+    fun clearAttachment() {
+        _attachedImage.value = null
+        _attachedContextLabel.value = null
+        _attachedDocumentSummary.value = null
+    }
+
+    fun toggleScreenShare() {
+        _isScreenShareActive.value = !_isScreenShareActive.value
+        if (!_isScreenShareActive.value && _attachedContextLabel.value?.startsWith("Pizarra") == true) {
+            clearAttachment()
+        }
+    }
+
     fun clearConversation() {
         _turns.value = emptyList()
         _partialTranscript.value = ""
         _statusMessage.value = null
+        clearAttachment()
+        _isScreenShareActive.value = false
         if (_callState.value != VoiceCallState.LIMIT_REACHED) {
             _callState.value = VoiceCallState.IDLE
         }
@@ -198,14 +238,22 @@ class VoiceViewModel(
 
                 val profile = userProfile.value
                 val subject = _selectedSubject.value
+                val attachedImg = _attachedImage.value
+                val docContext = _attachedDocumentSummary.value
+                val effectivePrompt = if (!docContext.isNullOrBlank()) {
+                    "$cleanText\n\n[Material compartido por el estudiante (${_attachedContextLabel.value.orEmpty()}): $docContext]"
+                } else {
+                    cleanText
+                }
                 val reply = tutorGateway.generateVoiceReply(
                     TutorRequest(
                         subject = subject,
                         pedagogicalMode = PedagogicalMode.VOICE_TURN,
-                        userPrompt = cleanText,
+                        userPrompt = effectivePrompt,
                         studentName = profile?.displayName ?: initialDisplayName,
                         gradeLevel = profile?.gradeLevel ?: "Secundaria",
                         history = historyMessages,
+                        attachedImage = attachedImg,
                         preferredModelTier = updatedUsage.recommendedVoiceTier
                     )
                 )

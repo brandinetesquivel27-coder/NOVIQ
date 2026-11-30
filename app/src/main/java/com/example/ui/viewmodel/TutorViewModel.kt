@@ -459,7 +459,8 @@ class TutorViewModel(
                     attachedImage = imageToSend,
                     preferredModelTier = preferredTier,
                     studyLanguage = currentStudyLanguage,
-                    includeSources = currentIncludeSources
+                    includeSources = currentIncludeSources,
+                    deepResearchEnabled = _deepReasoningEnabled.value
                 )
 
                 var finalReply = ""

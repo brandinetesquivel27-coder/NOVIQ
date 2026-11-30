@@ -1,8 +1,12 @@
 package com.example.ui.viewmodel
 
+import android.content.Context
 import android.net.Uri
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.example.core.icons.LauncherIconManager
+import com.example.core.notifications.StudyNotificationManager
+import com.example.voice.HeyNoviqWakeService
 import com.example.data.model.SubjectArea
 import com.example.data.model.UserProfile
 import com.example.data.repository.AnimationSpeed
@@ -12,6 +16,7 @@ import com.example.data.repository.BackgroundStyle
 import com.example.data.repository.BackupRepository
 import com.example.data.repository.DownloadableFontPack
 import com.example.data.repository.FontDownloadManager
+import com.example.data.repository.GeminiLiveVoice
 import com.example.data.repository.IconMonochromeStyle
 import com.example.data.repository.MotionLevel
 import com.example.data.repository.PreferencesRepository
@@ -35,6 +40,7 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
 class SettingsViewModel(
+    private val appContext: Context,
     private val preferencesRepository: PreferencesRepository,
     private val sessionRepository: StudySessionRepository,
     private val backupRepository: BackupRepository,
@@ -226,7 +232,15 @@ class SettingsViewModel(
     }
 
     fun setIconStyle(style: IconMonochromeStyle) {
-        viewModelScope.launch { preferencesRepository.setIconStyle(style) }
+        viewModelScope.launch {
+            preferencesRepository.setIconStyle(style)
+            val changed = LauncherIconManager.applyIconStyle(appContext, style)
+            _saveMessage.value = if (changed) {
+                "Ícono '${style.label}' aplicado en la app y en el launcher."
+            } else {
+                "Estilo de ícono '${style.label}' actualizado."
+            }
+        }
     }
 
     fun setBackgroundStyle(style: BackgroundStyle) {
@@ -387,6 +401,62 @@ class SettingsViewModel(
 
     fun setVoiceName(name: String) {
         viewModelScope.launch { preferencesRepository.setVoiceName(name) }
+    }
+
+    fun setLiveVoicePreset(preset: GeminiLiveVoice) {
+        viewModelScope.launch {
+            preferencesRepository.setLiveVoicePreset(preset)
+            _saveMessage.value = "Voz en vivo cambiada a ${preset.label}."
+        }
+    }
+
+    fun setLiveVoiceSpeechRate(rate: Float) {
+        viewModelScope.launch { preferencesRepository.setLiveVoiceSpeechRate(rate) }
+    }
+
+    fun setLiveVoiceName(name: String) {
+        viewModelScope.launch { preferencesRepository.setLiveVoiceName(name) }
+    }
+
+    fun setLiveCaptionsEnabled(enabled: Boolean) {
+        viewModelScope.launch { preferencesRepository.setLiveCaptionsEnabled(enabled) }
+    }
+
+    fun setWeeklyNotificationsEnabled(enabled: Boolean) {
+        viewModelScope.launch {
+            preferencesRepository.setWeeklyNotificationsEnabled(enabled)
+            _saveMessage.value = if (enabled) {
+                "Resumen semanal de estudio activado."
+            } else {
+                "Notificaciones de resumen semanal desactivadas."
+            }
+        }
+    }
+
+    fun setHeyNoviqHotwordEnabled(enabled: Boolean) {
+        viewModelScope.launch {
+            preferencesRepository.setHeyNoviqHotwordEnabled(enabled)
+            if (enabled) {
+                _saveMessage.value = "Voice Match 'Hey Noviq' activado: solo se activará al hablar y se apagará en silencio."
+            } else {
+                HeyNoviqWakeService.stop(appContext)
+                _saveMessage.value = "Voice Match 'Hey Noviq' desactivado."
+            }
+        }
+    }
+
+    fun sendWeeklySummaryTestNotification(totalSessions: Int, totalMessages: Long) {
+        val sent = StudyNotificationManager.showWeeklySummaryNotification(
+            context = appContext,
+            summary = null,
+            totalSessions = totalSessions,
+            totalMessages = totalMessages
+        )
+        _saveMessage.value = if (sent) {
+            "Notificación semanal enviada a tu barra de estado."
+        } else {
+            "Concede el permiso de notificaciones para mostrar el resumen semanal."
+        }
     }
 
     fun setExternalWebUrl(url: String) {
