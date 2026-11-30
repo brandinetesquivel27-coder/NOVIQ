@@ -80,11 +80,13 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.example.core.audio.NoviqAudioFeedback
 import com.example.data.model.MessageSender
 import com.example.data.model.SubjectArea
 import com.example.data.repository.VoiceProfile
 import com.example.ui.components.QuotaLimitBanner
 import com.example.ui.components.QuotaStatusPill
+import com.example.ui.components.WaterDropRippleIndicator
 import com.example.ui.viewmodel.VoiceViewModel
 import com.example.voice.VoiceCallState
 import com.example.voice.VoiceTutorController
@@ -96,6 +98,7 @@ fun VoiceTutorScreen(
     voiceProfile: VoiceProfile = VoiceProfile.SERENA,
     voiceName: String = "",
     reduceMotion: Boolean,
+    responseRippleSoundEnabled: Boolean = false,
     onOpenDrawer: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
@@ -179,6 +182,12 @@ fun VoiceTutorScreen(
         VoiceCallState.LIMIT_REACHED
     } else {
         callState
+    }
+
+    LaunchedEffect(effectiveState, responseRippleSoundEnabled) {
+        if (effectiveState == VoiceCallState.SPEAKING && responseRippleSoundEnabled) {
+            NoviqAudioFeedback.playGentleWaterDropChime()
+        }
     }
 
     Column(
@@ -610,29 +619,37 @@ private fun VoiceStudyOrb(
         modifier = Modifier.size(148.dp),
         contentAlignment = Alignment.Center
     ) {
-        Canvas(modifier = Modifier.fillMaxSize()) {
-            val baseRadius = size.minDimension * 0.30f
-            val dynamicBoost = if (callState == VoiceCallState.LISTENING) {
-                amplitude * size.minDimension * 0.14f
-            } else {
-                pulse * size.minDimension * 0.08f
-            }
+        if (callState == VoiceCallState.THINKING || callState == VoiceCallState.SPEAKING) {
+            WaterDropRippleIndicator(
+                isActive = true,
+                reduceMotion = reduceMotion,
+                size = 148.dp
+            )
+        } else {
+            Canvas(modifier = Modifier.fillMaxSize()) {
+                val baseRadius = size.minDimension * 0.30f
+                val dynamicBoost = if (callState == VoiceCallState.LISTENING) {
+                    amplitude * size.minDimension * 0.14f
+                } else {
+                    pulse * size.minDimension * 0.08f
+                }
 
-            drawCircle(
-                color = ringColor.copy(alpha = 0.14f),
-                radius = baseRadius + dynamicBoost + 18f
-            )
-            drawCircle(
-                color = ringColor.copy(alpha = 0.45f),
-                radius = baseRadius + dynamicBoost * 0.6f + 6f,
-                style = Stroke(width = 4f)
-            )
-            drawCircle(
-                brush = Brush.radialGradient(
-                    colors = listOf(ringColor, ringColor.copy(alpha = 0.72f))
-                ),
-                radius = baseRadius
-            )
+                drawCircle(
+                    color = ringColor.copy(alpha = 0.14f),
+                    radius = baseRadius + dynamicBoost + 18f
+                )
+                drawCircle(
+                    color = ringColor.copy(alpha = 0.45f),
+                    radius = baseRadius + dynamicBoost * 0.6f + 6f,
+                    style = Stroke(width = 4f)
+                )
+                drawCircle(
+                    brush = Brush.radialGradient(
+                        colors = listOf(ringColor, ringColor.copy(alpha = 0.72f))
+                    ),
+                    radius = baseRadius
+                )
+            }
         }
     }
 }

@@ -361,4 +361,80 @@ class StudySessionRepository(
             Result.failure(e)
         }
     }
+
+    suspend fun clearAllSessions(userId: String): Result<Int> {
+        val sessionsCol = db.collection("users").document(userId).collection("study_sessions")
+        return try {
+            requireAuthenticatedUser(userId)
+            val sessions = sessionsCol.get().await()
+            var deletedCount = 0
+            for (sessionDoc in sessions.documents) {
+                val msgs = sessionDoc.reference.collection("messages").get().await()
+                val batch = db.batch()
+                msgs.documents.forEach { batch.delete(it.reference) }
+                batch.delete(sessionDoc.reference)
+                batch.commit().await()
+                deletedCount++
+            }
+            Result.success(deletedCount)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.DELETE, sessionsCol.path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun fetchBackupSnapshot(userId: String): Result<Pair<List<Pair<StudySession, List<StudyMessage>>>, List<LibraryItem>>> {
+        val userDoc = db.collection("users").document(userId)
+        return try {
+            requireAuthenticatedUser(userId)
+            val sessionsSnap = userDoc.collection("study_sessions")
+                .orderBy("updatedAt", Query.Direction.DESCENDING)
+                .get()
+                .await()
+            val sessionsWithMessages = sessionsSnap.documents.mapNotNull { doc ->
+                val session = doc.toObject(StudySession::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+                    ?: return@mapNotNull null
+                val msgSnap = doc.reference.collection("messages")
+                    .orderBy("createdAt", Query.Direction.ASCENDING)
+                    .get()
+                    .await()
+                val msgs = msgSnap.toObjects(StudyMessage::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+                session to msgs
+            }
+            val libSnap = userDoc.collection("library_items")
+                .orderBy("createdAt", Query.Direction.DESCENDING)
+                .get()
+                .await()
+            val libItems = libSnap.toObjects(LibraryItem::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+            Result.success(sessionsWithMessages to libItems)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.LIST, userDoc.path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun restoreSessionWithMessages(
+        userId: String,
+        title: String,
+        subject: SubjectArea,
+        mode: SessionMode,
+        messages: List<Triple<MessageSender, String, PedagogicalMode>>
+    ): Result<String> {
+        val created = createSession(userId, title, subject, mode)
+        val sessionId = created.getOrNull() ?: return Result.failure(created.exceptionOrNull() ?: IllegalStateException("No se pudo restaurar sesión"))
+        for ((sender, text, pMode) in messages) {
+            appendMessage(
+                userId = userId,
+                sessionId = sessionId,
+                sender = sender,
+                content = text,
+                pedagogicalMode = pMode
+            )
+        }
+        return Result.success(sessionId)
+    }
 }

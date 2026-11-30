@@ -6,7 +6,10 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.data.model.SavedStudyImage
 import com.example.data.model.SubjectArea
+import com.example.data.model.UiState
 import com.example.data.remote.StudyImageGenerator
+import com.example.data.remote.WebDiagramResult
+import com.example.data.remote.WebDiagramSearchService
 import com.example.data.repository.ProgressRepository
 import com.example.data.repository.QuotaExceededException
 import com.example.data.repository.QuotaRepository
@@ -23,7 +26,7 @@ sealed interface ImageGenUiState {
     data object Idle : ImageGenUiState
     data object Loading : ImageGenUiState
     data class Success(val bitmap: Bitmap, val prompt: String) : ImageGenUiState
-    data class Error(val message: String) : ImageGenUiState
+    data class Error(val message: String, val isBillingError: Boolean = false) : ImageGenUiState
 }
 
 class ImagesViewModel(
@@ -31,7 +34,8 @@ class ImagesViewModel(
     private val imageStorage: StudyImageStorage,
     private val quotaRepository: QuotaRepository,
     private val progressRepository: ProgressRepository,
-    private val currentUserId: String
+    private val currentUserId: String,
+    private val webDiagramSearchService: WebDiagramSearchService = WebDiagramSearchService()
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow<ImageGenUiState>(ImageGenUiState.Idle)
@@ -45,6 +49,12 @@ class ImagesViewModel(
 
     private val _activePrompt = MutableStateFlow("")
     val activePrompt: StateFlow<String> = _activePrompt.asStateFlow()
+
+    private val _webSearchQuery = MutableStateFlow("")
+    val webSearchQuery: StateFlow<String> = _webSearchQuery.asStateFlow()
+
+    private val _webSearchResults = MutableStateFlow<UiState<List<WebDiagramResult>>?>(null)
+    val webSearchResults: StateFlow<UiState<List<WebDiagramResult>>?> = _webSearchResults.asStateFlow()
 
     init {
         refreshSavedImages()
@@ -60,18 +70,53 @@ class ImagesViewModel(
         _activePrompt.value = prompt
     }
 
+    fun updateWebSearchQuery(query: String) {
+        _webSearchQuery.value = query
+    }
+
+    fun clearWebSearch() {
+        _webSearchResults.value = null
+    }
+
+    fun searchFreeWebDiagrams(query: String) {
+        val clean = query.trim()
+        if (clean.isEmpty()) return
+        _webSearchQuery.value = clean
+        viewModelScope.launch {
+            _webSearchResults.value = UiState.Loading
+            val res = webDiagramSearchService.searchFreeDiagrams(clean)
+            _webSearchResults.value = res.fold(
+                onSuccess = { list -> UiState.Success(list) },
+                onFailure = { err ->
+                    UiState.Error(
+                        err.localizedMessage ?: "No pudimos buscar esquemas gratuitos en la web."
+                    )
+                }
+            )
+        }
+    }
+
     fun setSourceImageForEdit(bitmap: Bitmap?) {
         _sourceImageForEdit.value = bitmap
     }
 
     fun generateFromChatTopic(
         topicPrompt: String,
-        subject: SubjectArea = SubjectArea.CIENCIA_TECNOLOGIA
+        subject: SubjectArea = SubjectArea.CIENCIA_TECNOLOGIA,
+        aiBillingActive: Boolean = false
     ) {
         val clean = topicPrompt.trim()
         if (clean.isEmpty()) return
         _sourceImageForEdit.value = null
         _activePrompt.value = clean
+        if (!aiBillingActive) {
+            searchFreeWebDiagrams(clean)
+            _uiState.value = ImageGenUiState.Error(
+                message = "La creación con IA (Gemini Imagen) requiere facturación Blaze activa en Firebase. Mientras tanto, buscamos esquemas gratuitos con fuente en la web.",
+                isBillingError = true
+            )
+            return
+        }
         generateOrEdit(clean, subject)
     }
 
@@ -121,8 +166,19 @@ class ImagesViewModel(
                 throw e
             } catch (e: Exception) {
                 Log.e(TAG, "Image generation/editing failed", e)
+                val rawMsg = e.localizedMessage.orEmpty()
+                val looksLikeBilling = rawMsg.contains("billing", ignoreCase = true) ||
+                    rawMsg.contains("blaze", ignoreCase = true) ||
+                    rawMsg.contains("paid", ignoreCase = true) ||
+                    rawMsg.contains("quota", ignoreCase = true) ||
+                    rawMsg.contains("PERMISSION_DENIED", ignoreCase = true)
                 _uiState.value = ImageGenUiState.Error(
-                    e.localizedMessage ?: "No se pudo generar o editar el esquema."
+                    message = if (looksLikeBilling) {
+                        "La creación de imágenes con IA requiere facturación Blaze activa en Firebase. Puedes usar la búsqueda gratuita de esquemas con fuente arriba."
+                    } else {
+                        rawMsg.ifBlank { "No se pudo generar o editar el esquema." }
+                    },
+                    isBillingError = looksLikeBilling
                 )
             }
         }

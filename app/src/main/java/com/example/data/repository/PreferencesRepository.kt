@@ -16,8 +16,10 @@ import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withContext
+import org.json.JSONObject
 import java.io.File
 import java.io.FileOutputStream
 
@@ -37,9 +39,9 @@ enum class ThemeMode(val label: String) {
 }
 
 enum class MotionLevel(val label: String, val subtitle: String) {
-    FULL("Fluida", "Animaciones completas y fondos vivos"),
+    FULL("Fluida", "60/120 Hz completos con ondas y brillo"),
     MODERATE("Moderada", "Transiciones suaves con menor carga"),
-    REDUCED("Desactivada", "Máximo ahorro de batería y rendimiento");
+    REDUCED("Ahorro batería", "Reduce animaciones para ahorrar energía");
 
     companion object {
         fun fromRaw(raw: String?, legacyReduceMotion: Boolean = false): MotionLevel {
@@ -50,8 +52,109 @@ enum class MotionLevel(val label: String, val subtitle: String) {
     }
 }
 
+enum class AnimationSpeed(val label: String, val durationMultiplier: Float) {
+    SLOW("Lenta", 1.55f),
+    FLUID("Fluida", 1.0f),
+    FAST("Rápida", 0.62f);
+
+    companion object {
+        fun fromRaw(raw: String?): AnimationSpeed =
+            entries.firstOrNull { it.name == raw } ?: FLUID
+    }
+}
+
+enum class AssistantEngineMode(val label: String, val subtitle: String) {
+    FAST_LITE("Rápido (Lite)", "Predeterminado: respuestas inmediatas con Flash-Lite"),
+    AUTO_REASONING("Automático", "Equilibra Flash y razonamiento Argon según el tema"),
+    DEEP_ARGON("Profundo (Argon)", "Máximo análisis paso a paso para ejercicios complejos");
+
+    companion object {
+        fun fromRaw(raw: String?): AssistantEngineMode =
+            entries.firstOrNull { it.name == raw } ?: FAST_LITE
+    }
+}
+
+enum class StudyLanguage(val label: String, val promptHint: String) {
+    ES_LATAM("Español (Latinoamérica)", "Español latinoamericano claro para secundaria"),
+    ES_ES("Español (España)", "Español peninsular claro para secundaria"),
+    BILINGUAL_EN("Bilingüe (ES + EN)", "Explica en español e incluye términos clave en inglés");
+
+    companion object {
+        fun fromRaw(raw: String?): StudyLanguage =
+            entries.firstOrNull { it.name == raw } ?: ES_LATAM
+    }
+}
+
+enum class WallpaperCategory(val label: String, val subtitle: String) {
+    NOVIQ("Noviq", "Fondos translúcidos y animados con sello N·Q"),
+    PAISAJES("Paisajes", "Escenarios serenos para estudiar sin fatiga"),
+    ARTE("Arte", "Composiciones abstractas y acuarela moderna"),
+    ANIMALES("Animales", "Siluetas armónicas inspiradas en la naturaleza"),
+    MUSICA("Música", "Ondas acústicas, vinilo y ritmo lo-fi");
+}
+
+/**
+ * 30 preloaded procedural wallpapers (6 per category across 5 categories).
+ */
+enum class WallpaperPreset(
+    val category: WallpaperCategory,
+    val label: String,
+    val primaryHex: Long,
+    val secondaryHex: Long,
+    val accentHex: Long
+) {
+    // 6 Noviq
+    NOVIQ_NEON_ORBIT(WallpaperCategory.NOVIQ, "Órbita NQ", 0xFF38BDF8, 0xFF6366F1, 0xFFA855F7),
+    NOVIQ_GLASS_MONO(WallpaperCategory.NOVIQ, "Cristal N·Q", 0xFF94A3B8, 0xFF334155, 0xFF38BDF8),
+    NOVIQ_CYBER_MINT(WallpaperCategory.NOVIQ, "Menta Neón", 0xFF2DD4BF, 0xFF0284C7, 0xFF6366F1),
+    NOVIQ_AURORA_PULSE(WallpaperCategory.NOVIQ, "Pulso Aurora", 0xFF818CF8, 0xFF06B6D4, 0xFFC084FC),
+    NOVIQ_PRISM_LIGHT(WallpaperCategory.NOVIQ, "Prisma Claro", 0xFF60A5FA, 0xFFE0F2FE, 0xFF38BDF8),
+    NOVIQ_DEEP_INK(WallpaperCategory.NOVIQ, "Tinta Profunda", 0xFF1E293B, 0xFF0EA5E9, 0xFF4F46E5),
+
+    // 6 Paisajes
+    LANDSCAPE_ANDES_DAWN(WallpaperCategory.PAISAJES, "Amanecer Andino", 0xFFF59E0B, 0xFF0EA5E9, 0xFF1E3A8A),
+    LANDSCAPE_TURQUOISE_LAKE(WallpaperCategory.PAISAJES, "Lago Turquesa", 0xFF06B6D4, 0xFF0F766E, 0xFFBAE6FD),
+    LANDSCAPE_MIST_FOREST(WallpaperCategory.PAISAJES, "Bosque Neblina", 0xFF10B981, 0xFF064E3B, 0xFFA7F3D0),
+    LANDSCAPE_NIGHT_SKY(WallpaperCategory.PAISAJES, "Cielo Nocturno", 0xFF312E81, 0xFF0F172A, 0xFF7DD3FC),
+    LANDSCAPE_GOLDEN_VALLEY(WallpaperCategory.PAISAJES, "Valle Dorado", 0xFFD97706, 0xFF78350F, 0xFFFDE68A),
+    LANDSCAPE_PACIFIC_COAST(WallpaperCategory.PAISAJES, "Costa Pacífica", 0xFF0284C7, 0xFF38BDF8, 0xFFFDBA74),
+
+    // 6 Arte
+    ART_INDIGO_WATERCOLOR(WallpaperCategory.ARTE, "Acuarela Índigo", 0xFF4F46E5, 0xFFEC4899, 0xFF38BDF8),
+    ART_GEOMETRIC_VITRAL(WallpaperCategory.ARTE, "Vitral Geométrico", 0xFF7C3AED, 0xFF14B8A6, 0xFFF59E0B),
+    ART_MINIMAL_INK(WallpaperCategory.ARTE, "Tinta Minimal", 0xFF475569, 0xFF94A3B8, 0xFF0F172A),
+    ART_MODERN_TERRACOTTA(WallpaperCategory.ARTE, "Terracota Moderna", 0xFFEA580C, 0xFFF43F5E, 0xFFFDE047),
+    ART_CELESTE_OIL(WallpaperCategory.ARTE, "Óleo Celeste", 0xFF0369A1, 0xFF6366F1, 0xFFE0F2FE),
+    ART_PASTEL_PRISM(WallpaperCategory.ARTE, "Prisma Pastel", 0xFFA78BFA, 0xFFF472B6, 0xFF6EE7B7),
+
+    // 6 Animales
+    ANIMAL_NEON_HUMMINGBIRD(WallpaperCategory.ANIMALES, "Colibrí Neón", 0xFF14B8A6, 0xFF38BDF8, 0xFFA855F7),
+    ANIMAL_ANDEAN_FOX(WallpaperCategory.ANIMALES, "Zorro Andino", 0xFFF97316, 0xFF9A3412, 0xFFFED7AA),
+    ANIMAL_COSMIC_WHALE(WallpaperCategory.ANIMALES, "Ballena Cósmica", 0xFF1D4ED8, 0xFF38BDF8, 0xFF7C3AED),
+    ANIMAL_WISE_OWL(WallpaperCategory.ANIMALES, "Búho Sabio", 0xFF6366F1, 0xFFFBBF24, 0xFF1E1B4B),
+    ANIMAL_CRYSTAL_BUTTERFLY(WallpaperCategory.ANIMALES, "Mariposa Cristal", 0xFFEC4899, 0xFF8B5CF6, 0xFF67E8F9),
+    ANIMAL_NIGHT_CONDOR(WallpaperCategory.ANIMALES, "Cóndor Nocturno", 0xFF334155, 0xFF64748B, 0xFF7DD3FC),
+
+    // 6 Música
+    MUSIC_LOFI_WAVES(WallpaperCategory.MUSICA, "Ondas Lo-Fi", 0xFF8B5CF6, 0xFFF43F5E, 0xFF38BDF8),
+    MUSIC_NIGHT_VINYL(WallpaperCategory.MUSICA, "Vinilo Nocturno", 0xFF1E293B, 0xFFF59E0B, 0xFF94A3B8),
+    MUSIC_WARM_ACOUSTIC(WallpaperCategory.MUSICA, "Acústica Cálida", 0xFFB45309, 0xFFFB923C, 0xFFFEF3C7),
+    MUSIC_NEON_SYNTH(WallpaperCategory.MUSICA, "Sintetizador Neón", 0xFF06B6D4, 0xFFD946EF, 0xFF4F46E5),
+    MUSIC_MINIMAL_PIANO(WallpaperCategory.MUSICA, "Piano Minimal", 0xFF334155, 0xFFCBD5E1, 0xFF0F172A),
+    MUSIC_AMBIENT_ECHO(WallpaperCategory.MUSICA, "Eco Ambiental", 0xFF0D9488, 0xFF38BDF8, 0xFFA7F3D0);
+
+    companion object {
+        fun byCategory(category: WallpaperCategory): List<WallpaperPreset> =
+            entries.filter { it.category == category }
+
+        fun fromRaw(raw: String?): WallpaperPreset =
+            entries.firstOrNull { it.name == raw } ?: NOVIQ_NEON_ORBIT
+    }
+}
+
 enum class BackgroundStyle(val label: String, val description: String) {
     NOVIQ_NATIVE("Nativo Noviq", "Resplandor neón sutil y ondas propias de Noviq"),
+    PRELOADED_GALLERY("Galería Noviq", "30 fondos artísticos, paisajes, animales y música"),
     SYSTEM_ANDROID("Tema Android", "Armoniza con los colores del sistema"),
     UNIVERSE("Universo", "Nebulosa espacial y estrellas en movimiento suave"),
     MATHEMATICS("Matemáticas", "Coordenadas, ondas senoidales y geometría sutil"),
@@ -69,16 +172,20 @@ enum class BackgroundStyle(val label: String, val description: String) {
 }
 
 /**
- * Monochrome & adaptive icon options in black and white.
+ * 8 icon styles (4 classic B/W monochrome + 4 atmospheric luminous editions).
  */
 enum class IconMonochromeStyle(
     val label: String,
     val subtitle: String
 ) {
-    BLACK("Negro", "Fondo negro con trazo blanco"),
-    WHITE("Blanco", "Fondo blanco con trazo negro"),
-    AUTO_CONTRAST("Auto B/N", "Cambia entre blanco y negro según el tema"),
-    CHARCOAL("Grafito B/N", "Negro suave con borde blanco");
+    BLACK("Negro B/N", "Fondo negro con trazo blanco"),
+    WHITE("Blanco B/N", "Fondo blanco con trazo negro"),
+    AUTO_CONTRAST("Auto B/N", "Cambia blanco/negro según el tema"),
+    CHARCOAL("Grafito B/N", "Negro suave con borde blanco"),
+    NEON_NQ("Neón N·Q", "Cian e índigo con halo luminoso"),
+    CRYSTAL_GLASS("Liquid Glass", "Marco translúcido con reflejo"),
+    ROYAL_INDIGO("Índigo Real", "Azul profundo académico"),
+    EMERALD_STEM("Esmeralda STEM", "Verde ciencia de alto contraste");
 
     companion object {
         fun fromRaw(raw: String?): IconMonochromeStyle =
@@ -86,9 +193,6 @@ enum class IconMonochromeStyle(
     }
 }
 
-/**
- * 8 harmonious visual variants (light, dark, and soft study tones).
- */
 enum class VisualVariant(
     val displayName: String,
     val subtitle: String,
@@ -126,16 +230,47 @@ enum class VoiceProfile(
     }
 }
 
+data class StorageUsageSummary(
+    val imagesBytes: Long = 0L,
+    val customBackgroundBytes: Long = 0L,
+    val cacheBytes: Long = 0L
+) {
+    val totalBytes: Long
+        get() = imagesBytes + customBackgroundBytes + cacheBytes
+
+    fun formattedTotal(): String = formatBytes(totalBytes)
+    fun formattedImages(): String = formatBytes(imagesBytes)
+    fun formattedBackground(): String = formatBytes(customBackgroundBytes)
+    fun formattedCache(): String = formatBytes(cacheBytes)
+
+    private fun formatBytes(bytes: Long): String {
+        if (bytes < 1024L) return "$bytes B"
+        val kb = bytes / 1024.0
+        if (kb < 1024.0) return "${"%.1f".format(kb)} KB"
+        val mb = kb / 1024.0
+        return "${"%.2f".format(mb)} MB"
+    }
+}
+
 data class AppPreferences(
     val themeMode: ThemeMode = ThemeMode.SYSTEM,
     val useDynamicColor: Boolean = true,
     val visualVariant: VisualVariant = VisualVariant.SERENE_SKY,
     val iconStyle: IconMonochromeStyle = IconMonochromeStyle.AUTO_CONTRAST,
     val backgroundStyle: BackgroundStyle = BackgroundStyle.NOVIQ_NATIVE,
+    val wallpaperPreset: WallpaperPreset = WallpaperPreset.NOVIQ_NEON_ORBIT,
     val customBackgroundPath: String = "",
     val liquidGlassEnabled: Boolean = true,
     val liquidGlassBlur: Float = 0.65f,
     val motionLevel: MotionLevel = MotionLevel.FULL,
+    val animationSpeed: AnimationSpeed = AnimationSpeed.FLUID,
+    val assistantEngineMode: AssistantEngineMode = AssistantEngineMode.FAST_LITE,
+    val studyLanguage: StudyLanguage = StudyLanguage.ES_LATAM,
+    val showSourcesAndLinks: Boolean = true,
+    val responseRippleSoundEnabled: Boolean = false,
+    val aiBillingActive: Boolean = false,
+    val developerCredits: String = "",
+    val lastBackupSummary: String = "",
     val voiceSpeechRate: Float = 1.0f,
     val voiceProfile: VoiceProfile = VoiceProfile.SERENA,
     val voiceName: String = "",
@@ -160,11 +295,20 @@ class PreferencesRepository(private val context: Context) {
         val VISUAL_VARIANT = stringPreferencesKey("visual_variant")
         val ICON_STYLE = stringPreferencesKey("icon_style")
         val BACKGROUND_STYLE = stringPreferencesKey("background_style")
+        val WALLPAPER_PRESET = stringPreferencesKey("wallpaper_preset")
         val CUSTOM_BACKGROUND_PATH = stringPreferencesKey("custom_background_path")
         val LIQUID_GLASS_ENABLED = booleanPreferencesKey("liquid_glass_enabled")
         val LIQUID_GLASS_BLUR = floatPreferencesKey("liquid_glass_blur")
         val MOTION_LEVEL = stringPreferencesKey("motion_level")
         val REDUCE_MOTION = booleanPreferencesKey("reduce_motion")
+        val ANIMATION_SPEED = stringPreferencesKey("animation_speed")
+        val ASSISTANT_ENGINE_MODE = stringPreferencesKey("assistant_engine_mode")
+        val STUDY_LANGUAGE = stringPreferencesKey("study_language")
+        val SHOW_SOURCES_AND_LINKS = booleanPreferencesKey("show_sources_and_links")
+        val RESPONSE_RIPPLE_SOUND = booleanPreferencesKey("response_ripple_sound")
+        val AI_BILLING_ACTIVE = booleanPreferencesKey("ai_billing_active")
+        val DEVELOPER_CREDITS = stringPreferencesKey("developer_credits")
+        val LAST_BACKUP_SUMMARY = stringPreferencesKey("last_backup_summary")
         val VOICE_SPEECH_RATE = floatPreferencesKey("voice_speech_rate")
         val VOICE_PROFILE = stringPreferencesKey("voice_profile")
         val VOICE_NAME = stringPreferencesKey("voice_name")
@@ -189,10 +333,19 @@ class PreferencesRepository(private val context: Context) {
             visualVariant = VisualVariant.fromRaw(prefs[Keys.VISUAL_VARIANT]),
             iconStyle = IconMonochromeStyle.fromRaw(prefs[Keys.ICON_STYLE]),
             backgroundStyle = resolvedBgStyle,
+            wallpaperPreset = WallpaperPreset.fromRaw(prefs[Keys.WALLPAPER_PRESET]),
             customBackgroundPath = validBgPath,
             liquidGlassEnabled = prefs[Keys.LIQUID_GLASS_ENABLED] ?: true,
             liquidGlassBlur = (prefs[Keys.LIQUID_GLASS_BLUR] ?: 0.65f).coerceIn(0.15f, 1f),
             motionLevel = motionLevel,
+            animationSpeed = AnimationSpeed.fromRaw(prefs[Keys.ANIMATION_SPEED]),
+            assistantEngineMode = AssistantEngineMode.fromRaw(prefs[Keys.ASSISTANT_ENGINE_MODE]),
+            studyLanguage = StudyLanguage.fromRaw(prefs[Keys.STUDY_LANGUAGE]),
+            showSourcesAndLinks = prefs[Keys.SHOW_SOURCES_AND_LINKS] ?: true,
+            responseRippleSoundEnabled = prefs[Keys.RESPONSE_RIPPLE_SOUND] ?: false,
+            aiBillingActive = prefs[Keys.AI_BILLING_ACTIVE] ?: false,
+            developerCredits = prefs[Keys.DEVELOPER_CREDITS].orEmpty(),
+            lastBackupSummary = prefs[Keys.LAST_BACKUP_SUMMARY].orEmpty(),
             voiceSpeechRate = (prefs[Keys.VOICE_SPEECH_RATE] ?: 1.0f).coerceIn(0.8f, 1.25f),
             voiceProfile = VoiceProfile.fromRaw(prefs[Keys.VOICE_PROFILE]),
             voiceName = prefs[Keys.VOICE_NAME].orEmpty(),
@@ -201,6 +354,8 @@ class PreferencesRepository(private val context: Context) {
                 ?: AppPreferences.DEFAULT_EXTERNAL_WEB_URL
         )
     }
+
+    suspend fun currentPreferences(): AppPreferences = preferences.first()
 
     suspend fun setThemeMode(mode: ThemeMode) {
         context.noviqPreferencesDataStore.edit { it[Keys.THEME_MODE] = mode.name }
@@ -222,6 +377,13 @@ class PreferencesRepository(private val context: Context) {
         context.noviqPreferencesDataStore.edit { it[Keys.BACKGROUND_STYLE] = style.name }
     }
 
+    suspend fun setWallpaperPreset(preset: WallpaperPreset) {
+        context.noviqPreferencesDataStore.edit {
+            it[Keys.WALLPAPER_PRESET] = preset.name
+            it[Keys.BACKGROUND_STYLE] = BackgroundStyle.PRELOADED_GALLERY.name
+        }
+    }
+
     suspend fun setLiquidGlassEnabled(enabled: Boolean) {
         context.noviqPreferencesDataStore.edit { it[Keys.LIQUID_GLASS_ENABLED] = enabled }
     }
@@ -239,8 +401,36 @@ class PreferencesRepository(private val context: Context) {
         }
     }
 
-    suspend fun setReduceMotion(reduce: Boolean) {
-        setMotionLevel(if (reduce) MotionLevel.REDUCED else MotionLevel.FULL)
+    suspend fun setAnimationSpeed(speed: AnimationSpeed) {
+        context.noviqPreferencesDataStore.edit { it[Keys.ANIMATION_SPEED] = speed.name }
+    }
+
+    suspend fun setAssistantEngineMode(mode: AssistantEngineMode) {
+        context.noviqPreferencesDataStore.edit { it[Keys.ASSISTANT_ENGINE_MODE] = mode.name }
+    }
+
+    suspend fun setStudyLanguage(language: StudyLanguage) {
+        context.noviqPreferencesDataStore.edit { it[Keys.STUDY_LANGUAGE] = language.name }
+    }
+
+    suspend fun setShowSourcesAndLinks(enabled: Boolean) {
+        context.noviqPreferencesDataStore.edit { it[Keys.SHOW_SOURCES_AND_LINKS] = enabled }
+    }
+
+    suspend fun setResponseRippleSoundEnabled(enabled: Boolean) {
+        context.noviqPreferencesDataStore.edit { it[Keys.RESPONSE_RIPPLE_SOUND] = enabled }
+    }
+
+    suspend fun setAiBillingActive(active: Boolean) {
+        context.noviqPreferencesDataStore.edit { it[Keys.AI_BILLING_ACTIVE] = active }
+    }
+
+    suspend fun setDeveloperCredits(credits: String) {
+        context.noviqPreferencesDataStore.edit { it[Keys.DEVELOPER_CREDITS] = credits.trim().take(240) }
+    }
+
+    suspend fun setLastBackupSummary(summary: String) {
+        context.noviqPreferencesDataStore.edit { it[Keys.LAST_BACKUP_SUMMARY] = summary }
     }
 
     suspend fun saveCustomBackgroundFromUri(uri: Uri): Boolean = withContext(Dispatchers.IO) {
@@ -298,6 +488,88 @@ class PreferencesRepository(private val context: Context) {
         context.noviqPreferencesDataStore.edit { it[Keys.EXTERNAL_WEB_URL] = normalized }
     }
 
+    suspend fun calculateStorageUsage(): StorageUsageSummary = withContext(Dispatchers.IO) {
+        val imagesSize = dirSize(File(context.filesDir, "noviq_images"))
+        val bgSize = dirSize(File(context.filesDir, "noviq_bg"))
+        val cacheSize = dirSize(context.cacheDir)
+        StorageUsageSummary(
+            imagesBytes = imagesSize,
+            customBackgroundBytes = bgSize,
+            cacheBytes = cacheSize
+        )
+    }
+
+    suspend fun clearTemporaryCache(): StorageUsageSummary = withContext(Dispatchers.IO) {
+        runCatching {
+            context.cacheDir.listFiles()?.forEach { child ->
+                child.deleteRecursively()
+            }
+        }
+        calculateStorageUsage()
+    }
+
+    suspend fun exportPreferencesJson(): JSONObject {
+        val p = currentPreferences()
+        return JSONObject().apply {
+            put("themeMode", p.themeMode.name)
+            put("useDynamicColor", p.useDynamicColor)
+            put("visualVariant", p.visualVariant.name)
+            put("iconStyle", p.iconStyle.name)
+            put("backgroundStyle", p.backgroundStyle.name)
+            put("wallpaperPreset", p.wallpaperPreset.name)
+            put("liquidGlassEnabled", p.liquidGlassEnabled)
+            put("liquidGlassBlur", p.liquidGlassBlur.toDouble())
+            put("motionLevel", p.motionLevel.name)
+            put("animationSpeed", p.animationSpeed.name)
+            put("assistantEngineMode", p.assistantEngineMode.name)
+            put("studyLanguage", p.studyLanguage.name)
+            put("showSourcesAndLinks", p.showSourcesAndLinks)
+            put("responseRippleSoundEnabled", p.responseRippleSoundEnabled)
+            put("developerCredits", p.developerCredits)
+            put("voiceSpeechRate", p.voiceSpeechRate.toDouble())
+            put("voiceProfile", p.voiceProfile.name)
+            put("voiceName", p.voiceName)
+            put("externalWebUrl", p.externalWebUrl)
+        }
+    }
+
+    suspend fun importPreferencesJson(obj: JSONObject) {
+        context.noviqPreferencesDataStore.edit { prefs ->
+            obj.optString("themeMode").takeIf { it.isNotBlank() }?.let { prefs[Keys.THEME_MODE] = ThemeMode.fromRaw(it).name }
+            if (obj.has("useDynamicColor")) prefs[Keys.USE_DYNAMIC_COLOR] = obj.optBoolean("useDynamicColor", true)
+            obj.optString("visualVariant").takeIf { it.isNotBlank() }?.let { prefs[Keys.VISUAL_VARIANT] = VisualVariant.fromRaw(it).name }
+            obj.optString("iconStyle").takeIf { it.isNotBlank() }?.let { prefs[Keys.ICON_STYLE] = IconMonochromeStyle.fromRaw(it).name }
+            obj.optString("backgroundStyle").takeIf { it.isNotBlank() }?.let {
+                val style = BackgroundStyle.fromRaw(it)
+                prefs[Keys.BACKGROUND_STYLE] = if (style == BackgroundStyle.CUSTOM_IMAGE) BackgroundStyle.PRELOADED_GALLERY.name else style.name
+            }
+            obj.optString("wallpaperPreset").takeIf { it.isNotBlank() }?.let { prefs[Keys.WALLPAPER_PRESET] = WallpaperPreset.fromRaw(it).name }
+            if (obj.has("liquidGlassEnabled")) prefs[Keys.LIQUID_GLASS_ENABLED] = obj.optBoolean("liquidGlassEnabled", true)
+            if (obj.has("liquidGlassBlur")) prefs[Keys.LIQUID_GLASS_BLUR] = obj.optDouble("liquidGlassBlur", 0.65).toFloat().coerceIn(0.15f, 1f)
+            obj.optString("motionLevel").takeIf { it.isNotBlank() }?.let {
+                val lvl = MotionLevel.fromRaw(it)
+                prefs[Keys.MOTION_LEVEL] = lvl.name
+                prefs[Keys.REDUCE_MOTION] = (lvl == MotionLevel.REDUCED)
+            }
+            obj.optString("animationSpeed").takeIf { it.isNotBlank() }?.let { prefs[Keys.ANIMATION_SPEED] = AnimationSpeed.fromRaw(it).name }
+            obj.optString("assistantEngineMode").takeIf { it.isNotBlank() }?.let { prefs[Keys.ASSISTANT_ENGINE_MODE] = AssistantEngineMode.fromRaw(it).name }
+            obj.optString("studyLanguage").takeIf { it.isNotBlank() }?.let { prefs[Keys.STUDY_LANGUAGE] = StudyLanguage.fromRaw(it).name }
+            if (obj.has("showSourcesAndLinks")) prefs[Keys.SHOW_SOURCES_AND_LINKS] = obj.optBoolean("showSourcesAndLinks", true)
+            if (obj.has("responseRippleSoundEnabled")) prefs[Keys.RESPONSE_RIPPLE_SOUND] = obj.optBoolean("responseRippleSoundEnabled", false)
+            if (obj.has("developerCredits")) prefs[Keys.DEVELOPER_CREDITS] = obj.optString("developerCredits").take(240)
+            if (obj.has("voiceSpeechRate")) prefs[Keys.VOICE_SPEECH_RATE] = obj.optDouble("voiceSpeechRate", 1.0).toFloat().coerceIn(0.8f, 1.25f)
+            obj.optString("voiceProfile").takeIf { it.isNotBlank() }?.let { prefs[Keys.VOICE_PROFILE] = VoiceProfile.fromRaw(it).name }
+            if (obj.has("voiceName")) prefs[Keys.VOICE_NAME] = obj.optString("voiceName")
+            obj.optString("externalWebUrl").takeIf { it.isNotBlank() }?.let { prefs[Keys.EXTERNAL_WEB_URL] = it }
+        }
+    }
+
+    private fun dirSize(file: File): Long {
+        if (!file.exists()) return 0L
+        if (file.isFile) return file.length()
+        return file.listFiles()?.sumOf { dirSize(it) } ?: 0L
+    }
+
     private fun decodeUriBitmap(uri: Uri): Bitmap? = try {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
             val source = ImageDecoder.createSource(context.contentResolver, uri)
@@ -309,7 +581,6 @@ class PreferencesRepository(private val context: Context) {
             MediaStore.Images.Media.getBitmap(context.contentResolver, uri)
         }
     } catch (_: Exception) {
-        // Fallback through stream if needed
         runCatching {
             context.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it) }
         }.getOrNull()

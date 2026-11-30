@@ -26,13 +26,18 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.LinkAnnotation
 import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.TextLinkStyles
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.BaselineShift
+import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.text.withLink
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
@@ -52,22 +57,35 @@ private sealed interface RichBlock {
 
 /**
  * Rich Markdown + Math/Physics/Chemistry renderer for Noviq tutor messages & saved notes.
- * Supports headings, bold/italic, lists, tables, callout quotes, code blocks,
- * display math cards ($$...$$ / \[...\]), inline math ($...$), Greek/STEM symbols,
- * fractions, roots, and true superscripts/subscripts (x^2, m/s^2, H_2O, Fe^{3+}).
+ * Supports headings, bold/italic, clickable source URLs and interactive concept terms,
+ * lists, tables, callout quotes, code blocks, display math cards ($$...$$), and inline math.
  */
 @Composable
 fun StudyRichText(
     markdown: String,
     textColor: Color = MaterialTheme.colorScheme.onSurface,
     accentColor: Color = MaterialTheme.colorScheme.primary,
+    onConceptClicked: (String) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
+    val uriHandler = LocalUriHandler.current
     val blocks = remember(markdown) { parseRichBlocks(markdown) }
     val codeBg = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.72f)
     val mathBg = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.34f)
     val mathBorder = accentColor.copy(alpha = 0.28f)
     val quoteBg = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.42f)
+
+    val handleLink: (String, String) -> Unit = remember(uriHandler, onConceptClicked) {
+        { label, target ->
+            val trimmed = target.trim()
+            if (trimmed.startsWith("http://", ignoreCase = true) || trimmed.startsWith("https://", ignoreCase = true)) {
+                runCatching { uriHandler.openUri(trimmed) }
+            } else {
+                val cleanTerm = trimmed.removePrefix("noviq://concepto/").removePrefix("noviq://").ifBlank { label }
+                onConceptClicked(cleanTerm)
+            }
+        }
+    }
 
     Column(
         modifier = modifier,
@@ -88,7 +106,8 @@ fun StudyRichText(
                             raw = block.text,
                             baseFontSize = style.fontSize,
                             accentColor = accentColor,
-                            codeBackground = codeBg
+                            codeBackground = codeBg,
+                            onLinkClick = handleLink
                         ),
                         style = style.copy(fontWeight = FontWeight.Bold),
                         color = color,
@@ -103,7 +122,8 @@ fun StudyRichText(
                             raw = block.text,
                             baseFontSize = bodyStyle.fontSize,
                             accentColor = accentColor,
-                            codeBackground = codeBg
+                            codeBackground = codeBg,
+                            onLinkClick = handleLink
                         ),
                         style = bodyStyle,
                         color = textColor
@@ -128,7 +148,8 @@ fun StudyRichText(
                                 raw = block.text,
                                 baseFontSize = bodyStyle.fontSize,
                                 accentColor = accentColor,
-                                codeBackground = codeBg
+                                codeBackground = codeBg,
+                                onLinkClick = handleLink
                             ),
                             style = bodyStyle,
                             color = textColor,
@@ -161,7 +182,8 @@ fun StudyRichText(
                                 raw = block.text,
                                 baseFontSize = bodyStyle.fontSize,
                                 accentColor = accentColor,
-                                codeBackground = codeBg
+                                codeBackground = codeBg,
+                                onLinkClick = handleLink
                             ),
                             style = bodyStyle,
                             color = textColor,
@@ -198,7 +220,8 @@ fun StudyRichText(
                                             raw = line,
                                             baseFontSize = bodyStyle.fontSize,
                                             accentColor = accentColor,
-                                            codeBackground = codeBg
+                                            codeBackground = codeBg,
+                                            onLinkClick = handleLink
                                         ),
                                         style = bodyStyle,
                                         color = textColor
@@ -290,7 +313,7 @@ fun StudyRichText(
                                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                                     block.headers.forEach { h ->
                                         Text(
-                                            text = formatInlineRichText(h, 13.sp, accentColor, codeBg),
+                                            text = formatInlineRichText(h, 13.sp, accentColor, codeBg, handleLink),
                                             style = MaterialTheme.typography.labelMedium,
                                             fontWeight = FontWeight.Bold,
                                             color = accentColor,
@@ -304,7 +327,7 @@ fun StudyRichText(
                                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                                     row.forEach { cell ->
                                         Text(
-                                            text = formatInlineRichText(cell, 13.sp, accentColor, codeBg),
+                                            text = formatInlineRichText(cell, 13.sp, accentColor, codeBg, handleLink),
                                             style = MaterialTheme.typography.bodySmall,
                                             color = textColor,
                                             modifier = Modifier.width(120.dp)
@@ -474,13 +497,77 @@ private fun formatInlineRichText(
     raw: String,
     baseFontSize: TextUnit,
     accentColor: Color,
-    codeBackground: Color
+    codeBackground: Color,
+    onLinkClick: (String, String) -> Unit = { _, _ -> }
 ): AnnotatedString = buildAnnotatedString {
     var idx = 0
     val len = raw.length
     val scriptSize = (baseFontSize.value * 0.72f).sp
 
     while (idx < len) {
+        // Markdown links: [label](url or noviq://concepto/...)
+        if (raw[idx] == '[') {
+            val closeBracket = raw.indexOf(']', idx + 1)
+            if (closeBracket > idx + 1 && closeBracket + 1 < len && raw[closeBracket + 1] == '(') {
+                val closeParen = raw.indexOf(')', closeBracket + 2)
+                if (closeParen > closeBracket + 2) {
+                    val label = raw.substring(idx + 1, closeBracket)
+                    val target = raw.substring(closeBracket + 2, closeParen).trim()
+                    val linkStyle = TextLinkStyles(
+                        style = SpanStyle(
+                            color = accentColor,
+                            fontWeight = FontWeight.SemiBold,
+                            textDecoration = TextDecoration.Underline
+                        )
+                    )
+                    withLink(
+                        LinkAnnotation.Clickable(
+                            tag = target,
+                            styles = linkStyle
+                        ) {
+                            onLinkClick(label, target)
+                        }
+                    ) {
+                        append(label)
+                    }
+                    idx = closeParen + 1
+                    continue
+                }
+            }
+        }
+
+        // Bare URL: https://... or http://...
+        if ((raw.startsWith("https://", idx) || raw.startsWith("http://", idx)) &&
+            (idx == 0 || raw[idx - 1].isWhitespace() || raw[idx - 1] == '(' || raw[idx - 1] == ':')
+        ) {
+            var end = idx
+            while (end < len && !raw[end].isWhitespace() && raw[end] != ')' && raw[end] != ']') {
+                end++
+            }
+            val url = raw.substring(idx, end).trimEnd('.', ',', ';')
+            if (url.length > 10) {
+                val linkStyle = TextLinkStyles(
+                    style = SpanStyle(
+                        color = accentColor,
+                        fontWeight = FontWeight.Medium,
+                        textDecoration = TextDecoration.Underline
+                    )
+                )
+                withLink(
+                    LinkAnnotation.Clickable(
+                        tag = url,
+                        styles = linkStyle
+                    ) {
+                        onLinkClick(url, url)
+                    }
+                ) {
+                    append(url)
+                }
+                idx += url.length
+                continue
+            }
+        }
+
         // Inline Math: $...$ or \(...\)
         if (raw[idx] == '$' && idx + 1 < len && raw[idx + 1] != ' ') {
             val end = raw.indexOf('$', idx + 1)
@@ -540,7 +627,7 @@ private fun formatInlineRichText(
             val end = raw.indexOf("***", idx + 3)
             if (end > idx + 3) {
                 withStyle(SpanStyle(fontWeight = FontWeight.Bold, fontStyle = FontStyle.Italic)) {
-                    append(formatInlineRichText(raw.substring(idx + 3, end), baseFontSize, accentColor, codeBackground))
+                    append(formatInlineRichText(raw.substring(idx + 3, end), baseFontSize, accentColor, codeBackground, onLinkClick))
                 }
                 idx = end + 3
                 continue
@@ -552,7 +639,7 @@ private fun formatInlineRichText(
             val end = raw.indexOf("**", idx + 2)
             if (end > idx + 2) {
                 withStyle(SpanStyle(fontWeight = FontWeight.Bold)) {
-                    append(formatInlineRichText(raw.substring(idx + 2, end), baseFontSize, accentColor, codeBackground))
+                    append(formatInlineRichText(raw.substring(idx + 2, end), baseFontSize, accentColor, codeBackground, onLinkClick))
                 }
                 idx = end + 2
                 continue
@@ -564,7 +651,7 @@ private fun formatInlineRichText(
             val end = raw.indexOf('*', idx + 1)
             if (end > idx + 1) {
                 withStyle(SpanStyle(fontStyle = FontStyle.Italic)) {
-                    append(formatInlineRichText(raw.substring(idx + 1, end), baseFontSize, accentColor, codeBackground))
+                    append(formatInlineRichText(raw.substring(idx + 1, end), baseFontSize, accentColor, codeBackground, onLinkClick))
                 }
                 idx = end + 1
                 continue

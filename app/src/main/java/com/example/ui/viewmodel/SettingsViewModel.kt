@@ -5,15 +5,23 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.data.model.SubjectArea
 import com.example.data.model.UserProfile
+import com.example.data.repository.AnimationSpeed
 import com.example.data.repository.AppPreferences
+import com.example.data.repository.AssistantEngineMode
 import com.example.data.repository.BackgroundStyle
+import com.example.data.repository.BackupRepository
 import com.example.data.repository.IconMonochromeStyle
 import com.example.data.repository.MotionLevel
 import com.example.data.repository.PreferencesRepository
+import com.example.data.repository.StorageUsageSummary
+import com.example.data.repository.StudyLanguage
 import com.example.data.repository.StudySessionRepository
 import com.example.data.repository.ThemeMode
+import com.example.data.repository.UpdateCheckRepository
+import com.example.data.repository.UpdateCheckResult
 import com.example.data.repository.VisualVariant
 import com.example.data.repository.VoiceProfile
+import com.example.data.repository.WallpaperPreset
 import com.google.firebase.firestore.FirebaseFirestoreException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -27,7 +35,10 @@ import kotlinx.coroutines.launch
 class SettingsViewModel(
     private val preferencesRepository: PreferencesRepository,
     private val sessionRepository: StudySessionRepository,
-    private val currentUserId: String
+    private val backupRepository: BackupRepository,
+    private val updateCheckRepository: UpdateCheckRepository,
+    private val currentUserId: String,
+    private val userEmail: String?
 ) : ViewModel() {
 
     val preferences: StateFlow<AppPreferences> = preferencesRepository.preferences
@@ -54,6 +65,145 @@ class SettingsViewModel(
     private val _saveMessage = MutableStateFlow<String?>(null)
     val saveMessage: StateFlow<String?> = _saveMessage.asStateFlow()
 
+    private val _storageSummary = MutableStateFlow(StorageUsageSummary())
+    val storageSummary: StateFlow<StorageUsageSummary> = _storageSummary.asStateFlow()
+
+    private val _updateCheckState = MutableStateFlow<UpdateCheckResult>(UpdateCheckResult.Idle)
+    val updateCheckState: StateFlow<UpdateCheckResult> = _updateCheckState.asStateFlow()
+
+    private val _isBackupBusy = MutableStateFlow(false)
+    val isBackupBusy: StateFlow<Boolean> = _isBackupBusy.asStateFlow()
+
+    init {
+        refreshStorageStats()
+    }
+
+    fun refreshStorageStats() {
+        viewModelScope.launch {
+            _storageSummary.value = preferencesRepository.calculateStorageUsage()
+        }
+    }
+
+    fun clearCache() {
+        viewModelScope.launch {
+            _storageSummary.value = preferencesRepository.clearTemporaryCache()
+            _saveMessage.value = "Caché temporal liberada."
+        }
+    }
+
+    fun clearAllChatHistory() {
+        viewModelScope.launch {
+            val result = sessionRepository.clearAllSessions(currentUserId)
+            _saveMessage.value = result.fold(
+                onSuccess = { count ->
+                    if (count == 0) "Tu historial ya estaba limpio."
+                    else "Se eliminaron $count conversaciones."
+                },
+                onFailure = { "No se pudo borrar el historial. Intenta nuevamente." }
+            )
+        }
+    }
+
+    fun checkForUpdates() {
+        viewModelScope.launch {
+            _updateCheckState.value = UpdateCheckResult.Checking
+            val url = preferences.value.externalWebUrl
+            _updateCheckState.value = updateCheckRepository.checkForUpdates(url)
+        }
+    }
+
+    fun resetUpdateCheck() {
+        _updateCheckState.value = UpdateCheckResult.Idle
+    }
+
+    fun exportBackupToDrive(accessToken: String) {
+        if (_isBackupBusy.value) return
+        viewModelScope.launch {
+            _isBackupBusy.value = true
+            val result = backupRepository.uploadToGoogleDrive(accessToken, currentUserId, userEmail)
+            _saveMessage.value = result.fold(
+                onSuccess = { stats ->
+                    "Respaldo subido a Google Drive (${stats.sessionsCount} chats, ${stats.libraryCount} apuntes)."
+                },
+                onFailure = { err ->
+                    err.localizedMessage ?: "No se pudo subir el respaldo a Google Drive."
+                }
+            )
+            _isBackupBusy.value = false
+        }
+    }
+
+    fun restoreBackupFromDrive(accessToken: String) {
+        if (_isBackupBusy.value) return
+        viewModelScope.launch {
+            _isBackupBusy.value = true
+            val result = backupRepository.downloadAndRestoreFromDrive(accessToken, currentUserId)
+            _saveMessage.value = result.fold(
+                onSuccess = { stats ->
+                    "Respaldo restaurado desde Drive (${stats.sessionsCount} chats, ${stats.libraryCount} apuntes)."
+                },
+                onFailure = { err ->
+                    err.localizedMessage ?: "No se pudo restaurar desde Google Drive."
+                }
+            )
+            _isBackupBusy.value = false
+        }
+    }
+
+    fun exportLocalBackup(uri: Uri) {
+        if (_isBackupBusy.value) return
+        viewModelScope.launch {
+            _isBackupBusy.value = true
+            val built = backupRepository.buildBackupJson(currentUserId, userEmail)
+            if (built.isFailure) {
+                _saveMessage.value = built.exceptionOrNull()?.localizedMessage ?: "Error al preparar copia."
+                _isBackupBusy.value = false
+                return@launch
+            }
+            val (json, stats) = built.getOrThrow()
+            val writeRes = backupRepository.writeLocalBackupUri(uri, json)
+            _saveMessage.value = writeRes.fold(
+                onSuccess = {
+                    preferencesRepository.setLastBackupSummary(
+                        "Archivo local (${stats.timestampLabel}): ${stats.sessionsCount} chats, ${stats.libraryCount} apuntes"
+                    )
+                    "Copia guardada localmente (${stats.sessionsCount} chats, ${stats.libraryCount} apuntes)."
+                },
+                onFailure = { err ->
+                    err.localizedMessage ?: "No se pudo escribir el archivo local."
+                }
+            )
+            _isBackupBusy.value = false
+        }
+    }
+
+    fun restoreLocalBackup(uri: Uri) {
+        if (_isBackupBusy.value) return
+        viewModelScope.launch {
+            _isBackupBusy.value = true
+            val readRes = backupRepository.readLocalBackupUri(uri)
+            if (readRes.isFailure) {
+                _saveMessage.value = readRes.exceptionOrNull()?.localizedMessage ?: "No se pudo leer el archivo."
+                _isBackupBusy.value = false
+                return@launch
+            }
+            val restoreRes = backupRepository.restoreFromJson(currentUserId, readRes.getOrThrow())
+            _saveMessage.value = restoreRes.fold(
+                onSuccess = { stats ->
+                    "Copia local restaurada (${stats.sessionsCount} chats, ${stats.libraryCount} apuntes)."
+                },
+                onFailure = { err ->
+                    err.localizedMessage ?: "Archivo de copia inválido."
+                }
+            )
+            _isBackupBusy.value = false
+        }
+    }
+
+    fun postNotice(message: String) {
+        _saveMessage.value = message
+    }
+
     fun setThemeMode(mode: ThemeMode) {
         viewModelScope.launch { preferencesRepository.setThemeMode(mode) }
     }
@@ -74,6 +224,13 @@ class SettingsViewModel(
         viewModelScope.launch { preferencesRepository.setBackgroundStyle(style) }
     }
 
+    fun setWallpaperPreset(preset: WallpaperPreset) {
+        viewModelScope.launch {
+            preferencesRepository.setWallpaperPreset(preset)
+            _saveMessage.value = "Fondo '${preset.label}' aplicado."
+        }
+    }
+
     fun setLiquidGlassEnabled(enabled: Boolean) {
         viewModelScope.launch { preferencesRepository.setLiquidGlassEnabled(enabled) }
     }
@@ -86,13 +243,48 @@ class SettingsViewModel(
         viewModelScope.launch { preferencesRepository.setMotionLevel(level) }
     }
 
-    fun setReduceMotion(reduce: Boolean) {
-        viewModelScope.launch { preferencesRepository.setReduceMotion(reduce) }
+    fun setAnimationSpeed(speed: AnimationSpeed) {
+        viewModelScope.launch { preferencesRepository.setAnimationSpeed(speed) }
+    }
+
+    fun setAssistantEngineMode(mode: AssistantEngineMode) {
+        viewModelScope.launch { preferencesRepository.setAssistantEngineMode(mode) }
+    }
+
+    fun setStudyLanguage(language: StudyLanguage) {
+        viewModelScope.launch { preferencesRepository.setStudyLanguage(language) }
+    }
+
+    fun setShowSourcesAndLinks(enabled: Boolean) {
+        viewModelScope.launch { preferencesRepository.setShowSourcesAndLinks(enabled) }
+    }
+
+    fun setResponseRippleSoundEnabled(enabled: Boolean) {
+        viewModelScope.launch { preferencesRepository.setResponseRippleSoundEnabled(enabled) }
+    }
+
+    fun setAiBillingActive(active: Boolean) {
+        viewModelScope.launch {
+            preferencesRepository.setAiBillingActive(active)
+            _saveMessage.value = if (active) {
+                "Creación con Gemini Imagen habilitada (asegúrate de tener Blaze activo en Firebase)."
+            } else {
+                "Modo gratuito activo: esquemas web gratuitos sin facturación."
+            }
+        }
+    }
+
+    fun setDeveloperCredits(credits: String) {
+        viewModelScope.launch {
+            preferencesRepository.setDeveloperCredits(credits)
+            _saveMessage.value = "Créditos de desarrollador guardados."
+        }
     }
 
     fun uploadCustomBackground(uri: Uri) {
         viewModelScope.launch {
             val ok = preferencesRepository.saveCustomBackgroundFromUri(uri)
+            refreshStorageStats()
             _saveMessage.value = if (ok) {
                 "Fondo personalizado aplicado."
             } else {
@@ -104,6 +296,7 @@ class SettingsViewModel(
     fun clearCustomBackground() {
         viewModelScope.launch {
             preferencesRepository.clearCustomBackground()
+            refreshStorageStats()
             _saveMessage.value = "Se quitó el fondo personalizado."
         }
     }

@@ -126,12 +126,14 @@ import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.R
+import com.example.core.audio.NoviqAudioFeedback
 import com.example.data.model.MessageSender
 import com.example.data.model.PedagogicalMode
 import com.example.data.model.StudyMessage
 import com.example.data.model.SubjectArea
 import com.example.data.model.UiState
 import com.example.data.remote.DynamicWelcomeContent
+import com.example.data.repository.AssistantEngineMode
 import com.example.data.repository.IconMonochromeStyle
 import com.example.data.repository.VisualVariant
 import com.example.data.repository.VoiceProfile
@@ -142,6 +144,7 @@ import com.example.ui.components.QuotaLimitBanner
 import com.example.ui.components.QuotaStatusPill
 import com.example.ui.components.SoftReliefSurface
 import com.example.ui.components.StudyRichText
+import com.example.ui.components.WaterDropRippleIndicator
 import com.example.ui.viewmodel.TutorViewModel
 import java.io.File
 import java.util.Locale
@@ -156,6 +159,8 @@ fun ChatTutorScreen(
     voiceSpeechRate: Float,
     voiceName: String = "",
     reduceMotion: Boolean,
+    assistantEngineMode: AssistantEngineMode = AssistantEngineMode.FAST_LITE,
+    responseRippleSoundEnabled: Boolean = false,
     onOpenDrawer: () -> Unit,
     onOpenVoiceMode: () -> Unit,
     onCreateDiagramFromChat: (String) -> Unit = {},
@@ -186,6 +191,7 @@ fun ChatTutorScreen(
     var copiedNotice by remember { mutableStateOf(false) }
     var isDictating by remember { mutableStateOf(false) }
     var micAmplitude by remember { mutableFloatStateOf(0f) }
+    var selectedConceptTerm by remember { mutableStateOf<String?>(null) }
 
     LaunchedEffect(copiedNotice) {
         if (copiedNotice) {
@@ -198,6 +204,13 @@ fun ChatTutorScreen(
         if (libraryNotice != null) {
             kotlinx.coroutines.delay(2200)
             viewModel.clearLibraryNotice()
+        }
+    }
+
+    val hasStreamingText = !streamingReply.isNullOrBlank()
+    LaunchedEffect(hasStreamingText, responseRippleSoundEnabled) {
+        if (hasStreamingText && responseRippleSoundEnabled) {
+            NoviqAudioFeedback.playGentleWaterDropChime()
         }
     }
 
@@ -455,8 +468,13 @@ fun ChatTutorScreen(
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.Bold
                         )
+                        val engineBadge = when {
+                            deepReasoningEnabled || assistantEngineMode == AssistantEngineMode.DEEP_ARGON -> "Argon"
+                            assistantEngineMode == AssistantEngineMode.FAST_LITE -> "Lite · Rápido"
+                            else -> "Automático"
+                        }
                         Text(
-                            text = "${selectedSubject.shortName} · ${if (deepReasoningEnabled) "Argon" else todayUsage.recommendedTextTier.displayName.substringBefore(" ")}",
+                            text = "${selectedSubject.shortName} · $engineBadge",
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.primary
                         )
@@ -630,6 +648,9 @@ fun ChatTutorScreen(
                                         onSaveToLibrary = {
                                             viewModel.saveMessageToLibrary(message)
                                         },
+                                        onConceptClicked = { term ->
+                                            selectedConceptTerm = term
+                                        },
                                         onCreateDiagram = {
                                             val compactTopic = message.content
                                                 .lineSequence()
@@ -659,6 +680,7 @@ fun ChatTutorScreen(
                                         onCopy = {},
                                         onSpeak = {},
                                         onSaveToLibrary = {},
+                                        onConceptClicked = {},
                                         onCreateDiagram = {}
                                     )
                                 }
@@ -668,9 +690,8 @@ fun ChatTutorScreen(
                                 item(key = "streaming_bubble") {
                                     StreamingTutorBubble(
                                         text = streamingReply ?: "Pensando para guiarte paso a paso…",
-                                        visualVariant = visualVariant,
-                                        iconStyle = iconStyle,
-                                        reduceMotion = reduceMotion
+                                        reduceMotion = reduceMotion,
+                                        onConceptClicked = { selectedConceptTerm = it }
                                     )
                                 }
                             }
@@ -1029,6 +1050,65 @@ fun ChatTutorScreen(
             }
         }
     }
+
+    selectedConceptTerm?.let { term ->
+        ModalBottomSheet(onDismissRequest = { selectedConceptTerm = null }) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 20.dp, vertical = 14.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.AutoAwesome,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary
+                    )
+                    Text(
+                        text = "Explorar concepto: $term",
+                        style = MaterialTheme.typography.titleLarge,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+                Text(
+                    text = "¿Cómo quieres profundizar en '$term' dentro de ${selectedSubject.displayName}?",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                androidx.compose.material3.Button(
+                    onClick = {
+                        selectedConceptTerm = null
+                        viewModel.sendMessage(
+                            "Explícame de forma breve, clara y con un ejemplo sencillo qué es '$term' en ${selectedSubject.displayName}."
+                        )
+                    },
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Icon(Icons.Rounded.School, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(8.dp))
+                    Text("Explicar con Noviq")
+                }
+                androidx.compose.material3.OutlinedButton(
+                    onClick = {
+                        selectedConceptTerm = null
+                        onCreateDiagramFromChat(term)
+                    },
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Icon(Icons.Rounded.Image, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(8.dp))
+                    Text("Buscar esquema visual de '$term'")
+                }
+                Spacer(modifier = Modifier.height(16.dp))
+            }
+        }
+    }
 }
 
 @Composable
@@ -1292,6 +1372,7 @@ private fun MessageBubble(
     onCopy: () -> Unit,
     onSpeak: () -> Unit,
     onSaveToLibrary: () -> Unit,
+    onConceptClicked: (String) -> Unit,
     onCreateDiagram: () -> Unit
 ) {
     val isUser = MessageSender.fromRaw(message.sender) == MessageSender.USER
@@ -1397,7 +1478,8 @@ private fun MessageBubble(
                     StudyRichText(
                         markdown = message.content,
                         textColor = MaterialTheme.colorScheme.onSurface,
-                        accentColor = MaterialTheme.colorScheme.primary
+                        accentColor = MaterialTheme.colorScheme.primary,
+                        onConceptClicked = onConceptClicked
                     )
                 }
 
@@ -1431,9 +1513,8 @@ private fun MessageBubble(
 @Composable
 private fun StreamingTutorBubble(
     text: String,
-    visualVariant: VisualVariant,
-    iconStyle: IconMonochromeStyle,
-    reduceMotion: Boolean
+    reduceMotion: Boolean,
+    onConceptClicked: (String) -> Unit
 ) {
     Row(
         modifier = Modifier.fillMaxWidth(),
@@ -1450,15 +1531,12 @@ private fun StreamingTutorBubble(
             ) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    BreathingNoviqLogo(
-                        variant = visualVariant,
-                        iconStyle = iconStyle,
+                    WaterDropRippleIndicator(
+                        isActive = true,
                         reduceMotion = reduceMotion,
-                        isThinking = true,
-                        size = 24.dp,
-                        cornerRadius = 7.dp
+                        size = 32.dp
                     )
                     Text(
                         text = "Noviq está razonando…",
@@ -1470,7 +1548,8 @@ private fun StreamingTutorBubble(
                 StudyRichText(
                     markdown = text,
                     textColor = MaterialTheme.colorScheme.onSurface,
-                    accentColor = MaterialTheme.colorScheme.primary
+                    accentColor = MaterialTheme.colorScheme.primary,
+                    onConceptClicked = onConceptClicked
                 )
             }
         }

@@ -100,6 +100,19 @@ class TutorViewModel(
     private var welcomeJob: Job? = null
     private var lastFailedAttempt: FailedChatAttempt? = null
 
+    @Volatile
+    private var currentEngineMode = com.example.data.repository.AssistantEngineMode.FAST_LITE
+    @Volatile
+    private var currentStudyLanguage = com.example.data.repository.StudyLanguage.ES_LATAM
+    @Volatile
+    private var currentIncludeSources = true
+
+    fun syncPreferences(prefs: com.example.data.repository.AppPreferences) {
+        currentEngineMode = prefs.assistantEngineMode
+        currentStudyLanguage = prefs.studyLanguage
+        currentIncludeSources = prefs.showSourcesAndLinks
+    }
+
     val userProfile: StateFlow<UserProfile?> = sessionRepository.observeUserProfile(currentUserId)
         .catch { error ->
             val firestoreError = generateSequence(error) { it.cause }
@@ -427,11 +440,12 @@ class TutorViewModel(
                 }
                 _pendingUserMessage.value = null
 
-                // 4. Stream Noviq's pedagogical response via Deep Argon or quota-aware AutoModelTier
-                val preferredTier = if (_deepReasoningEnabled.value && updatedUsage.textUsageRatio < 0.85f) {
-                    AutoModelTier.AUTO_DEEP_REASONING
-                } else {
-                    updatedUsage.recommendedTextTier
+                // 4. Stream Noviq's pedagogical response respecting default Fast Lite vs Auto Reasoning vs Deep Argon
+                val preferredTier = when {
+                    _deepReasoningEnabled.value && updatedUsage.textUsageRatio < 0.85f -> AutoModelTier.AUTO_DEEP_REASONING
+                    currentEngineMode == com.example.data.repository.AssistantEngineMode.FAST_LITE -> AutoModelTier.AUTO_ECO_LITE
+                    currentEngineMode == com.example.data.repository.AssistantEngineMode.DEEP_ARGON && updatedUsage.textUsageRatio < 0.85f -> AutoModelTier.AUTO_DEEP_REASONING
+                    else -> updatedUsage.recommendedTextTier
                 }
                 val profile = userProfile.value
                 val request = TutorRequest(
@@ -442,7 +456,9 @@ class TutorViewModel(
                     gradeLevel = profile?.gradeLevel ?: "Secundaria",
                     history = existingMessages,
                     attachedImage = imageToSend,
-                    preferredModelTier = preferredTier
+                    preferredModelTier = preferredTier,
+                    studyLanguage = currentStudyLanguage,
+                    includeSources = currentIncludeSources
                 )
 
                 var finalReply = ""

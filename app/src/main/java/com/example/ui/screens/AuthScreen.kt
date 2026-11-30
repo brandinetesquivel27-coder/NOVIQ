@@ -32,11 +32,17 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowForward
 import androidx.compose.material.icons.automirrored.rounded.Login
+import androidx.compose.material.icons.rounded.AddComment
 import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.AutoStories
+import androidx.compose.material.icons.rounded.BarChart
 import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.DataUsage
+import androidx.compose.material.icons.rounded.Image
 import androidx.compose.material.icons.rounded.RecordVoiceOver
 import androidx.compose.material.icons.rounded.School
 import androidx.compose.material.icons.rounded.Shield
+import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
@@ -54,7 +60,9 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -62,6 +70,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.credentials.CredentialManager
+import coil.compose.AsyncImage
 import com.example.R
 import com.example.data.auth.attemptAutoSignIn
 import com.example.data.auth.onGoogleSignInClicked
@@ -77,7 +86,8 @@ import java.util.Calendar
 data class ActiveStudentAccount(
     val uid: String,
     val displayName: String,
-    val email: String?
+    val email: String?,
+    val photoUrl: String? = null
 )
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -89,6 +99,12 @@ fun AuthScreen(
     activeAccount: ActiveStudentAccount?,
     onAuthSuccess: () -> Unit,
     onEnterStudySpace: () -> Unit,
+    onAskNoviq: () -> Unit = onEnterStudySpace,
+    onNewChat: () -> Unit = onEnterStudySpace,
+    onOpenLibrary: () -> Unit = onEnterStudySpace,
+    onOpenImages: () -> Unit = onEnterStudySpace,
+    onOpenLimits: () -> Unit = onEnterStudySpace,
+    onOpenActivity: () -> Unit = onEnterStudySpace,
     onSignedOut: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -338,7 +354,7 @@ fun AuthScreen(
                                         Surface(
                                             shape = CircleShape,
                                             color = MaterialTheme.colorScheme.primary,
-                                            modifier = Modifier.size(44.dp)
+                                            modifier = Modifier.size(48.dp)
                                         ) {
                                             Box(contentAlignment = Alignment.Center) {
                                                 Text(
@@ -347,6 +363,16 @@ fun AuthScreen(
                                                     fontWeight = FontWeight.Bold,
                                                     color = MaterialTheme.colorScheme.onPrimary
                                                 )
+                                                if (!account.photoUrl.isNullOrBlank()) {
+                                                    AsyncImage(
+                                                        model = account.photoUrl,
+                                                        contentDescription = "Avatar de ${account.displayName}",
+                                                        contentScale = ContentScale.Crop,
+                                                        modifier = Modifier
+                                                            .fillMaxSize()
+                                                            .clip(CircleShape)
+                                                    )
+                                                }
                                             }
                                         }
                                         Column(modifier = Modifier.weight(1f)) {
@@ -361,7 +387,7 @@ fun AuthScreen(
                                                     modifier = Modifier.size(16.dp)
                                                 )
                                                 Text(
-                                                    text = "Cuenta activa",
+                                                    text = "Cuenta Google activa",
                                                     style = MaterialTheme.typography.labelSmall,
                                                     color = MaterialTheme.colorScheme.primary,
                                                     fontWeight = FontWeight.SemiBold
@@ -380,6 +406,56 @@ fun AuthScreen(
                                                 )
                                             }
                                         }
+                                    }
+
+                                    Text(
+                                        text = "Accesos rápidos",
+                                        style = MaterialTheme.typography.labelLarge,
+                                        color = MaterialTheme.colorScheme.primary,
+                                        fontWeight = FontWeight.SemiBold
+                                    )
+
+                                    FlowRow(
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                                        modifier = Modifier.fillMaxWidth()
+                                    ) {
+                                        AssistChip(
+                                            onClick = onAskNoviq,
+                                            leadingIcon = { Icon(Icons.Rounded.AutoAwesome, contentDescription = null, modifier = Modifier.size(16.dp)) },
+                                            label = { Text("Preguntar a Noviq") },
+                                            modifier = Modifier.testTag("auth_quick_ask_noviq")
+                                        )
+                                        AssistChip(
+                                            onClick = onNewChat,
+                                            leadingIcon = { Icon(Icons.Rounded.AddComment, contentDescription = null, modifier = Modifier.size(16.dp)) },
+                                            label = { Text("Nuevo chat") },
+                                            modifier = Modifier.testTag("auth_quick_new_chat")
+                                        )
+                                        AssistChip(
+                                            onClick = onOpenLibrary,
+                                            leadingIcon = { Icon(Icons.Rounded.AutoStories, contentDescription = null, modifier = Modifier.size(16.dp)) },
+                                            label = { Text("Biblioteca") },
+                                            modifier = Modifier.testTag("auth_quick_library")
+                                        )
+                                        AssistChip(
+                                            onClick = onOpenImages,
+                                            leadingIcon = { Icon(Icons.Rounded.Image, contentDescription = null, modifier = Modifier.size(16.dp)) },
+                                            label = { Text("Imágenes") },
+                                            modifier = Modifier.testTag("auth_quick_images")
+                                        )
+                                        AssistChip(
+                                            onClick = onOpenLimits,
+                                            leadingIcon = { Icon(Icons.Rounded.DataUsage, contentDescription = null, modifier = Modifier.size(16.dp)) },
+                                            label = { Text("Límites de uso") },
+                                            modifier = Modifier.testTag("auth_quick_limits")
+                                        )
+                                        AssistChip(
+                                            onClick = onOpenActivity,
+                                            leadingIcon = { Icon(Icons.Rounded.BarChart, contentDescription = null, modifier = Modifier.size(16.dp)) },
+                                            label = { Text("Actividad") },
+                                            modifier = Modifier.testTag("auth_quick_activity")
+                                        )
                                     }
 
                                     Button(

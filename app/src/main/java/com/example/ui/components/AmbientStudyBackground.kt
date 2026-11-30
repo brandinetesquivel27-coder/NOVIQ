@@ -22,15 +22,20 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.unit.dp
 import com.example.data.repository.BackgroundStyle
 import com.example.data.repository.MotionLevel
+import com.example.data.repository.WallpaperCategory
+import com.example.data.repository.WallpaperPreset
 import com.example.ui.theme.LocalIsDarkTheme
 import com.example.ui.theme.LocalLiquidGlassConfig
 import com.example.ui.theme.LocalVariantPalette
@@ -63,6 +68,7 @@ private val universeStars = listOf(
 @Composable
 fun AmbientStudyBackground(
     backgroundStyle: BackgroundStyle,
+    wallpaperPreset: WallpaperPreset = WallpaperPreset.NOVIQ_NEON_ORBIT,
     customBackgroundPath: String = "",
     motionLevel: MotionLevel = MotionLevel.FULL,
     reduceMotion: Boolean = motionLevel == MotionLevel.REDUCED,
@@ -76,12 +82,14 @@ fun AmbientStudyBackground(
 
     val effectiveReduced = reduceMotion || motionLevel == MotionLevel.REDUCED
     val isModerate = motionLevel == MotionLevel.MODERATE
+    val speedMult = glass.animationSpeed.durationMultiplier
 
     val phase = if (effectiveReduced || backgroundStyle == BackgroundStyle.SOLID_CLEAN) {
         0f
     } else {
         val transition = rememberInfiniteTransition(label = "study_ambient_motion")
-        val duration = if (isModerate) 28000 else 18000
+        val baseDuration = if (isModerate) 28000 else 18000
+        val duration = (baseDuration * speedMult).toInt().coerceIn(7000, 42000)
         val animated by transition.animateFloat(
             initialValue = 0f,
             targetValue = (2f * PI).toFloat(),
@@ -107,10 +115,10 @@ fun AmbientStudyBackground(
             .background(colorScheme.background)
     ) {
         Crossfade(
-            targetState = backgroundStyle,
-            animationSpec = if (effectiveReduced) tween(0) else tween(420),
+            targetState = backgroundStyle to wallpaperPreset,
+            animationSpec = if (effectiveReduced) tween(0) else tween(380),
             label = "background_style_crossfade"
-        ) { activeStyle ->
+        ) { (activeStyle, activePreset) ->
             when (activeStyle) {
                 BackgroundStyle.SOLID_CLEAN -> Unit
 
@@ -149,6 +157,16 @@ fun AmbientStudyBackground(
                             radius = w * 0.68f
                         )
                     }
+                }
+
+                BackgroundStyle.PRELOADED_GALLERY -> {
+                    PreloadedWallpaperCanvas(
+                        preset = activePreset,
+                        phase = phase,
+                        isDark = isDark,
+                        baseBackground = colorScheme.background,
+                        blurDp = if (glass.enabled && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) (animatedBlurDp * 0.25f) else 0f
+                    )
                 }
 
                 BackgroundStyle.SYSTEM_ANDROID -> {
@@ -256,7 +274,6 @@ fun AmbientStudyBackground(
                             y += step
                         }
 
-                        // Harmonic sine curves drifting softly
                         val wavePath = Path()
                         val waveMidY = h * 0.34f
                         val amp = 26.dp.toPx()
@@ -310,17 +327,16 @@ fun AmbientStudyBackground(
                         drawOval(
                             color = primary.copy(alpha = orbitAlpha),
                             topLeft = Offset(atomCenter.x - r, atomCenter.y - r * 0.42f),
-                            size = androidx.compose.ui.geometry.Size(r * 2f, r * 0.84f),
+                            size = Size(r * 2f, r * 0.84f),
                             style = Stroke(width = 1.6.dp.toPx())
                         )
                         drawOval(
                             color = teal.copy(alpha = orbitAlpha),
                             topLeft = Offset(atomCenter.x - r * 0.42f, atomCenter.y - r),
-                            size = androidx.compose.ui.geometry.Size(r * 0.84f, r * 2f),
+                            size = Size(r * 0.84f, r * 2f),
                             style = Stroke(width = 1.6.dp.toPx())
                         )
 
-                        // Orbiting electrons
                         val e1 = Offset(
                             atomCenter.x + r * cos(phase),
                             atomCenter.y + (r * 0.42f) * sin(phase)
@@ -355,7 +371,6 @@ fun AmbientStudyBackground(
                                 contentScale = ContentScale.Crop,
                                 modifier = imageModifier
                             )
-                            // Contrast scrim to preserve readability across custom photos
                             Box(
                                 modifier = Modifier
                                     .fillMaxSize()
@@ -371,7 +386,6 @@ fun AmbientStudyBackground(
             }
         }
 
-        // Subtle atmospheric glass veil if Liquid Glass is enabled on animated/custom themes
         if (glass.enabled && backgroundStyle != BackgroundStyle.SOLID_CLEAN && backgroundStyle != BackgroundStyle.CUSTOM_IMAGE) {
             Box(
                 modifier = Modifier
@@ -390,4 +404,226 @@ fun AmbientStudyBackground(
 
         content()
     }
+}
+
+@Composable
+fun PreloadedWallpaperCanvas(
+    preset: WallpaperPreset,
+    phase: Float,
+    isDark: Boolean,
+    baseBackground: Color,
+    blurDp: Float = 0f,
+    modifier: Modifier = Modifier
+) {
+    val c1 = Color(preset.primaryHex)
+    val c2 = Color(preset.secondaryHex)
+    val c3 = Color(preset.accentHex)
+    val mod = if (blurDp > 0.5f && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+        modifier.fillMaxSize().blur(blurDp.dp)
+    } else {
+        modifier.fillMaxSize()
+    }
+
+    Canvas(modifier = mod) {
+        val w = size.width
+        val h = size.height
+        val alphaBoost = if (isDark) 0.24f else 0.16f
+
+        drawRect(
+            brush = Brush.linearGradient(
+                colors = listOf(
+                    c1.copy(alpha = alphaBoost),
+                    baseBackground,
+                    c2.copy(alpha = alphaBoost * 0.85f)
+                )
+            )
+        )
+
+        when (preset.category) {
+            WallpaperCategory.NOVIQ -> drawNoviqMotif(w, h, phase, c1, c2, c3, isDark)
+            WallpaperCategory.PAISAJES -> drawLandscapeMotif(w, h, phase, c1, c2, c3, isDark)
+            WallpaperCategory.ARTE -> drawArtMotif(w, h, phase, c1, c2, c3, isDark)
+            WallpaperCategory.ANIMALES -> drawAnimalMotif(w, h, phase, c1, c2, c3, isDark)
+            WallpaperCategory.MUSICA -> drawMusicMotif(w, h, phase, c1, c2, c3, isDark)
+        }
+    }
+}
+
+private fun DrawScope.drawNoviqMotif(
+    w: Float,
+    h: Float,
+    phase: Float,
+    c1: Color,
+    c2: Color,
+    c3: Color,
+    isDark: Boolean
+) {
+    val center = Offset(w * (0.5f + 0.06f * cos(phase)), h * (0.38f + 0.04f * sin(phase)))
+    drawCircle(
+        brush = Brush.radialGradient(
+            colors = listOf(c1.copy(alpha = if (isDark) 0.24f else 0.16f), Color.Transparent),
+            center = center,
+            radius = w * 0.65f
+        ),
+        center = center,
+        radius = w * 0.65f
+    )
+    // Translucent N + Q geometric watermark
+    val stroke = 3.dp.toPx()
+    val nPath = Path().apply {
+        moveTo(w * 0.26f, h * 0.56f)
+        lineTo(w * 0.26f, h * 0.36f)
+        lineTo(w * 0.44f, h * 0.56f)
+        lineTo(w * 0.44f, h * 0.36f)
+    }
+    drawPath(nPath, color = c1.copy(alpha = 0.18f), style = Stroke(width = stroke, cap = StrokeCap.Round))
+    val qCenter = Offset(w * 0.66f, h * 0.46f)
+    drawCircle(color = c3.copy(alpha = 0.18f), radius = w * 0.11f, center = qCenter, style = Stroke(width = stroke))
+    drawLine(
+        color = c2.copy(alpha = 0.22f),
+        start = Offset(qCenter.x + w * 0.04f, qCenter.y + w * 0.04f),
+        end = Offset(qCenter.x + w * 0.13f, qCenter.y + w * 0.13f),
+        strokeWidth = stroke,
+        cap = StrokeCap.Round
+    )
+}
+
+private fun DrawScope.drawLandscapeMotif(
+    w: Float,
+    h: Float,
+    phase: Float,
+    c1: Color,
+    c2: Color,
+    c3: Color,
+    isDark: Boolean
+) {
+    // Sun/moon glow
+    val sunCenter = Offset(w * 0.72f, h * (0.24f + 0.02f * sin(phase)))
+    drawCircle(
+        brush = Brush.radialGradient(
+            colors = listOf(c1.copy(alpha = if (isDark) 0.32f else 0.26f), Color.Transparent),
+            center = sunCenter,
+            radius = w * 0.35f
+        ),
+        center = sunCenter,
+        radius = w * 0.35f
+    )
+    // Layered mountain silhouettes
+    val ridge1 = Path().apply {
+        moveTo(0f, h)
+        lineTo(0f, h * 0.68f)
+        lineTo(w * 0.28f, h * 0.52f)
+        lineTo(w * 0.58f, h * 0.65f)
+        lineTo(w * 0.84f, h * 0.48f)
+        lineTo(w, h * 0.60f)
+        lineTo(w, h)
+        close()
+    }
+    drawPath(ridge1, color = c2.copy(alpha = if (isDark) 0.24f else 0.14f))
+
+    val ridge2 = Path().apply {
+        moveTo(0f, h)
+        lineTo(0f, h * 0.78f)
+        lineTo(w * 0.36f, h * 0.66f)
+        lineTo(w * 0.70f, h * 0.76f)
+        lineTo(w, h * 0.68f)
+        lineTo(w, h)
+        close()
+    }
+    drawPath(ridge2, color = c3.copy(alpha = if (isDark) 0.26f else 0.16f))
+}
+
+private fun DrawScope.drawArtMotif(
+    w: Float,
+    h: Float,
+    phase: Float,
+    c1: Color,
+    c2: Color,
+    c3: Color,
+    isDark: Boolean
+) {
+    val a = if (isDark) 0.22f else 0.15f
+    drawCircle(
+        brush = Brush.radialGradient(listOf(c1.copy(alpha = a), Color.Transparent)),
+        center = Offset(w * (0.2f + 0.08f * cos(phase)), h * 0.25f),
+        radius = w * 0.55f
+    )
+    drawCircle(
+        brush = Brush.radialGradient(listOf(c2.copy(alpha = a), Color.Transparent)),
+        center = Offset(w * (0.8f - 0.08f * sin(phase)), h * 0.55f),
+        radius = w * 0.52f
+    )
+    drawCircle(
+        color = c3.copy(alpha = a * 0.7f),
+        radius = w * 0.26f,
+        center = Offset(w * 0.5f, h * 0.76f),
+        style = Stroke(width = 2.dp.toPx())
+    )
+}
+
+private fun DrawScope.drawAnimalMotif(
+    w: Float,
+    h: Float,
+    phase: Float,
+    c1: Color,
+    c2: Color,
+    c3: Color,
+    isDark: Boolean
+) {
+    val cx = w * 0.5f
+    val cy = h * 0.45f
+    val wingAlpha = if (isDark) 0.22f else 0.14f
+    val flap = 0.04f * sin(phase)
+    // Symmetrical geometric wing/silhouette origami motif
+    val leftWing = Path().apply {
+        moveTo(cx, cy)
+        lineTo(cx - w * 0.34f, cy - h * (0.16f + flap))
+        lineTo(cx - w * 0.24f, cy + h * 0.10f)
+        close()
+    }
+    val rightWing = Path().apply {
+        moveTo(cx, cy)
+        lineTo(cx + w * 0.34f, cy - h * (0.16f + flap))
+        lineTo(cx + w * 0.24f, cy + h * 0.10f)
+        close()
+    }
+    drawPath(leftWing, color = c1.copy(alpha = wingAlpha))
+    drawPath(rightWing, color = c3.copy(alpha = wingAlpha))
+    drawCircle(
+        brush = Brush.radialGradient(listOf(c2.copy(alpha = wingAlpha), Color.Transparent)),
+        center = Offset(cx, cy),
+        radius = w * 0.45f
+    )
+}
+
+private fun DrawScope.drawMusicMotif(
+    w: Float,
+    h: Float,
+    phase: Float,
+    c1: Color,
+    c2: Color,
+    c3: Color,
+    isDark: Boolean
+) {
+    val lineAlpha = if (isDark) 0.24f else 0.16f
+    // Vinyl concentric rings + acoustic soundwave
+    val vinylCenter = Offset(w * 0.76f, h * 0.28f)
+    listOf(0.14f, 0.22f, 0.30f).forEachIndexed { idx, factor ->
+        drawCircle(
+            color = (if (idx % 2 == 0) c1 else c3).copy(alpha = lineAlpha * 0.75f),
+            radius = w * factor,
+            center = vinylCenter,
+            style = Stroke(width = 1.6.dp.toPx())
+        )
+    }
+    val wave = Path()
+    val midY = h * 0.70f
+    val amp = 22.dp.toPx()
+    val steps = 36
+    for (i in 0..steps) {
+        val px = w * (i.toFloat() / steps)
+        val py = midY + amp * sin(i * 0.35f + phase) * cos(i * 0.12f)
+        if (i == 0) wave.moveTo(px, py) else wave.lineTo(px, py)
+    }
+    drawPath(wave, color = c2.copy(alpha = lineAlpha), style = Stroke(width = 2.4.dp.toPx(), cap = StrokeCap.Round))
 }

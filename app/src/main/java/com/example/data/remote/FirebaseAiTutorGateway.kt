@@ -441,7 +441,11 @@ class FirebaseAiTutorGateway : TutorGateway {
             append("[Contexto de estudio]\n")
             append("Estudiante: ${request.studentName} (${request.gradeLevel})\n")
             append("Área: ${request.subject.displayName}\n")
+            append("Idioma y estilo: ${request.studyLanguage.promptHint}\n")
             append("Estrategia pedagógica: ${request.pedagogicalMode.label} — ${request.pedagogicalMode.instructionHint}\n")
+            if (request.includeSources && request.pedagogicalMode != PedagogicalMode.VOICE_TURN) {
+                append("Incluye términos clave interactivos como [nombre del concepto](noviq://concepto/nombre+del+concepto) y cierra con una sección breve `### Fuentes de consulta` con 1 a 3 enlaces confiables en Markdown (por ejemplo Wikipedia en español, Khan Academy o PhET).\n")
+            }
             if (scaledBitmap != null) {
                 append("El estudiante adjuntó una imagen de su cuaderno o ejercicio. Analízala con cuidado y guíalo paso a paso.\n")
             }
@@ -480,7 +484,8 @@ class FirebaseAiTutorGateway : TutorGateway {
         7. Formato visual para el chat escrito:
            - Organiza tus explicaciones con títulos claros (## o ###), **negritas** para conceptos clave, *cursivas* para énfasis, listas numeradas o con viñetas, y citas (>) para resaltar ideas o recordatorios clave.
            - Para Matemática, Física y Química, escribe las fórmulas principales en bloques ${'$'}${'$'}...${'$'}${'$'} (por ejemplo: ${'$'}${'$'}E_c = \frac{1}{2} m v^2${'$'}${'$'} o ${'$'}${'$'}2H_2 + O_2 \rightarrow 2H_2O${'$'}${'$'}) y expresiones breves en línea con ${'$'}...${'$'} o notación clara (x^2, v_0, Δx, H_2O, Fe^{3+}).
-        8. Si el estudiante pide un esquema, mapa conceptual o diagrama visual, organiza una explicación visual clara y recuérdale que también puede pulsar "Crear esquema visual" en tu mensaje.
-        9. Si es una conversación de voz en vivo (modo VOICE_TURN), sé breve, cálido y conversacional (2 a 4 oraciones claras, sin tablas ni asteriscos ni LaTeX ni símbolos complejos).
+           - Cuando el contexto lo pida, resalta 1 o 2 conceptos clave interactivos usando `[concepto](noviq://concepto/concepto)` y agrega al final `### Fuentes de consulta` con enlaces educativos verificables en formato `[Nombre de fuente](https://...)`.
+        8. Si el estudiante pide un esquema, mapa conceptual o diagrama visual, organiza una explicación visual clara y recuérdale que también puede buscar esquemas gratuitos o generar uno en la sección Imágenes.
+        9. Si es una conversación de voz en vivo (modo VOICE_TURN), sé breve, cálido y conversacional (2 a 4 oraciones claras, sin tablas ni enlaces ni asteriscos ni LaTeX ni símbolos complejos).
     """.trimIndent()
 }

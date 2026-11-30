@@ -53,13 +53,16 @@ import com.example.data.model.UiState
 import com.example.data.remote.FirebaseAiTutorGateway
 import com.example.data.remote.StudyImageGenerator
 import com.example.data.repository.AppPreferences
+import com.example.data.repository.BackupRepository
 import com.example.data.repository.PreferencesRepository
 import com.example.data.repository.ProgressRepository
 import com.example.data.repository.QuotaRepository
 import com.example.data.repository.StudyImageStorage
 import com.example.data.repository.StudySessionRepository
+import com.example.data.repository.UpdateCheckRepository
 import com.example.ui.components.AmbientStudyBackground
 import com.example.ui.components.DrawerDestination
+import com.example.ui.components.NoviqSplashMorphOverlay
 import com.example.ui.components.StudyDrawerContent
 import com.example.ui.screens.ActiveStudentAccount
 import com.example.ui.screens.AuthScreen
@@ -67,6 +70,7 @@ import com.example.ui.screens.ChatTutorScreen
 import com.example.ui.screens.CustomizationScreen
 import com.example.ui.screens.LibraryAndImagesScreen
 import com.example.ui.screens.ProgressAchievementsScreen
+import com.example.ui.screens.SettingsSheetType
 import com.example.ui.screens.StudyHubSection
 import com.example.ui.screens.VoiceTutorScreen
 import com.example.ui.theme.NoviqTheme
@@ -87,6 +91,15 @@ private enum class NoviqDestination {
     LIBRARY,
     PROGRESS,
     SETTINGS
+}
+
+private enum class AuthQuickEntry {
+    ASK_NOVIQ,
+    NEW_CHAT,
+    LIBRARY,
+    IMAGES,
+    LIMITS,
+    ACTIVITY
 }
 
 class MainActivity : ComponentActivity() {
@@ -118,15 +131,18 @@ private fun NoviqRootApp() {
         initialValue = auth.currentUser
     )
 
+    var showLaunchSplash by rememberSaveable { mutableStateOf(true) }
     var hasEnteredStudySpace by rememberSaveable {
         mutableStateOf(auth.currentUser != null)
     }
+    var pendingQuickEntry by rememberSaveable { mutableStateOf<AuthQuickEntry?>(null) }
 
     val activeAccount = currentUser?.let { user ->
         ActiveStudentAccount(
             uid = user.uid,
             displayName = user.displayName?.takeIf { it.isNotBlank() } ?: "Estudiante",
-            email = user.email
+            email = user.email,
+            photoUrl = user.photoUrl?.toString()
         )
     }
 
@@ -139,58 +155,100 @@ private fun NoviqRootApp() {
         liquidGlassEnabled = preferences.liquidGlassEnabled,
         liquidGlassBlur = preferences.liquidGlassBlur,
         motionLevel = preferences.motionLevel,
+        animationSpeed = preferences.animationSpeed,
         reduceMotion = preferences.reduceMotion
     ) {
         AmbientStudyBackground(
             backgroundStyle = preferences.backgroundStyle,
+            wallpaperPreset = preferences.wallpaperPreset,
             customBackgroundPath = preferences.customBackgroundPath,
             motionLevel = preferences.motionLevel,
             reduceMotion = preferences.reduceMotion
         ) {
-            AnimatedContent(
-                targetState = showStudyShell,
-                transitionSpec = {
-                    if (preferences.reduceMotion) {
-                        fadeIn(tween(0)) togetherWith fadeOut(tween(0))
-                    } else {
-                        (fadeIn(tween(280)) + scaleIn(initialScale = 0.97f)) togetherWith fadeOut(tween(200))
-                    }
-                },
-                label = "auth_root_transition"
-            ) { inStudySpace ->
-                val user = currentUser
-                if (!inStudySpace || user == null) {
-                    AuthScreen(
-                        visualVariant = preferences.visualVariant,
-                        iconStyle = preferences.iconStyle,
-                        reduceMotion = preferences.reduceMotion,
-                        activeAccount = activeAccount,
-                        onAuthSuccess = {
-                            if (auth.currentUser != null) {
-                                hasEnteredStudySpace = false
-                            }
-                        },
-                        onEnterStudySpace = {
-                            hasEnteredStudySpace = true
-                        },
-                        onSignedOut = {
-                            hasEnteredStudySpace = false
+            Box(modifier = Modifier.fillMaxSize()) {
+                AnimatedContent(
+                    targetState = showStudyShell,
+                    transitionSpec = {
+                        if (preferences.reduceMotion) {
+                            fadeIn(tween(0)) togetherWith fadeOut(tween(0))
+                        } else {
+                            (fadeIn(tween(280)) + scaleIn(initialScale = 0.97f)) togetherWith fadeOut(tween(200))
                         }
-                    )
-                } else {
-                    key(user.uid) {
-                        AuthenticatedNoviqShell(
-                            currentUserId = user.uid,
-                            userDisplayName = user.displayName ?: "Estudiante",
-                            userEmail = user.email,
-                            preferences = preferences,
-                            preferencesRepository = preferencesRepository,
+                    },
+                    label = "auth_root_transition"
+                ) { inStudySpace ->
+                    val user = currentUser
+                    if (!inStudySpace || user == null) {
+                        AuthScreen(
+                            visualVariant = preferences.visualVariant,
+                            iconStyle = preferences.iconStyle,
+                            reduceMotion = preferences.reduceMotion,
+                            activeAccount = activeAccount,
+                            onAuthSuccess = {
+                                if (auth.currentUser != null) {
+                                    hasEnteredStudySpace = false
+                                }
+                            },
+                            onEnterStudySpace = {
+                                pendingQuickEntry = null
+                                hasEnteredStudySpace = true
+                            },
+                            onAskNoviq = {
+                                pendingQuickEntry = AuthQuickEntry.ASK_NOVIQ
+                                hasEnteredStudySpace = true
+                            },
+                            onNewChat = {
+                                pendingQuickEntry = AuthQuickEntry.NEW_CHAT
+                                hasEnteredStudySpace = true
+                            },
+                            onOpenLibrary = {
+                                pendingQuickEntry = AuthQuickEntry.LIBRARY
+                                hasEnteredStudySpace = true
+                            },
+                            onOpenImages = {
+                                pendingQuickEntry = AuthQuickEntry.IMAGES
+                                hasEnteredStudySpace = true
+                            },
+                            onOpenLimits = {
+                                pendingQuickEntry = AuthQuickEntry.LIMITS
+                                hasEnteredStudySpace = true
+                            },
+                            onOpenActivity = {
+                                pendingQuickEntry = AuthQuickEntry.ACTIVITY
+                                hasEnteredStudySpace = true
+                            },
                             onSignedOut = {
+                                pendingQuickEntry = null
                                 hasEnteredStudySpace = false
                             }
                         )
+                    } else {
+                        key(user.uid) {
+                            AuthenticatedNoviqShell(
+                                currentUserId = user.uid,
+                                userDisplayName = user.displayName ?: "Estudiante",
+                                userEmail = user.email,
+                                userPhotoUrl = user.photoUrl?.toString(),
+                                preferences = preferences,
+                                preferencesRepository = preferencesRepository,
+                                initialQuickEntry = pendingQuickEntry,
+                                onConsumeQuickEntry = { pendingQuickEntry = null },
+                                onSignedOut = {
+                                    pendingQuickEntry = null
+                                    hasEnteredStudySpace = false
+                                }
+                            )
+                        }
                     }
                 }
+
+                NoviqSplashMorphOverlay(
+                    visible = showLaunchSplash,
+                    visualVariant = preferences.visualVariant,
+                    iconStyle = preferences.iconStyle,
+                    reduceMotion = preferences.reduceMotion,
+                    onSplashFinished = { showLaunchSplash = false }
+                )
             }
         }
     }
@@ -201,8 +259,11 @@ private fun AuthenticatedNoviqShell(
     currentUserId: String,
     userDisplayName: String,
     userEmail: String?,
+    userPhotoUrl: String?,
     preferences: AppPreferences,
     preferencesRepository: PreferencesRepository,
+    initialQuickEntry: AuthQuickEntry?,
+    onConsumeQuickEntry: () -> Unit,
     onSignedOut: () -> Unit
 ) {
     val tutorGateway = remember { FirebaseAiTutorGateway() }
@@ -226,6 +287,10 @@ private fun AuthenticatedNoviqShell(
             }
         }
     )
+
+    LaunchedEffect(preferences) {
+        tutorViewModel.syncPreferences(preferences)
+    }
 
     val voiceViewModel: VoiceViewModel = viewModel(
         key = "voice_$currentUserId",
@@ -253,10 +318,18 @@ private fun AuthenticatedNoviqShell(
                 val app = checkNotNull(this[APPLICATION_KEY])
                 val databaseId = app.getString(R.string.firestore_database_id)
                 val db = FirebaseFirestore.getInstance(databaseId)
+                val sessionRepo = StudySessionRepository(db)
                 SettingsViewModel(
                     preferencesRepository = preferencesRepository,
-                    sessionRepository = StudySessionRepository(db),
-                    currentUserId = currentUserId
+                    sessionRepository = sessionRepo,
+                    backupRepository = BackupRepository(
+                        context = app.applicationContext,
+                        preferencesRepository = preferencesRepository,
+                        sessionRepository = sessionRepo
+                    ),
+                    updateCheckRepository = UpdateCheckRepository(),
+                    currentUserId = currentUserId,
+                    userEmail = userEmail
                 )
             }
         }
@@ -306,6 +379,46 @@ private fun AuthenticatedNoviqShell(
 
     var selectedTab by rememberSaveable { mutableStateOf(NoviqDestination.TUTOR) }
     var selectedHubSection by rememberSaveable { mutableStateOf(StudyHubSection.LIBRARY) }
+    var pendingSettingsSheet by rememberSaveable { mutableStateOf<SettingsSheetType?>(null) }
+
+    LaunchedEffect(initialQuickEntry) {
+        when (initialQuickEntry) {
+            AuthQuickEntry.ASK_NOVIQ -> {
+                tutorViewModel.startNewSession(SubjectArea.MATEMATICA)
+                tutorViewModel.sendMessage(
+                    "Hola Noviq, explícame brevemente cómo puedo aprovechar el chat paso a paso, el modo de voz, la biblioteca y las imágenes para estudiar mejor."
+                )
+                selectedTab = NoviqDestination.TUTOR
+                onConsumeQuickEntry()
+            }
+            AuthQuickEntry.NEW_CHAT -> {
+                tutorViewModel.startNewSession()
+                selectedTab = NoviqDestination.TUTOR
+                onConsumeQuickEntry()
+            }
+            AuthQuickEntry.LIBRARY -> {
+                selectedHubSection = StudyHubSection.LIBRARY
+                selectedTab = NoviqDestination.LIBRARY
+                onConsumeQuickEntry()
+            }
+            AuthQuickEntry.IMAGES -> {
+                selectedHubSection = StudyHubSection.IMAGES
+                selectedTab = NoviqDestination.LIBRARY
+                onConsumeQuickEntry()
+            }
+            AuthQuickEntry.LIMITS -> {
+                pendingSettingsSheet = SettingsSheetType.LIMITS
+                selectedTab = NoviqDestination.SETTINGS
+                onConsumeQuickEntry()
+            }
+            AuthQuickEntry.ACTIVITY -> {
+                pendingSettingsSheet = SettingsSheetType.ACTIVITY
+                selectedTab = NoviqDestination.SETTINGS
+                onConsumeQuickEntry()
+            }
+            null -> Unit
+        }
+    }
 
     val lifecycleOwner = LocalLifecycleOwner.current
     LaunchedEffect(lifecycleOwner, selectedTab, activeTutorSubject, activeVoiceSubject) {
@@ -356,6 +469,7 @@ private fun AuthenticatedNoviqShell(
             StudyDrawerContent(
                 studentName = userProfile?.displayName ?: userDisplayName,
                 studentEmail = userEmail,
+                studentPhotoUrl = userPhotoUrl,
                 visualVariant = preferences.visualVariant,
                 iconStyle = preferences.iconStyle,
                 reduceMotion = preferences.reduceMotion,
@@ -407,6 +521,12 @@ private fun AuthenticatedNoviqShell(
                 DestinationContent(
                     selectedTab = selectedTab,
                     selectedHubSection = selectedHubSection,
+                    pendingSettingsSheet = pendingSettingsSheet,
+                    onConsumeSettingsSheet = { pendingSettingsSheet = null },
+                    onOpenBillingSettings = {
+                        pendingSettingsSheet = SettingsSheetType.SOURCES_BILLING
+                        selectedTab = NoviqDestination.SETTINGS
+                    },
                     tutorViewModel = tutorViewModel,
                     voiceViewModel = voiceViewModel,
                     settingsViewModel = settingsViewModel,
@@ -414,6 +534,7 @@ private fun AuthenticatedNoviqShell(
                     progressViewModel = progressViewModel,
                     preferences = preferences,
                     userEmail = userEmail,
+                    userPhotoUrl = userPhotoUrl,
                     todayUsage = todayUsage,
                     sessionsState = sessionsState,
                     libraryCount = (libraryState as? UiState.Success)?.data?.size ?: 0,
@@ -432,6 +553,9 @@ private fun AuthenticatedNoviqShell(
 private fun DestinationContent(
     selectedTab: NoviqDestination,
     selectedHubSection: StudyHubSection,
+    pendingSettingsSheet: SettingsSheetType?,
+    onConsumeSettingsSheet: () -> Unit,
+    onOpenBillingSettings: () -> Unit,
     tutorViewModel: TutorViewModel,
     voiceViewModel: VoiceViewModel,
     settingsViewModel: SettingsViewModel,
@@ -439,6 +563,7 @@ private fun DestinationContent(
     progressViewModel: ProgressViewModel,
     preferences: AppPreferences,
     userEmail: String?,
+    userPhotoUrl: String?,
     todayUsage: DailyUsage,
     sessionsState: UiState<List<StudySession>>,
     libraryCount: Int,
@@ -477,12 +602,15 @@ private fun DestinationContent(
                 voiceSpeechRate = preferences.voiceSpeechRate,
                 voiceName = preferences.voiceName,
                 reduceMotion = preferences.reduceMotion,
+                assistantEngineMode = preferences.assistantEngineMode,
+                responseRippleSoundEnabled = preferences.responseRippleSoundEnabled,
                 onOpenDrawer = onOpenDrawer,
                 onOpenVoiceMode = { onSelectTab(NoviqDestination.VOICE) },
                 onCreateDiagramFromChat = { topicPrompt ->
                     imagesViewModel.generateFromChatTopic(
                         topicPrompt = topicPrompt,
-                        subject = tutorViewModel.selectedSubject.value
+                        subject = tutorViewModel.selectedSubject.value,
+                        aiBillingActive = preferences.aiBillingActive
                     )
                     onSelectHubSection(StudyHubSection.IMAGES)
                     onSelectTab(NoviqDestination.LIBRARY)
@@ -495,6 +623,7 @@ private fun DestinationContent(
                 voiceProfile = preferences.voiceProfile,
                 voiceName = preferences.voiceName,
                 reduceMotion = preferences.reduceMotion,
+                responseRippleSoundEnabled = preferences.responseRippleSoundEnabled,
                 onOpenDrawer = onOpenDrawer
             )
 
@@ -503,6 +632,7 @@ private fun DestinationContent(
                 imagesViewModel = imagesViewModel,
                 initialSection = selectedHubSection,
                 reduceMotion = preferences.reduceMotion,
+                aiBillingActive = preferences.aiBillingActive,
                 onOpenDrawer = onOpenDrawer,
                 onSectionChanged = onSelectHubSection,
                 onStartGuidedTopic = { subject, prompt ->
@@ -514,7 +644,8 @@ private fun DestinationContent(
                     tutorViewModel.attachImage(bmp)
                     tutorViewModel.sendMessage("Explícame paso a paso este esquema: $prompt")
                     onSelectTab(NoviqDestination.TUTOR)
-                }
+                },
+                onOpenBillingSettings = onOpenBillingSettings
             )
 
             NoviqDestination.PROGRESS -> ProgressAchievementsScreen(
@@ -527,10 +658,13 @@ private fun DestinationContent(
             NoviqDestination.SETTINGS -> CustomizationScreen(
                 viewModel = settingsViewModel,
                 userEmail = userEmail,
+                userPhotoUrl = userPhotoUrl,
                 todayUsage = todayUsage,
                 sessionsState = sessionsState,
                 libraryCount = libraryCount,
                 savedImagesCount = savedImagesCount,
+                initialSheet = pendingSettingsSheet,
+                onConsumeInitialSheet = onConsumeSettingsSheet,
                 onOpenDrawer = onOpenDrawer,
                 onAskNoviq = {
                     tutorViewModel.startNewSession(SubjectArea.MATEMATICA)

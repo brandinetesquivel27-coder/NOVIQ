@@ -5,6 +5,7 @@ import com.example.data.model.AutoModelTier
 import com.example.data.model.PedagogicalMode
 import com.example.data.model.StudyMessage
 import com.example.data.model.SubjectArea
+import com.example.data.repository.StudyLanguage
 import kotlinx.coroutines.flow.Flow
 
 data class TutorRequest(
@@ -15,7 +16,9 @@ data class TutorRequest(
     val gradeLevel: String,
     val history: List<StudyMessage> = emptyList(),
     val attachedImage: Bitmap? = null,
-    val preferredModelTier: AutoModelTier = AutoModelTier.AUTO_PRO_FLASH
+    val preferredModelTier: AutoModelTier = AutoModelTier.AUTO_ECO_LITE,
+    val studyLanguage: StudyLanguage = StudyLanguage.ES_LATAM,
+    val includeSources: Boolean = true
 )
 
 data class DynamicWelcomeContent(
@@ -25,11 +28,6 @@ data class DynamicWelcomeContent(
     val isGenerative: Boolean = true
 )
 
-/**
- * Clean modular gateway abstraction for tutoring requests.
- * Requests are mediated through Firebase AI Logic + App Check attestation
- * with automatic quota-aware model scaling and zero client-side API keys.
- */
 interface TutorGateway {
     fun streamTutorResponse(request: TutorRequest): Flow<String>
     suspend fun generateVoiceReply(request: TutorRequest): String

@@ -47,9 +47,13 @@ import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Forum
 import androidx.compose.material.icons.rounded.Image
+import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Menu
+import androidx.compose.material.icons.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
@@ -69,6 +73,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -78,16 +83,19 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import coil.compose.AsyncImage
 import com.example.data.model.LibraryItem
 import com.example.data.model.SavedStudyImage
 import com.example.data.model.SubjectArea
 import com.example.data.model.UiState
+import com.example.data.remote.WebDiagramResult
 import com.example.ui.components.GeminiAttributionPill
 import com.example.ui.components.SoftReliefSurface
 import com.example.ui.components.StudyRichText
@@ -137,10 +145,12 @@ fun LibraryAndImagesScreen(
     imagesViewModel: ImagesViewModel,
     initialSection: StudyHubSection,
     reduceMotion: Boolean,
+    aiBillingActive: Boolean = false,
     onOpenDrawer: () -> Unit = {},
     onSectionChanged: (StudyHubSection) -> Unit,
     onStartGuidedTopic: (SubjectArea, String) -> Unit,
     onAnalyzeImageInChat: (Bitmap, String) -> Unit = { _, _ -> },
+    onOpenBillingSettings: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val libraryState by tutorViewModel.libraryItemsState.collectAsStateWithLifecycle()
@@ -244,7 +254,9 @@ fun LibraryAndImagesScreen(
                     StudyHubSection.IMAGES -> ImagesSectionContent(
                         viewModel = imagesViewModel,
                         reduceMotion = reduceMotion,
-                        onAnalyzeImageInChat = onAnalyzeImageInChat
+                        aiBillingActive = aiBillingActive,
+                        onAnalyzeImageInChat = onAnalyzeImageInChat,
+                        onOpenBillingSettings = onOpenBillingSettings
                     )
 
                     StudyHubSection.SUBJECTS -> SubjectsScreen(
@@ -547,14 +559,21 @@ private fun LibrarySectionContent(
 private fun ImagesSectionContent(
     viewModel: ImagesViewModel,
     reduceMotion: Boolean,
-    onAnalyzeImageInChat: (Bitmap, String) -> Unit
+    aiBillingActive: Boolean,
+    onAnalyzeImageInChat: (Bitmap, String) -> Unit,
+    onOpenBillingSettings: () -> Unit
 ) {
     val context = LocalContext.current
+    val uriHandler = LocalUriHandler.current
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val savedImages by viewModel.savedImages.collectAsStateWithLifecycle()
     val sourceForEdit by viewModel.sourceImageForEdit.collectAsStateWithLifecycle()
     val promptText by viewModel.activePrompt.collectAsStateWithLifecycle()
+    val webSearchQuery by viewModel.webSearchQuery.collectAsStateWithLifecycle()
+    val webSearchResults by viewModel.webSearchResults.collectAsStateWithLifecycle()
 
+    // 0 = Free Web Diagram Search (default), 1 = AI Studio (Blaze billing required)
+    var selectedImageMode by remember { mutableIntStateOf(if (sourceForEdit != null) 1 else 0) }
     var previewImage by remember { mutableStateOf<SavedStudyImage?>(null) }
 
     val pickerLauncher = rememberLauncherForActivityResult(
@@ -564,6 +583,7 @@ private fun ImagesSectionContent(
             val bmp = decodeImageUri(context, uri)
             if (bmp != null) {
                 viewModel.setSourceImageForEdit(bmp)
+                selectedImageMode = 1
             }
         }
     }
@@ -581,14 +601,14 @@ private fun ImagesSectionContent(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
-                        text = "Estudio de Imágenes",
+                        text = "Esquemas e Imágenes",
                         style = MaterialTheme.typography.headlineSmall,
                         fontWeight = FontWeight.Bold
                     )
                     GeminiAttributionPill()
                 }
                 Text(
-                    text = "Crea esquemas visuales de estudio o edita diagramas a partir de una imagen.",
+                    text = "Busca esquemas gratuitos en la web con fuente verificada o usa el estudio con IA (Blaze).",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -596,238 +616,449 @@ private fun ImagesSectionContent(
         }
 
         item {
-            SoftReliefSurface(
-                shape = RoundedCornerShape(24.dp),
-                elevation = 4.dp,
-                modifier = Modifier.fillMaxWidth()
+            SingleChoiceSegmentedButtonRow(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("images_mode_segmented")
             ) {
-                Column(
-                    modifier = Modifier.padding(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                SegmentedButton(
+                    selected = selectedImageMode == 0,
+                    onClick = { selectedImageMode = 0 },
+                    shape = SegmentedButtonDefaults.itemShape(index = 0, count = 2),
+                    icon = { Icon(Icons.Rounded.Search, contentDescription = null, modifier = Modifier.size(16.dp)) },
+                    label = { Text("Buscar gratis (Web)") }
+                )
+                SegmentedButton(
+                    selected = selectedImageMode == 1,
+                    onClick = { selectedImageMode = 1 },
+                    shape = SegmentedButtonDefaults.itemShape(index = 1, count = 2),
+                    icon = {
+                        Icon(
+                            imageVector = if (aiBillingActive) Icons.Rounded.AutoAwesome else Icons.Rounded.Lock,
+                            contentDescription = null,
+                            modifier = Modifier.size(16.dp)
+                        )
+                    },
+                    label = { Text("Crear con IA") }
+                )
+            }
+        }
+
+        if (selectedImageMode == 0) {
+            item {
+                SoftReliefSurface(
+                    shape = RoundedCornerShape(24.dp),
+                    elevation = 4.dp,
+                    modifier = Modifier.fillMaxWidth()
                 ) {
-                    AnimatedVisibility(visible = sourceForEdit != null) {
-                        sourceForEdit?.let { bmp ->
-                            Surface(
-                                shape = RoundedCornerShape(14.dp),
-                                color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.7f),
-                                modifier = Modifier.fillMaxWidth()
-                            ) {
-                                Row(
-                                    modifier = Modifier.padding(10.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(10.dp)
-                                ) {
-                                    Image(
-                                        bitmap = bmp.asImageBitmap(),
-                                        contentDescription = "Imagen base para editar",
-                                        contentScale = ContentScale.Crop,
-                                        modifier = Modifier
-                                            .size(52.dp)
-                                            .clip(RoundedCornerShape(10.dp))
-                                    )
-                                    Column(modifier = Modifier.weight(1f)) {
-                                        Text(
-                                            text = "Modo edición activo",
-                                            style = MaterialTheme.typography.labelLarge,
-                                            fontWeight = FontWeight.Bold
-                                        )
-                                        Text(
-                                            text = "Describe qué cambiar o añadir en esta imagen.",
-                                            style = MaterialTheme.typography.bodySmall
-                                        )
-                                    }
-                                    IconButton(onClick = { viewModel.setSourceImageForEdit(null) }) {
-                                        Icon(Icons.Rounded.Close, contentDescription = "Quitar imagen base")
-                                    }
-                                }
-                            }
-                        }
-                    }
-
-                    OutlinedTextField(
-                        value = promptText,
-                        onValueChange = { viewModel.updatePrompt(it) },
-                        label = {
-                            Text(
-                                if (sourceForEdit != null) {
-                                    "Instrucción para editar la imagen"
-                                } else {
-                                    "Describe el diagrama o esquema que deseas crear"
-                                }
-                            )
-                        },
-                        placeholder = {
-                            Text("Ej. Esquema claro de la célula vegetal con sus partes")
-                        },
-                        minLines = 2,
-                        maxLines = 4,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .testTag("image_prompt_field")
-                    )
-
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    Column(
+                        modifier = Modifier.padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
-                        listOf(
-                            "Esquema de célula eucariota con partes claras",
-                            "Diagrama de fuerzas en plano inclinado (Física)",
-                            "Ciclo del agua ilustrado para secundaria"
-                        ).forEach { idea ->
-                            AssistChip(
-                                onClick = { viewModel.updatePrompt(idea) },
-                                label = { Text(idea, maxLines = 1, overflow = TextOverflow.Ellipsis) }
-                            )
-                        }
-                    }
+                        Text(
+                            text = "Búsqueda gratuita de esquemas y láminas",
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                        OutlinedTextField(
+                            value = webSearchQuery,
+                            onValueChange = { viewModel.updateWebSearchQuery(it) },
+                            label = { Text("Tema a buscar (ej. célula vegetal, sistema solar)") },
+                            singleLine = true,
+                            leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null) },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("web_diagram_search_field")
+                        )
 
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        OutlinedButton(
-                            onClick = {
-                                pickerLauncher.launch(
-                                    PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
-                                )
-                            },
-                            enabled = uiState !is ImageGenUiState.Loading,
-                            shape = RoundedCornerShape(14.dp)
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            Icon(Icons.Rounded.AddPhotoAlternate, contentDescription = null, modifier = Modifier.size(18.dp))
-                            Spacer(Modifier.width(6.dp))
-                            Text("Editar foto")
+                            listOf(
+                                "Célula eucariota",
+                                "Ciclo del agua",
+                                "Tabla periódica",
+                                "Plano inclinado física"
+                            ).forEach { topic ->
+                                AssistChip(
+                                    onClick = { viewModel.searchFreeWebDiagrams(topic) },
+                                    label = { Text(topic) }
+                                )
+                            }
                         }
 
                         Button(
-                            onClick = { viewModel.generateOrEdit(promptText) },
-                            enabled = promptText.isNotBlank() && uiState !is ImageGenUiState.Loading,
+                            onClick = { viewModel.searchFreeWebDiagrams(webSearchQuery) },
+                            enabled = webSearchQuery.isNotBlank() && webSearchResults !is UiState.Loading,
                             shape = RoundedCornerShape(14.dp),
                             modifier = Modifier
-                                .weight(1f)
-                                .testTag("generate_image_button")
+                                .fillMaxWidth()
+                                .testTag("search_free_diagrams_button")
                         ) {
-                            Icon(Icons.Rounded.AutoAwesome, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Icon(Icons.Rounded.Search, contentDescription = null, modifier = Modifier.size(18.dp))
                             Spacer(Modifier.width(6.dp))
-                            Text(if (sourceForEdit != null) "Aplicar edición" else "Crear imagen")
+                            Text("Buscar esquema gratis")
                         }
                     }
                 }
             }
-        }
 
-        // Result / Loading / Error state
-        item {
-            when (val state = uiState) {
-                ImageGenUiState.Idle -> Unit
-                ImageGenUiState.Loading -> {
-                    SoftReliefSurface(
-                        shape = RoundedCornerShape(22.dp),
-                        elevation = 3.dp,
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(24.dp),
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.spacedBy(12.dp)
+            when (val res = webSearchResults) {
+                null -> Unit
+                UiState.Loading -> {
+                    item {
+                        Box(
+                            modifier = Modifier.fillMaxWidth().padding(24.dp),
+                            contentAlignment = Alignment.Center
                         ) {
                             CircularProgressIndicator()
+                        }
+                    }
+                }
+                is UiState.Error -> {
+                    item {
+                        Surface(
+                            shape = RoundedCornerShape(16.dp),
+                            color = MaterialTheme.colorScheme.errorContainer,
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
                             Text(
-                                text = "Creando tu recurso visual con Gemini (puede tomar entre 20 y 60 s)…",
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                text = res.message,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onErrorContainer,
+                                modifier = Modifier.padding(14.dp)
                             )
                         }
                     }
                 }
-
-                is ImageGenUiState.Error -> {
-                    Surface(
-                        shape = RoundedCornerShape(18.dp),
-                        color = MaterialTheme.colorScheme.errorContainer,
-                        modifier = Modifier.fillMaxWidth()
+                is UiState.Success -> {
+                    if (res.data.isEmpty()) {
+                        item {
+                            Text(
+                                text = "No encontramos esquemas exactos con ese término. Prueba palabras más generales en español o inglés.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    } else {
+                        items(res.data, key = { it.pageId }) { diagram ->
+                            WebDiagramResultCard(
+                                item = diagram,
+                                onOpenSource = { runCatching { uriHandler.openUri(diagram.sourcePageUrl) } }
+                            )
+                        }
+                    }
+                }
+            }
+        } else {
+            item {
+                SoftReliefSurface(
+                    shape = RoundedCornerShape(24.dp),
+                    elevation = 4.dp,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(
+                        modifier = Modifier.padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
+                        if (!aiBillingActive) {
+                            Surface(
+                                shape = RoundedCornerShape(14.dp),
+                                color = MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.72f),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(12.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Lock,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.onTertiaryContainer
+                                    )
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = "Requiere facturación Blaze en Firebase",
+                                            style = MaterialTheme.typography.labelLarge,
+                                            fontWeight = FontWeight.Bold,
+                                            color = MaterialTheme.colorScheme.onTertiaryContainer
+                                        )
+                                        Text(
+                                            text = "La generación con Gemini Imagen está limitada hasta habilitar un método de pago en Firebase Blaze. Usa 'Buscar gratis (Web)' sin costo.",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onTertiaryContainer
+                                        )
+                                    }
+                                    IconButton(onClick = onOpenBillingSettings) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.Settings,
+                                            contentDescription = "Ir a configuración de esquemas y facturación",
+                                            tint = MaterialTheme.colorScheme.onTertiaryContainer
+                                        )
+                                    }
+                                }
+                            }
+                        }
+
+                        AnimatedVisibility(visible = sourceForEdit != null) {
+                            sourceForEdit?.let { bmp ->
+                                Surface(
+                                    shape = RoundedCornerShape(14.dp),
+                                    color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.7f),
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(10.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                    ) {
+                                        Image(
+                                            bitmap = bmp.asImageBitmap(),
+                                            contentDescription = "Imagen base para editar",
+                                            contentScale = ContentScale.Crop,
+                                            modifier = Modifier
+                                                .size(52.dp)
+                                                .clip(RoundedCornerShape(10.dp))
+                                        )
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            Text(
+                                                text = "Modo edición activo",
+                                                style = MaterialTheme.typography.labelLarge,
+                                                fontWeight = FontWeight.Bold
+                                            )
+                                            Text(
+                                                text = "Describe qué cambiar o añadir en esta imagen.",
+                                                style = MaterialTheme.typography.bodySmall
+                                            )
+                                        }
+                                        IconButton(onClick = { viewModel.setSourceImageForEdit(null) }) {
+                                            Icon(Icons.Rounded.Close, contentDescription = "Quitar imagen base")
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        OutlinedTextField(
+                            value = promptText,
+                            onValueChange = { viewModel.updatePrompt(it) },
+                            label = {
+                                Text(
+                                    if (sourceForEdit != null) {
+                                        "Instrucción para editar la imagen"
+                                    } else {
+                                        "Describe el diagrama o esquema que deseas crear"
+                                    }
+                                )
+                            },
+                            placeholder = {
+                                Text("Ej. Esquema claro de la célula vegetal con sus partes")
+                            },
+                            minLines = 2,
+                            maxLines = 4,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("image_prompt_field")
+                        )
+
                         Row(
-                            modifier = Modifier.padding(14.dp),
-                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .horizontalScroll(rememberScrollState()),
                             horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            Text(
-                                text = "No se pudo completar: ${state.message}",
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onErrorContainer,
-                                modifier = Modifier.weight(1f)
-                            )
-                            if (promptText.isNotBlank()) {
-                                TextButton(onClick = { viewModel.generateOrEdit(promptText) }) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.Refresh,
-                                        contentDescription = null,
-                                        modifier = Modifier.size(16.dp),
-                                        tint = MaterialTheme.colorScheme.onErrorContainer
+                            listOf(
+                                "Esquema de célula eucariota con partes claras",
+                                "Diagrama de fuerzas en plano inclinado (Física)",
+                                "Ciclo del agua ilustrado para secundaria"
+                            ).forEach { idea ->
+                                AssistChip(
+                                    onClick = { viewModel.updatePrompt(idea) },
+                                    label = { Text(idea, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+                                )
+                            }
+                        }
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            OutlinedButton(
+                                onClick = {
+                                    pickerLauncher.launch(
+                                        PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
                                     )
-                                    Spacer(Modifier.width(4.dp))
-                                    Text(
-                                        text = "Reintentar",
-                                        color = MaterialTheme.colorScheme.onErrorContainer,
-                                        fontWeight = FontWeight.Bold
-                                    )
-                                }
+                                },
+                                enabled = uiState !is ImageGenUiState.Loading,
+                                shape = RoundedCornerShape(14.dp)
+                            ) {
+                                Icon(Icons.Rounded.AddPhotoAlternate, contentDescription = null, modifier = Modifier.size(18.dp))
+                                Spacer(Modifier.width(6.dp))
+                                Text("Editar foto")
+                            }
+
+                            Button(
+                                onClick = {
+                                    if (aiBillingActive) {
+                                        viewModel.generateOrEdit(promptText)
+                                    } else {
+                                        viewModel.searchFreeWebDiagrams(promptText)
+                                        selectedImageMode = 0
+                                    }
+                                },
+                                enabled = promptText.isNotBlank() && uiState !is ImageGenUiState.Loading,
+                                shape = RoundedCornerShape(14.dp),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .testTag("generate_image_button")
+                            ) {
+                                Icon(
+                                    imageVector = if (aiBillingActive) Icons.Rounded.AutoAwesome else Icons.Rounded.Search,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Spacer(Modifier.width(6.dp))
+                                Text(
+                                    when {
+                                        !aiBillingActive -> "Buscar gratis en Web"
+                                        sourceForEdit != null -> "Aplicar edición IA"
+                                        else -> "Crear con IA"
+                                    }
+                                )
                             }
                         }
                     }
                 }
+            }
 
-                is ImageGenUiState.Success -> {
-                    SoftReliefSurface(
-                        shape = RoundedCornerShape(22.dp),
-                        elevation = 4.dp,
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Column(
-                            modifier = Modifier.padding(14.dp),
-                            verticalArrangement = Arrangement.spacedBy(10.dp)
+            // Result / Loading / Error state
+            item {
+                when (val state = uiState) {
+                    ImageGenUiState.Idle -> Unit
+                    ImageGenUiState.Loading -> {
+                        SoftReliefSurface(
+                            shape = RoundedCornerShape(22.dp),
+                            elevation = 3.dp,
+                            modifier = Modifier.fillMaxWidth()
                         ) {
-                            Text(
-                                text = "Imagen creada",
-                                style = MaterialTheme.typography.labelLarge,
-                                color = MaterialTheme.colorScheme.primary,
-                                fontWeight = FontWeight.Bold
-                            )
-                            Image(
-                                bitmap = state.bitmap.asImageBitmap(),
-                                contentDescription = state.prompt,
-                                contentScale = ContentScale.FillWidth,
+                            Column(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .clip(RoundedCornerShape(16.dp))
-                            )
-                            Text(
-                                text = state.prompt,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 2,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.End,
-                                verticalAlignment = Alignment.CenterVertically
+                                    .padding(24.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(12.dp)
                             ) {
-                                TextButton(onClick = { viewModel.setSourceImageForEdit(state.bitmap) }) {
-                                    Icon(Icons.Rounded.Edit, contentDescription = null, modifier = Modifier.size(16.dp))
-                                    Spacer(Modifier.width(4.dp))
-                                    Text("Editar")
+                                CircularProgressIndicator()
+                                Text(
+                                    text = "Creando tu recurso visual con Gemini (puede tomar entre 20 y 60 s)…",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+                    }
+
+                    is ImageGenUiState.Error -> {
+                        Surface(
+                            shape = RoundedCornerShape(18.dp),
+                            color = MaterialTheme.colorScheme.errorContainer,
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(14.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Text(
+                                    text = state.message,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onErrorContainer
+                                )
+                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    if (state.isBillingError) {
+                                        TextButton(onClick = {
+                                            if (promptText.isNotBlank()) {
+                                                viewModel.searchFreeWebDiagrams(promptText)
+                                            }
+                                            selectedImageMode = 0
+                                        }) {
+                                            Text(
+                                                text = "Buscar gratis en Web",
+                                                color = MaterialTheme.colorScheme.onErrorContainer,
+                                                fontWeight = FontWeight.Bold
+                                            )
+                                        }
+                                    } else if (promptText.isNotBlank()) {
+                                        TextButton(onClick = { viewModel.generateOrEdit(promptText) }) {
+                                            Icon(
+                                                imageVector = Icons.Rounded.Refresh,
+                                                contentDescription = null,
+                                                modifier = Modifier.size(16.dp),
+                                                tint = MaterialTheme.colorScheme.onErrorContainer
+                                            )
+                                            Spacer(Modifier.width(4.dp))
+                                            Text(
+                                                text = "Reintentar",
+                                                color = MaterialTheme.colorScheme.onErrorContainer,
+                                                fontWeight = FontWeight.Bold
+                                            )
+                                        }
+                                    }
                                 }
-                                TextButton(onClick = { onAnalyzeImageInChat(state.bitmap, state.prompt) }) {
-                                    Icon(Icons.Rounded.Forum, contentDescription = null, modifier = Modifier.size(16.dp))
-                                    Spacer(Modifier.width(4.dp))
-                                    Text("Analizar en chat")
+                            }
+                        }
+                    }
+
+                    is ImageGenUiState.Success -> {
+                        SoftReliefSurface(
+                            shape = RoundedCornerShape(22.dp),
+                            elevation = 4.dp,
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(14.dp),
+                                verticalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                Text(
+                                    text = "Imagen creada",
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = MaterialTheme.colorScheme.primary,
+                                    fontWeight = FontWeight.Bold
+                                )
+                                Image(
+                                    bitmap = state.bitmap.asImageBitmap(),
+                                    contentDescription = state.prompt,
+                                    contentScale = ContentScale.FillWidth,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clip(RoundedCornerShape(16.dp))
+                                )
+                                Text(
+                                    text = state.prompt,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.End,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    TextButton(onClick = { viewModel.setSourceImageForEdit(state.bitmap) }) {
+                                        Icon(Icons.Rounded.Edit, contentDescription = null, modifier = Modifier.size(16.dp))
+                                        Spacer(Modifier.width(4.dp))
+                                        Text("Editar")
+                                    }
+                                    TextButton(onClick = { onAnalyzeImageInChat(state.bitmap, state.prompt) }) {
+                                        Icon(Icons.Rounded.Forum, contentDescription = null, modifier = Modifier.size(16.dp))
+                                        Spacer(Modifier.width(4.dp))
+                                        Text("Analizar en chat")
+                                    }
                                 }
                             }
                         }
@@ -974,6 +1205,58 @@ private fun ImagesSectionContent(
                             }
                         }
                     }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun WebDiagramResultCard(
+    item: WebDiagramResult,
+    onOpenSource: () -> Unit
+) {
+    SoftReliefSurface(
+        shape = RoundedCornerShape(20.dp),
+        elevation = 3.dp,
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Column(
+            modifier = Modifier.padding(12.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            AsyncImage(
+                model = item.thumbnailUrl,
+                contentDescription = item.title,
+                contentScale = ContentScale.FillWidth,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(14.dp))
+            )
+            Text(
+                text = item.title,
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.Bold,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis
+            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "${item.authorLabel} · ${item.licenseLabel}",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f)
+                )
+                TextButton(onClick = onOpenSource) {
+                    Icon(Icons.Rounded.OpenInNew, contentDescription = null, modifier = Modifier.size(15.dp))
+                    Spacer(Modifier.width(4.dp))
+                    Text("Ver fuente")
                 }
             }
         }

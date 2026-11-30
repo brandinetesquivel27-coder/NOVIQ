@@ -43,11 +43,14 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import coil.compose.AsyncImage
 import com.example.data.model.StudySession
 import com.example.data.model.SubjectArea
 import com.example.data.model.UiState
@@ -69,6 +72,7 @@ enum class DrawerDestination {
 fun StudyDrawerContent(
     studentName: String,
     studentEmail: String?,
+    studentPhotoUrl: String? = null,
     visualVariant: VisualVariant,
     iconStyle: IconMonochromeStyle,
     reduceMotion: Boolean,
@@ -132,7 +136,7 @@ fun StudyDrawerContent(
                 Surface(
                     shape = CircleShape,
                     color = MaterialTheme.colorScheme.primaryContainer,
-                    modifier = Modifier.size(32.dp)
+                    modifier = Modifier.size(36.dp)
                 ) {
                     Box(contentAlignment = Alignment.Center) {
                         Text(
@@ -141,6 +145,16 @@ fun StudyDrawerContent(
                             fontWeight = FontWeight.Bold,
                             color = MaterialTheme.colorScheme.onPrimaryContainer
                         )
+                        if (!studentPhotoUrl.isNullOrBlank()) {
+                            AsyncImage(
+                                model = studentPhotoUrl,
+                                contentDescription = "Avatar de $studentName",
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier
+                                    .size(36.dp)
+                                    .clip(CircleShape)
+                            )
+                        }
                     }
                 }
             }
