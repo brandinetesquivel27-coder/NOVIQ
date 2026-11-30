@@ -14,6 +14,7 @@ import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.floatPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
+import androidx.core.graphics.scale
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
@@ -268,6 +269,10 @@ data class AppPreferences(
     val studyLanguage: StudyLanguage = StudyLanguage.ES_LATAM,
     val showSourcesAndLinks: Boolean = true,
     val responseRippleSoundEnabled: Boolean = false,
+    val hapticFeedbackEnabled: Boolean = true,
+    val fontStyleId: String = BundledFontStyle.NOVIQ_MODERNO.id,
+    val customFontPath: String = "",
+    val customFontName: String = "",
     val aiBillingActive: Boolean = false,
     val developerCredits: String = "",
     val lastBackupSummary: String = "",
@@ -306,6 +311,10 @@ class PreferencesRepository(private val context: Context) {
         val STUDY_LANGUAGE = stringPreferencesKey("study_language")
         val SHOW_SOURCES_AND_LINKS = booleanPreferencesKey("show_sources_and_links")
         val RESPONSE_RIPPLE_SOUND = booleanPreferencesKey("response_ripple_sound")
+        val HAPTIC_FEEDBACK_ENABLED = booleanPreferencesKey("haptic_feedback_enabled")
+        val FONT_STYLE_ID = stringPreferencesKey("font_style_id")
+        val CUSTOM_FONT_PATH = stringPreferencesKey("custom_font_path")
+        val CUSTOM_FONT_NAME = stringPreferencesKey("custom_font_name")
         val AI_BILLING_ACTIVE = booleanPreferencesKey("ai_billing_active")
         val DEVELOPER_CREDITS = stringPreferencesKey("developer_credits")
         val LAST_BACKUP_SUMMARY = stringPreferencesKey("last_backup_summary")
@@ -327,6 +336,15 @@ class PreferencesRepository(private val context: Context) {
             rawBgStyle
         }
 
+        val savedFontPath = prefs[Keys.CUSTOM_FONT_PATH].orEmpty()
+        val validFontPath = if (savedFontPath.isNotBlank() && File(savedFontPath).exists()) savedFontPath else ""
+        val rawFontStyleId = prefs[Keys.FONT_STYLE_ID].orEmpty().ifBlank { BundledFontStyle.NOVIQ_MODERNO.id }
+        val resolvedFontStyleId = if (rawFontStyleId == "CUSTOM_FILE" && validFontPath.isBlank()) {
+            BundledFontStyle.NOVIQ_MODERNO.id
+        } else {
+            rawFontStyleId
+        }
+
         AppPreferences(
             themeMode = ThemeMode.fromRaw(prefs[Keys.THEME_MODE]),
             useDynamicColor = prefs[Keys.USE_DYNAMIC_COLOR] ?: true,
@@ -343,6 +361,10 @@ class PreferencesRepository(private val context: Context) {
             studyLanguage = StudyLanguage.fromRaw(prefs[Keys.STUDY_LANGUAGE]),
             showSourcesAndLinks = prefs[Keys.SHOW_SOURCES_AND_LINKS] ?: true,
             responseRippleSoundEnabled = prefs[Keys.RESPONSE_RIPPLE_SOUND] ?: false,
+            hapticFeedbackEnabled = prefs[Keys.HAPTIC_FEEDBACK_ENABLED] ?: true,
+            fontStyleId = resolvedFontStyleId,
+            customFontPath = validFontPath,
+            customFontName = prefs[Keys.CUSTOM_FONT_NAME].orEmpty(),
             aiBillingActive = prefs[Keys.AI_BILLING_ACTIVE] ?: false,
             developerCredits = prefs[Keys.DEVELOPER_CREDITS].orEmpty(),
             lastBackupSummary = prefs[Keys.LAST_BACKUP_SUMMARY].orEmpty(),
@@ -421,6 +443,22 @@ class PreferencesRepository(private val context: Context) {
         context.noviqPreferencesDataStore.edit { it[Keys.RESPONSE_RIPPLE_SOUND] = enabled }
     }
 
+    suspend fun setHapticFeedbackEnabled(enabled: Boolean) {
+        context.noviqPreferencesDataStore.edit { it[Keys.HAPTIC_FEEDBACK_ENABLED] = enabled }
+    }
+
+    suspend fun setFontStyleId(fontStyleId: String) {
+        context.noviqPreferencesDataStore.edit { it[Keys.FONT_STYLE_ID] = fontStyleId }
+    }
+
+    suspend fun setCustomFont(path: String, name: String) {
+        context.noviqPreferencesDataStore.edit {
+            it[Keys.CUSTOM_FONT_PATH] = path
+            it[Keys.CUSTOM_FONT_NAME] = name
+            it[Keys.FONT_STYLE_ID] = "CUSTOM_FILE"
+        }
+    }
+
     suspend fun setAiBillingActive(active: Boolean) {
         context.noviqPreferencesDataStore.edit { it[Keys.AI_BILLING_ACTIVE] = active }
     }
@@ -490,7 +528,7 @@ class PreferencesRepository(private val context: Context) {
 
     suspend fun calculateStorageUsage(): StorageUsageSummary = withContext(Dispatchers.IO) {
         val imagesSize = dirSize(File(context.filesDir, "noviq_images"))
-        val bgSize = dirSize(File(context.filesDir, "noviq_bg"))
+        val bgSize = dirSize(File(context.filesDir, "noviq_bg")) + dirSize(File(context.filesDir, "noviq_fonts"))
         val cacheSize = dirSize(context.cacheDir)
         StorageUsageSummary(
             imagesBytes = imagesSize,
@@ -525,6 +563,8 @@ class PreferencesRepository(private val context: Context) {
             put("studyLanguage", p.studyLanguage.name)
             put("showSourcesAndLinks", p.showSourcesAndLinks)
             put("responseRippleSoundEnabled", p.responseRippleSoundEnabled)
+            put("hapticFeedbackEnabled", p.hapticFeedbackEnabled)
+            put("fontStyleId", p.fontStyleId)
             put("developerCredits", p.developerCredits)
             put("voiceSpeechRate", p.voiceSpeechRate.toDouble())
             put("voiceProfile", p.voiceProfile.name)
@@ -556,6 +596,8 @@ class PreferencesRepository(private val context: Context) {
             obj.optString("studyLanguage").takeIf { it.isNotBlank() }?.let { prefs[Keys.STUDY_LANGUAGE] = StudyLanguage.fromRaw(it).name }
             if (obj.has("showSourcesAndLinks")) prefs[Keys.SHOW_SOURCES_AND_LINKS] = obj.optBoolean("showSourcesAndLinks", true)
             if (obj.has("responseRippleSoundEnabled")) prefs[Keys.RESPONSE_RIPPLE_SOUND] = obj.optBoolean("responseRippleSoundEnabled", false)
+            if (obj.has("hapticFeedbackEnabled")) prefs[Keys.HAPTIC_FEEDBACK_ENABLED] = obj.optBoolean("hapticFeedbackEnabled", true)
+            obj.optString("fontStyleId").takeIf { it.isNotBlank() && it != "CUSTOM_FILE" }?.let { prefs[Keys.FONT_STYLE_ID] = it }
             if (obj.has("developerCredits")) prefs[Keys.DEVELOPER_CREDITS] = obj.optString("developerCredits").take(240)
             if (obj.has("voiceSpeechRate")) prefs[Keys.VOICE_SPEECH_RATE] = obj.optDouble("voiceSpeechRate", 1.0).toFloat().coerceIn(0.8f, 1.25f)
             obj.optString("voiceProfile").takeIf { it.isNotBlank() }?.let { prefs[Keys.VOICE_PROFILE] = VoiceProfile.fromRaw(it).name }
@@ -591,6 +633,6 @@ class PreferencesRepository(private val context: Context) {
         val ratio = minOf(maxDim.toFloat() / bitmap.width, maxDim.toFloat() / bitmap.height)
         val w = (bitmap.width * ratio).toInt().coerceAtLeast(1)
         val h = (bitmap.height * ratio).toInt().coerceAtLeast(1)
-        return Bitmap.createScaledBitmap(bitmap, w, h, true)
+        return bitmap.scale(w, h)
     }
 }

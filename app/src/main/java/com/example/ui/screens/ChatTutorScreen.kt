@@ -127,6 +127,8 @@ import androidx.core.content.FileProvider
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.R
 import com.example.core.audio.NoviqAudioFeedback
+import com.example.core.haptics.LocalNoviqHaptics
+import com.example.data.model.DailyUsage
 import com.example.data.model.MessageSender
 import com.example.data.model.PedagogicalMode
 import com.example.data.model.StudyMessage
@@ -168,6 +170,7 @@ fun ChatTutorScreen(
 ) {
     val context = LocalContext.current
     val clipboard = LocalClipboardManager.current
+    val haptics = LocalNoviqHaptics.current
 
     val selectedSubject by viewModel.selectedSubject.collectAsStateWithLifecycle()
     val selectedMode by viewModel.selectedPedagogicalMode.collectAsStateWithLifecycle()
@@ -415,6 +418,7 @@ fun ChatTutorScreen(
     fun triggerSend() {
         if (isSending || todayUsage.isTextLimitReached) return
         if (inputText.isBlank() && attachedImage == null) return
+        haptics.confirm()
         val textToSend = inputText
         inputText = ""
         viewModel.sendMessage(textToSend)
@@ -444,7 +448,10 @@ fun ChatTutorScreen(
                     horizontalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
                     IconButton(
-                        onClick = onOpenDrawer,
+                        onClick = {
+                            haptics.tap()
+                            onOpenDrawer()
+                        },
                         modifier = Modifier
                             .minimumInteractiveComponentSize()
                             .testTag("open_drawer_button")
@@ -481,18 +488,22 @@ fun ChatTutorScreen(
                     }
                 }
 
+                val activeQuotaMode = DailyUsage.modeFromEngine(assistantEngineMode.name, deepReasoningEnabled)
+                val usedPct = todayUsage.displayedUsedPercent()
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(2.dp)
                 ) {
                     QuotaStatusPill(
-                        label = "5 h",
-                        remaining = todayUsage.remainingTextMessages,
-                        limit = todayUsage.windowTextLimit.toInt(),
-                        isWarning = todayUsage.remainingTextMessages <= 3
+                        label = "Uso",
+                        usedPercent = usedPct,
+                        isWarning = usedPct >= 85 || !todayUsage.isModeAvailable(activeQuotaMode)
                     )
                     IconButton(
-                        onClick = { viewModel.startNewSession() },
+                        onClick = {
+                            haptics.tap()
+                            viewModel.startNewSession()
+                        },
                         modifier = Modifier
                             .minimumInteractiveComponentSize()
                             .testTag("new_session_button")
@@ -506,15 +517,16 @@ fun ChatTutorScreen(
             }
 
             // Notices
+            val activeQuotaMode = DailyUsage.modeFromEngine(assistantEngineMode.name, deepReasoningEnabled)
             AnimatedVisibility(
-                visible = limitNotice != null || todayUsage.isTextLimitReached,
+                visible = limitNotice != null || !todayUsage.isModeAvailable(activeQuotaMode),
                 enter = fadeIn() + expandVertically(),
                 exit = fadeOut() + shrinkVertically()
             ) {
                 Column {
                     Spacer(modifier = Modifier.height(4.dp))
                     QuotaLimitBanner(
-                        message = limitNotice ?: todayUsage.friendlyTextLimitMessage()
+                        message = limitNotice ?: todayUsage.friendlyLimitMessageFor(activeQuotaMode)
                     )
                 }
             }
@@ -726,7 +738,10 @@ fun ChatTutorScreen(
                     )
                     FilterChip(
                         selected = isSelected,
-                        onClick = { viewModel.selectPedagogicalMode(mode) },
+                        onClick = {
+                            haptics.tap()
+                            viewModel.selectPedagogicalMode(mode)
+                        },
                         leadingIcon = {
                             Icon(
                                 imageVector = icon,
@@ -744,7 +759,10 @@ fun ChatTutorScreen(
                 }
                 FilterChip(
                     selected = deepReasoningEnabled,
-                    onClick = { viewModel.toggleDeepReasoning() },
+                    onClick = {
+                        haptics.tap()
+                        viewModel.toggleDeepReasoning()
+                    },
                     leadingIcon = {
                         Icon(
                             imageVector = Icons.Rounded.AutoAwesome,
@@ -846,7 +864,10 @@ fun ChatTutorScreen(
                     horizontalArrangement = Arrangement.spacedBy(2.dp)
                 ) {
                     IconButton(
-                        onClick = { showMediaSheet = true },
+                        onClick = {
+                            haptics.tap()
+                            showMediaSheet = true
+                        },
                         enabled = !isSending && !todayUsage.isTextLimitReached,
                         modifier = Modifier
                             .minimumInteractiveComponentSize()
@@ -864,6 +885,7 @@ fun ChatTutorScreen(
                         reduceMotion = reduceMotion,
                         enabled = !isSending && !todayUsage.isTextLimitReached,
                         onClick = {
+                            haptics.tap()
                             if (speechRecognizer == null) {
                                 onOpenVoiceMode()
                             } else if (isDictating) {

@@ -78,12 +78,14 @@ import androidx.credentials.CredentialManager
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil.compose.AsyncImage
 import com.example.BuildConfig
+import com.example.core.haptics.LocalNoviqHaptics
 import com.example.data.auth.signOutUser
 import com.example.data.model.DailyUsage
 import com.example.data.model.StudySession
 import com.example.data.model.SubjectArea
 import com.example.data.model.UiState
 import com.example.ui.components.GeminiAttributionPill
+import com.example.ui.components.NoviqHighlightedTitle
 import com.example.ui.components.SoftReliefSurface
 import com.example.ui.viewmodel.SettingsViewModel
 import com.example.voice.VoiceTutorController
@@ -121,6 +123,7 @@ fun CustomizationScreen(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val credentialManager = remember(context) { CredentialManager.create(context) }
+    val haptics = LocalNoviqHaptics.current
 
     val prefs by viewModel.preferences.collectAsStateWithLifecycle()
     val profile by viewModel.userProfile.collectAsStateWithLifecycle()
@@ -192,12 +195,15 @@ fun CustomizationScreen(
 
     val interfaceEntries = listOf(
         SettingsEntrySpec(
-            title = "Apariencia",
-            subtitle = "Tema ${prefs.themeMode.label}, 30 fondos, Liquid Glass (${(prefs.liquidGlassBlur * 100).toInt()}%), velocidad ${prefs.animationSpeed.label} y 8 íconos",
-            keywords = "tema oscuro claro liquid glass fondos paisajes arte animales musica icono blanco negro bateria",
+            title = "Apariencia y fuentes",
+            subtitle = "Tema ${prefs.themeMode.label}, tipografías descargables, vibración háptica y Liquid Glass",
+            keywords = "tema oscuro claro fuente tipografia descargar vibracion haptica liquid glass fondos paisajes arte animales musica icono blanco negro",
             icon = Icons.Rounded.Palette,
             testTag = "settings_appearance",
-            onClick = { activeSheet = SettingsSheetType.APPEARANCE }
+            onClick = {
+                haptics.tap()
+                activeSheet = SettingsSheetType.APPEARANCE
+            }
         ),
         SettingsEntrySpec(
             title = "Asistente y voces",
@@ -205,15 +211,21 @@ fun CustomizationScreen(
             keywords = "lite automatico argon voz español onda gota sonido microfono",
             icon = Icons.Rounded.GraphicEq,
             testTag = "settings_voices",
-            onClick = { activeSheet = SettingsSheetType.ASSISTANT_VOICES }
+            onClick = {
+                haptics.tap()
+                activeSheet = SettingsSheetType.ASSISTANT_VOICES
+            }
         ),
         SettingsEntrySpec(
             title = "Límites de uso",
-            subtitle = "5 h: ${todayUsage.windowTextUsed}/${todayUsage.windowTextLimit} · Día: ${todayUsage.textMessagesUsed}/${todayUsage.dailyTextLimit} · Sem: ${todayUsage.weeklyTextUsed}/${todayUsage.weeklyTextLimit}",
-            keywords = "cuota cupo recarga horas diario semanal gemini",
+            subtitle = "Uso general: ${todayUsage.displayedUsedPercent()}% (1–100%) · ${todayUsage.formatWindowCountdown()}",
+            keywords = "cuota cupo porcentaje recarga horas diario semanal gemini rapido automatico profundo",
             icon = Icons.Rounded.DataUsage,
             testTag = "settings_limits",
-            onClick = { activeSheet = SettingsSheetType.LIMITS }
+            onClick = {
+                haptics.tap()
+                activeSheet = SettingsSheetType.LIMITS
+            }
         ),
         SettingsEntrySpec(
             title = "Actividad",
@@ -338,27 +350,20 @@ fun CustomizationScreen(
                         horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
                         IconButton(
-                            onClick = onOpenDrawer,
+                            onClick = {
+                                haptics.tap()
+                                onOpenDrawer()
+                            },
                             modifier = Modifier
                                 .minimumInteractiveComponentSize()
                                 .testTag("settings_open_drawer_button")
                         ) {
                             Icon(Icons.Rounded.Menu, contentDescription = "Abrir menú lateral")
                         }
-                        Column {
-                            Text(
-                                text = "Configuración",
-                                style = MaterialTheme.typography.headlineSmall,
-                                fontWeight = FontWeight.Bold
-                            )
-                            Text(
-                                text = "Interfaz, estudio, privacidad, respaldo y v${BuildConfig.VERSION_NAME}",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
+                        NoviqHighlightedTitle(
+                            title = "Configuración",
+                            subtitle = "Interfaz, fuentes, vibración y v${BuildConfig.VERSION_NAME}"
+                        )
                     }
                     GeminiAttributionPill()
                 }

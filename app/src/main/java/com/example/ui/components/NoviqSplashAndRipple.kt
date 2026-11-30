@@ -2,7 +2,7 @@ package com.example.ui.components
 
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
@@ -28,8 +28,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
-import androidx.compose.ui.draw.scale
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -37,6 +35,7 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -46,9 +45,11 @@ import com.example.data.repository.VisualVariant
 import com.example.ui.theme.LocalLiquidGlassConfig
 import kotlinx.coroutines.delay
 
+private val SplashEaseOutExpo = CubicBezierEasing(0.16f, 1f, 0.3f, 1f)
+
 /**
- * Expanding luminous point splash animation that morphs smoothly into the glowing
- * Noviq N·Q monogram and badge on app launch.
+ * Optimized 60/120 Hz expanding luminous point splash animation using GPU-layer
+ * graphicsLayer transforms and pre-allocated Paths to eliminate relayout/GC frames.
  */
 @Composable
 fun NoviqSplashMorphOverlay(
@@ -61,34 +62,34 @@ fun NoviqSplashMorphOverlay(
 ) {
     val speedMult = LocalLiquidGlassConfig.current.animationSpeed.durationMultiplier
     val progress = remember { Animatable(if (reduceMotion) 1f else 0f) }
+    val reusableNPath = remember { Path() }
 
     LaunchedEffect(visible, reduceMotion) {
         if (!visible) return@LaunchedEffect
         if (reduceMotion) {
             progress.snapTo(1f)
-            delay(220L)
+            delay(180L)
             onSplashFinished()
         } else {
             progress.snapTo(0f)
             progress.animateTo(
                 targetValue = 1f,
                 animationSpec = tween(
-                    durationMillis = (1150 * speedMult).toInt().coerceIn(550, 1800),
-                    easing = FastOutSlowInEasing
+                    durationMillis = (860 * speedMult).toInt().coerceIn(450, 1400),
+                    easing = SplashEaseOutExpo
                 )
             )
-            delay((280 * speedMult).toLong())
+            delay((200 * speedMult).toLong().coerceIn(100L, 420L))
             onSplashFinished()
         }
     }
 
     AnimatedVisibility(
         visible = visible,
-        enter = fadeIn(tween(150)),
-        exit = fadeOut(tween(340)),
+        enter = fadeIn(tween(120)),
+        exit = fadeOut(tween(260, easing = SplashEaseOutExpo)),
         modifier = modifier
     ) {
-        val t = progress.value
         val neonCyan = Color(0xFF38BDF8)
         val neonIndigo = Color(0xFF818CF8)
         val bg = MaterialTheme.colorScheme.background
@@ -97,17 +98,25 @@ fun NoviqSplashMorphOverlay(
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .background(
-                    Brush.radialGradient(
+                .background(bg),
+            contentAlignment = Alignment.Center
+        ) {
+            // Smooth GPU-backed radial glow backdrop without recreating Brush during layout
+            Canvas(modifier = Modifier.fillMaxSize()) {
+                val t = progress.value
+                drawRect(
+                    brush = Brush.radialGradient(
                         colors = listOf(
                             neonCyan.copy(alpha = 0.16f * t),
                             neonIndigo.copy(alpha = 0.10f * t),
-                            bg
-                        )
+                            Color.Transparent
+                        ),
+                        center = Offset(size.width / 2f, size.height * 0.46f),
+                        radius = size.minDimension * 0.72f
                     )
-                ),
-            contentAlignment = Alignment.Center
-        ) {
+                )
+            }
+
             Column(
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.Center
@@ -116,13 +125,12 @@ fun NoviqSplashMorphOverlay(
                     modifier = Modifier.size(176.dp),
                     contentAlignment = Alignment.Center
                 ) {
-                    // Phase 1 (0..0.45): Luminous dot expands into soft glowing rings & stylized N+Q strokes
                     Canvas(modifier = Modifier.fillMaxSize()) {
+                        val t = progress.value
                         val cx = size.width / 2f
                         val cy = size.height / 2f
                         val center = Offset(cx, cy)
 
-                        // Expanding light point
                         val dotRadius = if (t < 0.35f) {
                             (size.minDimension * 0.03f) + (t / 0.35f) * (size.minDimension * 0.28f)
                         } else {
@@ -132,8 +140,8 @@ fun NoviqSplashMorphOverlay(
                         drawCircle(
                             brush = Brush.radialGradient(
                                 colors = listOf(
-                                    neonCyan.copy(alpha = (0.55f * (1f - t * 0.35f)).coerceIn(0f, 0.7f)),
-                                    neonIndigo.copy(alpha = 0.25f * t),
+                                    neonCyan.copy(alpha = (0.52f * (1f - t * 0.35f)).coerceIn(0f, 0.7f)),
+                                    neonIndigo.copy(alpha = 0.24f * t),
                                     Color.Transparent
                                 ),
                                 center = center,
@@ -143,29 +151,28 @@ fun NoviqSplashMorphOverlay(
                             radius = dotRadius * 1.45f
                         )
 
-                        // Water-like glow shockwave ring
                         drawCircle(
                             color = neonCyan.copy(alpha = (1f - t).coerceIn(0f, 0.75f)),
                             radius = (size.minDimension * 0.08f) + (size.minDimension * 0.42f * t),
                             style = Stroke(width = 3.dp.toPx())
                         )
 
-                        // Morphing N & Q luminous monogram before badge settles
-                        val letterAlpha = ((t - 0.22f) / 0.40f).coerceIn(0f, 1f) * (1f - ((t - 0.78f) / 0.22f).coerceIn(0f, 1f))
+                        val letterAlpha = ((t - 0.18f) / 0.38f).coerceIn(0f, 1f) *
+                            (1f - ((t - 0.72f) / 0.28f).coerceIn(0f, 1f))
                         if (letterAlpha > 0.01f) {
                             val strokeW = 4.5.dp.toPx()
                             val nLeft = cx - 32.dp.toPx()
                             val nRight = cx - 4.dp.toPx()
                             val topY = cy - 18.dp.toPx()
                             val botY = cy + 18.dp.toPx()
-                            val nPath = Path().apply {
-                                moveTo(nLeft, botY)
-                                lineTo(nLeft, topY)
-                                lineTo(nRight, botY)
-                                lineTo(nRight, topY)
-                            }
+                            reusableNPath.reset()
+                            reusableNPath.moveTo(nLeft, botY)
+                            reusableNPath.lineTo(nLeft, topY)
+                            reusableNPath.lineTo(nRight, botY)
+                            reusableNPath.lineTo(nRight, topY)
+
                             drawPath(
-                                path = nPath,
+                                path = reusableNPath,
                                 color = neonCyan.copy(alpha = letterAlpha),
                                 style = Stroke(width = strokeW, cap = StrokeCap.Round, join = StrokeJoin.Round)
                             )
@@ -186,40 +193,43 @@ fun NoviqSplashMorphOverlay(
                         }
                     }
 
-                    // Phase 2 (0.48..1.0): Crisp Noviq Badge reveals cleanly inside the neon halo
-                    val badgeReveal = ((t - 0.48f) / 0.52f).coerceIn(0f, 1f)
-                    if (badgeReveal > 0.02f) {
-                        Box(
-                            modifier = Modifier
-                                .scale(0.65f + 0.35f * badgeReveal)
-                                .alpha(badgeReveal)
-                        ) {
-                            BreathingNoviqLogo(
-                                variant = visualVariant,
-                                iconStyle = iconStyle,
-                                reduceMotion = reduceMotion,
-                                size = 92.dp,
-                                cornerRadius = 26.dp
-                            )
+                    Box(
+                        modifier = Modifier.graphicsLayer {
+                            val badgeReveal = ((progress.value - 0.42f) / 0.58f).coerceIn(0f, 1f)
+                            val scale = 0.70f + 0.30f * badgeReveal
+                            scaleX = scale
+                            scaleY = scale
+                            alpha = badgeReveal
                         }
+                    ) {
+                        BreathingNoviqLogo(
+                            variant = visualVariant,
+                            iconStyle = iconStyle,
+                            reduceMotion = reduceMotion,
+                            size = 92.dp,
+                            cornerRadius = 26.dp
+                        )
                     }
                 }
 
                 Spacer(modifier = Modifier.height(10.dp))
 
-                val titleAlpha = ((t - 0.55f) / 0.45f).coerceIn(0f, 1f)
                 Text(
                     text = "NOVIQ",
                     style = MaterialTheme.typography.headlineMedium.copy(letterSpacing = 5.sp),
                     fontWeight = FontWeight.ExtraBold,
                     color = MaterialTheme.colorScheme.onBackground,
-                    modifier = Modifier.alpha(titleAlpha)
+                    modifier = Modifier.graphicsLayer {
+                        alpha = ((progress.value - 0.50f) / 0.50f).coerceIn(0f, 1f)
+                    }
                 )
                 Text(
                     text = "Tutor educativo · v14.5",
                     style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.alpha(titleAlpha * 0.85f)
+                    modifier = Modifier.graphicsLayer {
+                        alpha = ((progress.value - 0.55f) / 0.45f).coerceIn(0f, 1f) * 0.9f
+                    }
                 )
             }
         }
@@ -250,7 +260,7 @@ fun WaterDropRippleIndicator(
             targetValue = 1f,
             animationSpec = infiniteRepeatable(
                 animation = tween(
-                    durationMillis = (1500 * speedMult).toInt().coerceIn(750, 2600),
+                    durationMillis = (1400 * speedMult).toInt().coerceIn(700, 2400),
                     easing = LinearEasing
                 ),
                 repeatMode = RepeatMode.Restart

@@ -81,6 +81,27 @@ service cloud.firestore {
              data.updatedAt is timestamp && data.updatedAt <= request.time;
     }
 
+    function isValidUnifiedQuotaState(data, userId) {
+      return data.userId is string && data.userId == userId &&
+             data.windowStartMillis is int && data.windowStartMillis >= 0 && data.windowStartMillis <= request.time.toMillis() + 60000 &&
+             data.maxPercent is int && data.maxPercent == 100 &&
+             data.usedPercent is int && data.usedPercent >= 0 && data.usedPercent <= data.maxPercent &&
+             data.cooldownStartMillis is int && data.cooldownStartMillis >= 0 && data.cooldownStartMillis <= request.time.toMillis() + 60000 &&
+             data.fastBlockedUntilMillis is int && data.fastBlockedUntilMillis >= 0 &&
+             data.autoBlockedUntilMillis is int && data.autoBlockedUntilMillis >= 0 &&
+             data.deepBlockedUntilMillis is int && data.deepBlockedUntilMillis >= 0 &&
+             isValidDateKey(data.dateKey) &&
+             data.dailyLimitPercent is int && data.dailyLimitPercent == 400 &&
+             data.dailyUsedPercent is int && data.dailyUsedPercent >= 0 && data.dailyUsedPercent <= data.dailyLimitPercent &&
+             isValidWeekKey(data.weekKey) &&
+             data.weeklyLimitPercent is int && data.weeklyLimitPercent == 2400 &&
+             data.weeklyUsedPercent is int && data.weeklyUsedPercent >= 0 && data.weeklyUsedPercent <= data.weeklyLimitPercent &&
+             data.textTurnsUsed is int && data.textTurnsUsed >= 0 && data.textTurnsUsed <= 50000 &&
+             data.voiceTurnsUsed is int && data.voiceTurnsUsed >= 0 && data.voiceTurnsUsed <= 50000 &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
     function isValidStudyDayStats(data, userId, dateKey) {
       return data.userId is string && data.userId == userId &&
              data.dateKey is string && data.dateKey == dateKey &&
@@ -174,82 +195,151 @@ service cloud.firestore {
         allow delete: if false;
       }
 
-      // Per-user 5-hour rechargeable, daily, and weekly quota windows
+      // Per-user quota windows ('active' legacy + 'unified' 1-100% 6h pool)
       match /quota_windows/{windowDocId} {
-        allow get: if isOwner(userId) && windowDocId == 'active';
+        allow get: if isOwner(userId) && (windowDocId == 'active' || windowDocId == 'unified');
         allow list: if isOwner(userId);
 
-        allow create: if isOwner(userId) &&
-                         windowDocId == 'active' &&
-                         incoming().keys().hasAll([
-                           'userId', 'windowStartMillis', 'windowTextUsed', 'windowVoiceUsed',
-                           'windowTextLimit', 'windowVoiceLimit', 'dateKey', 'dailyTextUsed',
-                           'dailyVoiceUsed', 'dailyTextLimit', 'dailyVoiceLimit', 'weekKey',
-                           'weeklyTextUsed', 'weeklyVoiceUsed', 'weeklyTextLimit', 'weeklyVoiceLimit',
-                           'createdAt', 'updatedAt'
-                         ]) &&
-                         incoming().keys().hasOnly([
-                           'userId', 'windowStartMillis', 'windowTextUsed', 'windowVoiceUsed',
-                           'windowTextLimit', 'windowVoiceLimit', 'dateKey', 'dailyTextUsed',
-                           'dailyVoiceUsed', 'dailyTextLimit', 'dailyVoiceLimit', 'weekKey',
-                           'weeklyTextUsed', 'weeklyVoiceUsed', 'weeklyTextLimit', 'weeklyVoiceLimit',
-                           'createdAt', 'updatedAt'
-                         ]) &&
-                         isValidQuotaWindowState(incoming(), userId) &&
-                         incoming().windowTextUsed <= 1 &&
-                         incoming().windowVoiceUsed <= 1 &&
-                         incoming().dailyTextUsed <= 1 &&
-                         incoming().dailyVoiceUsed <= 1 &&
-                         incoming().weeklyTextUsed <= 1 &&
-                         incoming().weeklyVoiceUsed <= 1;
+        allow create: if isOwner(userId) && (
+                         (windowDocId == 'active' &&
+                          incoming().keys().hasAll([
+                            'userId', 'windowStartMillis', 'windowTextUsed', 'windowVoiceUsed',
+                            'windowTextLimit', 'windowVoiceLimit', 'dateKey', 'dailyTextUsed',
+                            'dailyVoiceUsed', 'dailyTextLimit', 'dailyVoiceLimit', 'weekKey',
+                            'weeklyTextUsed', 'weeklyVoiceUsed', 'weeklyTextLimit', 'weeklyVoiceLimit',
+                            'createdAt', 'updatedAt'
+                          ]) &&
+                          incoming().keys().hasOnly([
+                            'userId', 'windowStartMillis', 'windowTextUsed', 'windowVoiceUsed',
+                            'windowTextLimit', 'windowVoiceLimit', 'dateKey', 'dailyTextUsed',
+                            'dailyVoiceUsed', 'dailyTextLimit', 'dailyVoiceLimit', 'weekKey',
+                            'weeklyTextUsed', 'weeklyVoiceUsed', 'weeklyTextLimit', 'weeklyVoiceLimit',
+                            'createdAt', 'updatedAt'
+                          ]) &&
+                          isValidQuotaWindowState(incoming(), userId) &&
+                          incoming().windowTextUsed <= 1 &&
+                          incoming().windowVoiceUsed <= 1 &&
+                          incoming().dailyTextUsed <= 1 &&
+                          incoming().dailyVoiceUsed <= 1 &&
+                          incoming().weeklyTextUsed <= 1 &&
+                          incoming().weeklyVoiceUsed <= 1) ||
+                         (windowDocId == 'unified' &&
+                          incoming().keys().hasAll([
+                            'userId', 'windowStartMillis', 'usedPercent', 'maxPercent',
+                            'cooldownStartMillis', 'fastBlockedUntilMillis',
+                            'autoBlockedUntilMillis', 'deepBlockedUntilMillis',
+                            'dateKey', 'dailyUsedPercent', 'dailyLimitPercent',
+                            'weekKey', 'weeklyUsedPercent', 'weeklyLimitPercent',
+                            'textTurnsUsed', 'voiceTurnsUsed', 'createdAt', 'updatedAt'
+                          ]) &&
+                          incoming().keys().hasOnly([
+                            'userId', 'windowStartMillis', 'usedPercent', 'maxPercent',
+                            'cooldownStartMillis', 'fastBlockedUntilMillis',
+                            'autoBlockedUntilMillis', 'deepBlockedUntilMillis',
+                            'dateKey', 'dailyUsedPercent', 'dailyLimitPercent',
+                            'weekKey', 'weeklyUsedPercent', 'weeklyLimitPercent',
+                            'textTurnsUsed', 'voiceTurnsUsed', 'createdAt', 'updatedAt'
+                          ]) &&
+                          isValidUnifiedQuotaState(incoming(), userId) &&
+                          incoming().usedPercent >= 1 && incoming().usedPercent <= 5 &&
+                          incoming().dailyUsedPercent == incoming().usedPercent &&
+                          incoming().weeklyUsedPercent == incoming().usedPercent &&
+                          incoming().cooldownStartMillis == 0)
+                       );
 
-        allow update: if isOwner(userId) &&
-                         windowDocId == 'active' &&
-                         isValidQuotaWindowState(incoming(), userId) &&
-                         incoming().userId == existing().userId &&
-                         incoming().createdAt == existing().createdAt &&
-                         incoming().windowTextLimit == existing().windowTextLimit &&
-                         incoming().windowVoiceLimit == existing().windowVoiceLimit &&
-                         incoming().dailyTextLimit == existing().dailyTextLimit &&
-                         incoming().dailyVoiceLimit == existing().dailyVoiceLimit &&
-                         incoming().weeklyTextLimit == existing().weeklyTextLimit &&
-                         incoming().weeklyVoiceLimit == existing().weeklyVoiceLimit &&
-                         (
-                           (incoming().windowStartMillis == existing().windowStartMillis &&
-                            incoming().windowTextUsed >= existing().windowTextUsed &&
-                            incoming().windowTextUsed <= existing().windowTextUsed + 1 &&
-                            incoming().windowVoiceUsed >= existing().windowVoiceUsed &&
-                            incoming().windowVoiceUsed <= existing().windowVoiceUsed + 1) ||
-                           (incoming().windowStartMillis >= existing().windowStartMillis + 18000000 &&
-                            incoming().windowTextUsed <= 1 &&
-                            incoming().windowVoiceUsed <= 1)
-                         ) &&
-                         (
-                           (incoming().dateKey == existing().dateKey &&
-                            incoming().dailyTextUsed >= existing().dailyTextUsed &&
-                            incoming().dailyTextUsed <= existing().dailyTextUsed + 1 &&
-                            incoming().dailyVoiceUsed >= existing().dailyVoiceUsed &&
-                            incoming().dailyVoiceUsed <= existing().dailyVoiceUsed + 1) ||
-                           (incoming().dateKey != existing().dateKey &&
-                            incoming().dailyTextUsed <= 1 &&
-                            incoming().dailyVoiceUsed <= 1)
-                         ) &&
-                         (
-                           (incoming().weekKey == existing().weekKey &&
-                            incoming().weeklyTextUsed >= existing().weeklyTextUsed &&
-                            incoming().weeklyTextUsed <= existing().weeklyTextUsed + 1 &&
-                            incoming().weeklyVoiceUsed >= existing().weeklyVoiceUsed &&
-                            incoming().weeklyVoiceUsed <= existing().weeklyVoiceUsed + 1) ||
-                           (incoming().weekKey != existing().weekKey &&
-                            incoming().weeklyTextUsed <= 1 &&
-                            incoming().weeklyVoiceUsed <= 1)
-                         ) &&
-                         incoming().diff(existing()).affectedKeys().hasOnly([
-                           'windowStartMillis', 'windowTextUsed', 'windowVoiceUsed',
-                           'dateKey', 'dailyTextUsed', 'dailyVoiceUsed',
-                           'weekKey', 'weeklyTextUsed', 'weeklyVoiceUsed',
-                           'updatedAt'
-                         ]);
+        allow update: if isOwner(userId) && (
+                         (windowDocId == 'active' &&
+                          isValidQuotaWindowState(incoming(), userId) &&
+                          incoming().userId == existing().userId &&
+                          incoming().createdAt == existing().createdAt &&
+                          incoming().windowTextLimit == existing().windowTextLimit &&
+                          incoming().windowVoiceLimit == existing().windowVoiceLimit &&
+                          incoming().dailyTextLimit == existing().dailyTextLimit &&
+                          incoming().dailyVoiceLimit == existing().dailyVoiceLimit &&
+                          incoming().weeklyTextLimit == existing().weeklyTextLimit &&
+                          incoming().weeklyVoiceLimit == existing().weeklyVoiceLimit &&
+                          (
+                            (incoming().windowStartMillis == existing().windowStartMillis &&
+                             incoming().windowTextUsed >= existing().windowTextUsed &&
+                             incoming().windowTextUsed <= existing().windowTextUsed + 1 &&
+                             incoming().windowVoiceUsed >= existing().windowVoiceUsed &&
+                             incoming().windowVoiceUsed <= existing().windowVoiceUsed + 1) ||
+                            (incoming().windowStartMillis >= existing().windowStartMillis + 18000000 &&
+                             incoming().windowTextUsed <= 1 &&
+                             incoming().windowVoiceUsed <= 1)
+                          ) &&
+                          (
+                            (incoming().dateKey == existing().dateKey &&
+                             incoming().dailyTextUsed >= existing().dailyTextUsed &&
+                             incoming().dailyTextUsed <= existing().dailyTextUsed + 1 &&
+                             incoming().dailyVoiceUsed >= existing().dailyVoiceUsed &&
+                             incoming().dailyVoiceUsed <= existing().dailyVoiceUsed + 1) ||
+                            (incoming().dateKey != existing().dateKey &&
+                             incoming().dailyTextUsed <= 1 &&
+                             incoming().dailyVoiceUsed <= 1)
+                          ) &&
+                          (
+                            (incoming().weekKey == existing().weekKey &&
+                             incoming().weeklyTextUsed >= existing().weeklyTextUsed &&
+                             incoming().weeklyTextUsed <= existing().weeklyTextUsed + 1 &&
+                             incoming().weeklyVoiceUsed >= existing().weeklyVoiceUsed &&
+                             incoming().weeklyVoiceUsed <= existing().weeklyVoiceUsed + 1) ||
+                            (incoming().weekKey != existing().weekKey &&
+                             incoming().weeklyTextUsed <= 1 &&
+                             incoming().weeklyVoiceUsed <= 1)
+                          ) &&
+                          incoming().diff(existing()).affectedKeys().hasOnly([
+                            'windowStartMillis', 'windowTextUsed', 'windowVoiceUsed',
+                            'dateKey', 'dailyTextUsed', 'dailyVoiceUsed',
+                            'weekKey', 'weeklyTextUsed', 'weeklyVoiceUsed',
+                            'updatedAt'
+                          ])) ||
+                         (windowDocId == 'unified' &&
+                          isValidUnifiedQuotaState(incoming(), userId) &&
+                          incoming().userId == existing().userId &&
+                          incoming().createdAt == existing().createdAt &&
+                          incoming().maxPercent == existing().maxPercent &&
+                          incoming().dailyLimitPercent == existing().dailyLimitPercent &&
+                          incoming().weeklyLimitPercent == existing().weeklyLimitPercent &&
+                          (
+                            (incoming().windowStartMillis == existing().windowStartMillis &&
+                             existing().usedPercent < existing().maxPercent &&
+                             incoming().usedPercent > existing().usedPercent &&
+                             incoming().usedPercent <= existing().usedPercent + 5) ||
+                            (incoming().windowStartMillis > existing().windowStartMillis &&
+                             incoming().usedPercent >= 1 && incoming().usedPercent <= 5 &&
+                             (
+                               (existing().usedPercent >= existing().maxPercent &&
+                                incoming().windowStartMillis >= existing().cooldownStartMillis + 4500000) ||
+                               (existing().usedPercent < existing().maxPercent &&
+                                incoming().windowStartMillis >= existing().windowStartMillis + 26100000)
+                             ))
+                          ) &&
+                          (
+                            (incoming().dateKey == existing().dateKey &&
+                             incoming().dailyUsedPercent >= existing().dailyUsedPercent &&
+                             incoming().dailyUsedPercent <= existing().dailyUsedPercent + 5) ||
+                            (incoming().dateKey != existing().dateKey &&
+                             incoming().dailyUsedPercent >= 1 && incoming().dailyUsedPercent <= 5)
+                          ) &&
+                          (
+                            (incoming().weekKey == existing().weekKey &&
+                             incoming().weeklyUsedPercent >= existing().weeklyUsedPercent &&
+                             incoming().weeklyUsedPercent <= existing().weeklyUsedPercent + 5) ||
+                            (incoming().weekKey != existing().weekKey &&
+                             incoming().weeklyUsedPercent >= 1 && incoming().weeklyUsedPercent <= 5)
+                          ) &&
+                          incoming().textTurnsUsed >= existing().textTurnsUsed &&
+                          incoming().textTurnsUsed <= existing().textTurnsUsed + 1 &&
+                          incoming().voiceTurnsUsed >= existing().voiceTurnsUsed &&
+                          incoming().voiceTurnsUsed <= existing().voiceTurnsUsed + 1 &&
+                          incoming().diff(existing()).affectedKeys().hasOnly([
+                            'windowStartMillis', 'usedPercent', 'cooldownStartMillis',
+                            'fastBlockedUntilMillis', 'autoBlockedUntilMillis', 'deepBlockedUntilMillis',
+                            'dateKey', 'dailyUsedPercent', 'weekKey', 'weeklyUsedPercent',
+                            'textTurnsUsed', 'voiceTurnsUsed', 'updatedAt'
+                          ]))
+                       );
 
         allow delete: if false;
       }

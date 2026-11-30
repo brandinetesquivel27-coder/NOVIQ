@@ -6,6 +6,7 @@ import androidx.lifecycle.viewModelScope
 import com.example.data.model.DailyUsage
 import com.example.data.model.MessageSender
 import com.example.data.model.PedagogicalMode
+import com.example.data.model.QuotaUsageMode
 import com.example.data.model.StudyMessage
 import com.example.data.model.SubjectArea
 import com.example.data.model.UserProfile
@@ -146,9 +147,9 @@ class VoiceViewModel(
 
     fun checkVoiceLimitBeforeListening(): Boolean {
         val usage = todayUsage.value
-        return if (usage.isVoiceLimitReached) {
+        return if (!usage.isModeAvailable(QuotaUsageMode.VOICE)) {
             _callState.value = VoiceCallState.LIMIT_REACHED
-            _statusMessage.value = usage.friendlyVoiceLimitMessage()
+            _statusMessage.value = usage.friendlyLimitMessageFor(QuotaUsageMode.VOICE)
             false
         } else {
             true
@@ -169,7 +170,7 @@ class VoiceViewModel(
 
         viewModelScope.launch {
             try {
-                val quotaResult = quotaRepository.consumeVoiceTurn(currentUserId)
+                val quotaResult = quotaRepository.consumeVoiceTurn(currentUserId, QuotaUsageMode.VOICE)
                 if (quotaResult.isFailure) {
                     val err = quotaResult.exceptionOrNull()
                     if (err is QuotaExceededException) {

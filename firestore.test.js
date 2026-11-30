@@ -370,6 +370,84 @@ test("QuotaWindows: enforces 5-hour rechargeable, daily, and weekly quotas witho
   );
 });
 
+test("UnifiedQuotaWindow: enforces 1-100% pool, 6h window, and mode-specific recharge", async () => {
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
+  const bobDb = testEnv.authenticatedContext(BOB_UID).firestore();
+  const created = new Date(Date.now() - 10000);
+  const eightHoursAgo = Date.now() - 8 * 3600 * 1000;
+  const weekKey = "2026-W48";
+
+  const unifiedRef = aliceDb
+    .collection("users")
+    .doc(ALICE_UID)
+    .collection("quota_windows")
+    .doc("unified");
+
+  await assertSucceeds(
+    unifiedRef.set({
+      userId: ALICE_UID,
+      windowStartMillis: eightHoursAgo,
+      usedPercent: 2,
+      maxPercent: 100,
+      cooldownStartMillis: 0,
+      fastBlockedUntilMillis: 0,
+      autoBlockedUntilMillis: 0,
+      deepBlockedUntilMillis: 0,
+      dateKey: TODAY_KEY,
+      dailyUsedPercent: 2,
+      dailyLimitPercent: 400,
+      weekKey,
+      weeklyUsedPercent: 2,
+      weeklyLimitPercent: 2400,
+      textTurnsUsed: 1,
+      voiceTurnsUsed: 0,
+      createdAt: created,
+      updatedAt: created,
+    })
+  );
+
+  // Valid +3% Auto step
+  await assertSucceeds(
+    unifiedRef.update({
+      usedPercent: 5,
+      dailyUsedPercent: 5,
+      weeklyUsedPercent: 5,
+      textTurnsUsed: 2,
+      updatedAt: new Date(Date.now() - 3000),
+    })
+  );
+
+  // Reject tampering maxPercent
+  await assertFails(
+    unifiedRef.update({
+      maxPercent: 500,
+      updatedAt: new Date(Date.now() - 2000),
+    })
+  );
+
+  // Valid reset after 6h + 1h15m (26,100,000 ms)
+  await assertSucceeds(
+    unifiedRef.update({
+      windowStartMillis: eightHoursAgo + 26100000 + 5000,
+      usedPercent: 2,
+      dailyUsedPercent: 7,
+      weeklyUsedPercent: 7,
+      textTurnsUsed: 3,
+      updatedAt: new Date(Date.now() - 1000),
+    })
+  );
+
+  // Cross-user read denied
+  await assertFails(
+    bobDb
+      .collection("users")
+      .doc(ALICE_UID)
+      .collection("quota_windows")
+      .doc("unified")
+      .get()
+  );
+});
+
 test("StudyStats: owner tracks monotonic subject seconds and activity; cross-user denied", async () => {
   const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
   const bobDb = testEnv.authenticatedContext(BOB_UID).firestore();

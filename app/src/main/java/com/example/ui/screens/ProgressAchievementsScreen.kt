@@ -45,14 +45,17 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.example.core.haptics.LocalNoviqHaptics
 import com.example.data.model.AchievementBadge
 import com.example.data.model.DailyUsage
 import com.example.data.model.StudyProgressSummary
 import com.example.data.model.UiState
 import com.example.ui.components.GeminiAttributionPill
+import com.example.ui.components.NoviqHighlightedTitle
 import com.example.ui.components.SoftReliefSurface
 import com.example.ui.components.SubjectDistributionDonutChart
 import com.example.ui.components.SubjectTimeBarChart
+import com.example.ui.components.UnifiedQuotaPercentageBar
 import com.example.ui.components.WeeklyConsistencyAreaChart
 import com.example.ui.components.formatDurationShort
 import com.example.ui.viewmodel.ProgressViewModel
@@ -67,6 +70,7 @@ fun ProgressAchievementsScreen(
     modifier: Modifier = Modifier
 ) {
     val progressState by viewModel.progressState.collectAsStateWithLifecycle()
+    val haptics = LocalNoviqHaptics.current
 
     Column(
         modifier = modifier
@@ -94,7 +98,10 @@ fun ProgressAchievementsScreen(
                         horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
                         IconButton(
-                            onClick = onOpenDrawer,
+                            onClick = {
+                                haptics.tap()
+                                onOpenDrawer()
+                            },
                             modifier = Modifier
                                 .minimumInteractiveComponentSize()
                                 .testTag("progress_open_drawer_button")
@@ -104,20 +111,10 @@ fun ProgressAchievementsScreen(
                                 contentDescription = "Abrir menú lateral"
                             )
                         }
-                        Column {
-                            Text(
-                                text = "Logros y Progreso",
-                                style = MaterialTheme.typography.headlineSmall,
-                                fontWeight = FontWeight.Bold
-                            )
-                            Text(
-                                text = "Tu constancia y tiempo real dedicado por materia.",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
+                        NoviqHighlightedTitle(
+                            title = "Logros y Progreso",
+                            subtitle = "Tu constancia y tiempo real dedicado por materia."
+                        )
                     }
                     GeminiAttributionPill()
                 }
@@ -315,24 +312,20 @@ fun ProgressAchievementsScreen(
                                     )
                                 }
                                 Text(
-                                    text = todayUsage.formatWindowCountdown(),
+                                    text = "Ventana general de 6 horas · Recarga por modo",
                                     style = MaterialTheme.typography.labelLarge,
                                     color = MaterialTheme.colorScheme.primary
                                 )
+                                UnifiedQuotaPercentageBar(todayUsage = todayUsage)
                                 QuotaMiniRow(
-                                    label = "Ventana 5 h (Chat/Esquemas)",
-                                    used = todayUsage.windowTextUsed.toInt(),
-                                    limit = todayUsage.windowTextLimit.toInt()
+                                    label = "Energía diaria acumulada",
+                                    used = todayUsage.dailyUsedPercent.toInt(),
+                                    limit = todayUsage.dailyLimitPercent.toInt()
                                 )
                                 QuotaMiniRow(
-                                    label = "Cupo diario (Chat/Esquemas)",
-                                    used = todayUsage.textMessagesUsed.toInt(),
-                                    limit = todayUsage.dailyTextLimit.toInt()
-                                )
-                                QuotaMiniRow(
-                                    label = "Cupo semanal (Chat/Esquemas)",
-                                    used = todayUsage.weeklyTextUsed.toInt(),
-                                    limit = todayUsage.weeklyTextLimit.toInt()
+                                    label = "Energía semanal acumulada",
+                                    used = todayUsage.weeklyUsedPercent.toInt(),
+                                    limit = todayUsage.weeklyLimitPercent.toInt()
                                 )
                             }
                         }

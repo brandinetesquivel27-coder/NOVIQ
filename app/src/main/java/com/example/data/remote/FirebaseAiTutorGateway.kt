@@ -2,6 +2,7 @@ package com.example.data.remote
 
 import android.graphics.Bitmap
 import android.util.Log
+import androidx.core.graphics.scale
 import com.example.data.model.AutoModelTier
 import com.example.data.model.MessageSender
 import com.example.data.model.PedagogicalMode
@@ -467,7 +468,7 @@ class FirebaseAiTutorGateway : TutorGateway {
         val ratio = minOf(maxDim.toFloat() / bitmap.width, maxDim.toFloat() / bitmap.height)
         val width = (bitmap.width * ratio).toInt().coerceAtLeast(1)
         val height = (bitmap.height * ratio).toInt().coerceAtLeast(1)
-        return Bitmap.createScaledBitmap(bitmap, width, height, true)
+        return bitmap.scale(width, height)
     }
 
     private fun buildBaseSystemInstruction(): String = """

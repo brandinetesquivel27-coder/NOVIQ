@@ -25,13 +25,13 @@
     <string name="subject_communication">Comunicación</string>
 
     <!-- Tutor & Voice -->
-    <string name="chat_input_hint">Escribe tu duda o lo que intentaste... o pregúntame</string>
+    <string name="chat_input_hint">Escribe tu duda o lo que intentaste… o pregúntame</string>
     <string name="powered_by_gemini">Powered by Google Gemini</string>
     <string name="voice_state_idle">Listo para conversar</string>
     <string name="voice_state_listening">Escuchando…</string>
     <string name="voice_state_thinking">Pensando…</string>
     <string name="voice_state_speaking">Hablando…</string>
-    <string name="voice_state_limit">Límite diario de voz alcanzado</string>
-    <string name="quota_limit_friendly_text">Has completado tus 30 consultas de texto de hoy. Vuelve mañana para continuar con tu cupo renovado.</string>
-    <string name="quota_limit_friendly_voice">Has completado tus 15 turnos de voz en vivo de hoy. Puedes seguir usando el chat de texto si aún tienes cupo o volver mañana.</string>
+    <string name="voice_state_limit">Recarga en curso</string>
+    <string name="quota_limit_friendly_text">Has alcanzado el 100 % de uso de este ciclo (máx. 6 h). Recarga: 1 h 15 min Rápido, 1 h 40 min Auto, 2 h 45 min Profundo.</string>
+    <string name="quota_limit_friendly_voice">El ciclo de voz alcanzó el 100 %. Estará disponible de nuevo en 1 hora con 15 minutos.</string>
 </resources>

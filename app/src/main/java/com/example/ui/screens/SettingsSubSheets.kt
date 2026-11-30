@@ -85,6 +85,7 @@ import com.example.data.repository.VoiceProfile
 import com.example.ui.components.GeminiAttributionPill
 import com.example.ui.components.QrCodeCard
 import com.example.ui.components.SoftReliefSurface
+import com.example.ui.components.UnifiedQuotaPercentageBar
 import com.example.ui.viewmodel.SettingsViewModel
 import com.example.voice.VoiceTutorController
 import com.google.android.gms.auth.api.identity.AuthorizationRequest
@@ -253,39 +254,40 @@ fun SettingsLimitsSheet(todayUsage: DailyUsage) {
             .padding(horizontal = 20.dp, vertical = 12.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        Text("Límites recargables y Gemini", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+        Text("Límites de uso unificados (1–100%)", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.ExtraBold)
         Text(
-            text = "Noviq administra tus cupos cada 5 horas, por día y por semana para mantener estabilidad gratuita.",
+            text = "Todas tus consultas (chat, voz e imágenes) comparten una barra general del 1 al 100% con una duración máxima de 6 horas por ciclo.",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
+
+        UnifiedQuotaPercentageBar(todayUsage = todayUsage)
+
         SoftReliefSurface(shape = RoundedCornerShape(16.dp), elevation = 2.dp, modifier = Modifier.fillMaxWidth()) {
-            Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+            Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Text(
-                    text = "Motor activo: ${todayUsage.recommendedTextTier.displayName}",
+                    text = "Tiempos de recarga por modo",
                     style = MaterialTheme.typography.titleSmall,
                     fontWeight = FontWeight.Bold,
                     color = MaterialTheme.colorScheme.primary
                 )
                 Text(
-                    text = todayUsage.formatWindowCountdown(),
-                    style = MaterialTheme.typography.labelMedium,
-                    fontWeight = FontWeight.SemiBold,
-                    color = MaterialTheme.colorScheme.tertiary
+                    text = "• Modo Rápido (Lite y Voz): recarga en 1 hora con 15 minutos (-2% por turno).",
+                    style = MaterialTheme.typography.bodySmall
                 )
                 Text(
-                    text = "Capacidades activas: Gemini 3.5 Flash-Lite (rápido predeterminado), Gemini 3.8 Flash (cámara/texto) y Gemini 4 Argon (razonamiento profundo).",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                    text = "• Modo Automático (Flash): espera 1 hora con 40 minutos (-3% por turno).",
+                    style = MaterialTheme.typography.bodySmall
+                )
+                Text(
+                    text = "• Modo Profundo (Argon / IA Imagen): espera 2 horas con 45 minutos (-5% por turno).",
+                    style = MaterialTheme.typography.bodySmall
                 )
             }
         }
-        UsageProgressCard("Ventana 5 h · Chat y esquemas", todayUsage.windowTextUsed.toInt(), todayUsage.windowTextLimit.toInt())
-        UsageProgressCard("Ventana 5 h · Voz en vivo", todayUsage.windowVoiceUsed.toInt(), todayUsage.windowVoiceLimit.toInt())
-        UsageProgressCard("Cupo diario · Chat", todayUsage.textMessagesUsed.toInt(), todayUsage.dailyTextLimit.toInt())
-        UsageProgressCard("Cupo diario · Voz", todayUsage.voiceTurnsUsed.toInt(), todayUsage.dailyVoiceLimit.toInt())
-        UsageProgressCard("Cupo semanal · Chat", todayUsage.weeklyTextUsed.toInt(), todayUsage.weeklyTextLimit.toInt())
-        UsageProgressCard("Cupo semanal · Voz", todayUsage.weeklyVoiceUsed.toInt(), todayUsage.weeklyVoiceLimit.toInt())
+
+        UsageProgressCard("Energía acumulada hoy (global)", todayUsage.dailyUsedPercent.toInt(), todayUsage.dailyLimitPercent.toInt())
+        UsageProgressCard("Energía acumulada esta semana (global)", todayUsage.weeklyUsedPercent.toInt(), todayUsage.weeklyLimitPercent.toInt())
         Spacer(Modifier.height(16.dp))
     }
 }

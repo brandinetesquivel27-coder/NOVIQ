@@ -2,6 +2,7 @@ package com.example.ui.screens
 
 import android.graphics.BitmapFactory
 import android.net.Uri
+import android.provider.OpenableColumns
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
@@ -31,16 +32,24 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.rounded.FontDownload
 import androidx.compose.material.icons.rounded.PhotoLibrary
+import androidx.compose.material.icons.rounded.UploadFile
+import androidx.compose.material.icons.rounded.Vibration
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Slider
@@ -61,13 +70,18 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.example.core.haptics.LocalNoviqHaptics
 import com.example.data.repository.AnimationSpeed
 import com.example.data.repository.AppPreferences
 import com.example.data.repository.BackgroundStyle
+import com.example.data.repository.BundledFontStyle
+import com.example.data.repository.DownloadableFontPack
 import com.example.data.repository.IconMonochromeStyle
 import com.example.data.repository.MotionLevel
 import com.example.data.repository.ThemeMode
@@ -83,6 +97,22 @@ fun SettingsAppearanceSheetContent(
     prefs: AppPreferences,
     viewModel: SettingsViewModel
 ) {
+    val context = LocalContext.current
+    val haptics = LocalNoviqHaptics.current
+    val downloadedFontPacks by viewModel.downloadedFontPacks.collectAsStateWithLifecycle()
+    val downloadingFontPackId by viewModel.downloadingFontPackId.collectAsStateWithLifecycle()
+
+    val fontFilePickerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri: Uri? ->
+        if (uri != null) {
+            val fileName = context.contentResolver.query(uri, null, null, null, null)?.use { cursor ->
+                val idx = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+                if (idx >= 0 && cursor.moveToFirst()) cursor.getString(idx) else null
+            }
+            viewModel.importCustomFont(uri, fileName)
+        }
+    }
     val bgPickerLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.PickVisualMedia()
     ) { uri: Uri? ->
@@ -122,7 +152,10 @@ fun SettingsAppearanceSheetContent(
             ThemeMode.entries.forEach { mode ->
                 FilterChip(
                     selected = prefs.themeMode == mode,
-                    onClick = { viewModel.setThemeMode(mode) },
+                    onClick = {
+                        haptics.tap()
+                        viewModel.setThemeMode(mode)
+                    },
                     label = { Text(mode.label, maxLines = 1) },
                     modifier = Modifier
                         .weight(1f)
@@ -138,14 +171,17 @@ fun SettingsAppearanceSheetContent(
             Column(modifier = Modifier.weight(1f)) {
                 Text("Colores dinámicos del sistema", style = MaterialTheme.typography.titleSmall)
                 Text(
-                    text = "Adapta los tonos al fondo del dispositivo en Android 12+.",
+                    text = "Adapta los tonos al fondo del dispositivo manteniendo contraste blanco/negro en texto.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
             Switch(
                 checked = prefs.useDynamicColor,
-                onCheckedChange = { viewModel.setUseDynamicColor(it) },
+                onCheckedChange = {
+                    haptics.tap()
+                    viewModel.setUseDynamicColor(it)
+                },
                 modifier = Modifier.testTag("dynamic_color_switch")
             )
         }
@@ -547,7 +583,10 @@ fun SettingsAppearanceSheetContent(
             MotionLevel.entries.forEach { level ->
                 FilterChip(
                     selected = prefs.motionLevel == level,
-                    onClick = { viewModel.setMotionLevel(level) },
+                    onClick = {
+                        haptics.tap()
+                        viewModel.setMotionLevel(level)
+                    },
                     label = {
                         Text(level.label, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     },
@@ -560,6 +599,307 @@ fun SettingsAppearanceSheetContent(
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
+
+        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f))
+
+        // Hardware-aware Tactile Vibration Switch
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Row(
+                modifier = Modifier.weight(1f),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Vibration,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary
+                )
+                Column {
+                    Text(
+                        text = "Vibración táctil en botones",
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Text(
+                        text = haptics.motorDescription,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+            Switch(
+                checked = prefs.hapticFeedbackEnabled,
+                onCheckedChange = { enabled ->
+                    viewModel.setHapticFeedbackEnabled(enabled)
+                    if (enabled) haptics.confirm()
+                },
+                enabled = haptics.hasVibrator,
+                modifier = Modifier.testTag("haptic_feedback_switch")
+            )
+        }
+
+        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f))
+
+        // Font Styles + Downloadable Google Fonts + Custom .ttf/.otf Picker
+        Text(
+            text = "Estilos de fuente y descargas",
+            style = MaterialTheme.typography.titleSmall,
+            fontWeight = FontWeight.Bold,
+            color = MaterialTheme.colorScheme.primary
+        )
+        Surface(
+            shape = RoundedCornerShape(16.dp),
+            color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f),
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.25f)),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Column(
+                modifier = Modifier.padding(14.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                Text(
+                    text = "Vista previa activa",
+                    style = MaterialTheme.typography.labelSmall,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.primary
+                )
+                Text(
+                    text = "Te damos la bienvenida a Noviq",
+                    style = MaterialTheme.typography.titleLarge,
+                    fontWeight = FontWeight.ExtraBold
+                )
+                Text(
+                    text = "Fórmulas claras: E = m·c² · f(x) = ax² + bx + c",
+                    style = MaterialTheme.typography.bodyMedium
+                )
+            }
+        }
+
+        Text(
+            text = "Estilos incluidos (sin conexión)",
+            style = MaterialTheme.typography.labelLarge,
+            fontWeight = FontWeight.SemiBold
+        )
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+            maxItemsInEachRow = 2,
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            BundledFontStyle.entries.forEach { fontOption ->
+                val selected = prefs.fontStyleId == fontOption.id
+                Surface(
+                    shape = RoundedCornerShape(14.dp),
+                    color = if (selected) {
+                        MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.88f)
+                    } else {
+                        MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f)
+                    },
+                    border = if (selected) BorderStroke(2.dp, MaterialTheme.colorScheme.primary) else null,
+                    modifier = Modifier
+                        .weight(1f, fill = true)
+                        .widthIn(min = 140.dp)
+                        .clickable {
+                            haptics.tap()
+                            viewModel.setFontStyleId(fontOption.id)
+                        }
+                        .testTag("font_style_${fontOption.id.lowercase()}")
+                ) {
+                    Column(
+                        modifier = Modifier.padding(10.dp),
+                        verticalArrangement = Arrangement.spacedBy(2.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = fontOption.label,
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f)
+                            )
+                            if (selected) {
+                                Icon(
+                                    imageVector = Icons.Rounded.CheckCircle,
+                                    contentDescription = "Fuente activa",
+                                    tint = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                            }
+                        }
+                        Text(
+                            text = fontOption.subtitle,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+            }
+        }
+
+        Text(
+            text = "Descargar más estilos de fuente",
+            style = MaterialTheme.typography.labelLarge,
+            fontWeight = FontWeight.SemiBold
+        )
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            DownloadableFontPack.entries.forEach { pack ->
+                val isDownloaded = pack.id in downloadedFontPacks
+                val isDownloading = downloadingFontPackId == pack.id
+                val isSelected = prefs.fontStyleId == pack.styleId
+
+                Surface(
+                    shape = RoundedCornerShape(14.dp),
+                    color = if (isSelected) {
+                        MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.80f)
+                    } else {
+                        MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.50f)
+                    },
+                    border = if (isSelected) BorderStroke(1.8.dp, MaterialTheme.colorScheme.primary) else null,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable(enabled = !isDownloading) {
+                            haptics.tap()
+                            if (isDownloaded) {
+                                viewModel.setFontStyleId(pack.styleId)
+                            } else {
+                                viewModel.downloadAndApplyFontPack(pack)
+                            }
+                        }
+                        .testTag("download_font_${pack.id}")
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.FontDownload,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary
+                        )
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "${pack.displayName} · ${pack.categoryLabel}",
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = FontWeight.Bold
+                            )
+                            Text(
+                                text = pack.subtitle,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                        when {
+                            isDownloading -> CircularProgressIndicator(
+                                modifier = Modifier.size(20.dp),
+                                strokeWidth = 2.dp
+                            )
+                            isSelected -> Icon(
+                                imageVector = Icons.Rounded.CheckCircle,
+                                contentDescription = "Aplicada",
+                                tint = MaterialTheme.colorScheme.primary
+                            )
+                            isDownloaded -> {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Text(
+                                        text = "Aplicar",
+                                        style = MaterialTheme.typography.labelMedium,
+                                        fontWeight = FontWeight.Bold,
+                                        color = MaterialTheme.colorScheme.primary
+                                    )
+                                    IconButton(
+                                        onClick = {
+                                            haptics.tap()
+                                            viewModel.deleteFontPack(pack)
+                                        },
+                                        modifier = Modifier.size(34.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.DeleteOutline,
+                                            contentDescription = "Eliminar fuente",
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                    }
+                                }
+                            }
+                            else -> Icon(
+                                imageVector = Icons.Rounded.Download,
+                                contentDescription = "Descargar fuente",
+                                tint = MaterialTheme.colorScheme.primary
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        // Custom .ttf / .otf file import
+        Surface(
+            shape = RoundedCornerShape(16.dp),
+            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.50f),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Row(
+                modifier = Modifier.padding(12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.UploadFile,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary
+                )
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = if (prefs.fontStyleId == "CUSTOM_FILE" && prefs.customFontName.isNotBlank()) {
+                            "Fuente importada: ${prefs.customFontName}"
+                        } else {
+                            "Importar fuente (.ttf / .otf)"
+                        },
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                    Text(
+                        text = "Usa cualquier archivo tipográfico de tu dispositivo",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                if (prefs.fontStyleId == "CUSTOM_FILE" && prefs.customFontPath.isNotBlank()) {
+                    TextButton(onClick = {
+                        haptics.tap()
+                        viewModel.clearCustomFont()
+                    }) {
+                        Text("Quitar")
+                    }
+                }
+                OutlinedButton(
+                    onClick = {
+                        haptics.tap()
+                        fontFilePickerLauncher.launch(
+                            arrayOf("font/ttf", "font/otf", "application/x-font-ttf", "application/x-font-opentype", "*/*")
+                        )
+                    },
+                    modifier = Modifier.testTag("import_custom_font_button")
+                ) {
+                    Text("Elegir")
+                }
+            }
+        }
+
         Spacer(Modifier.height(16.dp))
     }
 }

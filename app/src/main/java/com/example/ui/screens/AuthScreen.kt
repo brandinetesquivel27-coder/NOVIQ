@@ -2,14 +2,26 @@ package com.example.ui.screens
 
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.CubicBezierEasing
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -32,24 +44,30 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowForward
 import androidx.compose.material.icons.automirrored.rounded.Login
+import androidx.compose.material.icons.rounded.AccessibilityNew
 import androidx.compose.material.icons.rounded.AddComment
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.AutoStories
 import androidx.compose.material.icons.rounded.BarChart
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.DataUsage
+import androidx.compose.material.icons.rounded.ExpandLess
+import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.Image
-import androidx.compose.material.icons.rounded.RecordVoiceOver
-import androidx.compose.material.icons.rounded.School
-import androidx.compose.material.icons.rounded.Shield
+import androidx.compose.material.icons.rounded.Language
+import androidx.compose.material.icons.rounded.Vibration
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -61,27 +79,41 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.credentials.CredentialManager
 import coil.compose.AsyncImage
 import com.example.R
+import com.example.core.haptics.LocalNoviqHaptics
 import com.example.data.auth.attemptAutoSignIn
 import com.example.data.auth.onGoogleSignInClicked
 import com.example.data.auth.signOutUser
-import com.example.data.model.SubjectArea
 import com.example.data.repository.IconMonochromeStyle
+import com.example.data.repository.MotionLevel
+import com.example.data.repository.StudyLanguage
+import com.example.data.repository.ThemeMode
 import com.example.data.repository.VisualVariant
 import com.example.ui.components.BreathingNoviqLogo
 import com.example.ui.components.GeminiAttributionPill
 import com.example.ui.components.SoftReliefSurface
+import com.example.ui.theme.LocalIsDarkTheme
+import com.example.ui.theme.LocalLiquidGlassConfig
 import java.util.Calendar
+import kotlin.math.PI
+import kotlin.math.cos
+import kotlin.math.sin
 
 data class ActiveStudentAccount(
     val uid: String,
@@ -90,15 +122,24 @@ data class ActiveStudentAccount(
     val photoUrl: String? = null
 )
 
+private val PixelEaseOut = CubicBezierEasing(0.16f, 1f, 0.3f, 1f)
+
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun AuthScreen(
     visualVariant: VisualVariant,
     iconStyle: IconMonochromeStyle,
     reduceMotion: Boolean,
+    studyLanguage: StudyLanguage = StudyLanguage.ES_LATAM,
+    themeMode: ThemeMode = ThemeMode.SYSTEM,
+    hapticFeedbackEnabled: Boolean = true,
     activeAccount: ActiveStudentAccount?,
     onAuthSuccess: () -> Unit,
     onEnterStudySpace: () -> Unit,
+    onSelectStudyLanguage: (StudyLanguage) -> Unit = {},
+    onSelectThemeMode: (ThemeMode) -> Unit = {},
+    onToggleHapticFeedback: (Boolean) -> Unit = {},
+    onToggleReduceMotion: (Boolean) -> Unit = {},
     onAskNoviq: () -> Unit = onEnterStudySpace,
     onNewChat: () -> Unit = onEnterStudySpace,
     onOpenLibrary: () -> Unit = onEnterStudySpace,
@@ -111,15 +152,20 @@ fun AuthScreen(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val credentialManager = remember(context) { CredentialManager.create(context) }
+    val haptics = LocalNoviqHaptics.current
+    val isDark = LocalIsDarkTheme.current
 
     var isLoading by remember { mutableStateOf(false) }
     var isCheckingSession by remember { mutableStateOf(activeAccount == null) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
 
-    // Staggered smooth Compose appearance transitions for Logo, "Bienvenido a NOVIQ", and Actions
-    var showLogo by remember { mutableStateOf(reduceMotion) }
-    var showWelcomeTitle by remember { mutableStateOf(reduceMotion) }
-    var showCard by remember { mutableStateOf(reduceMotion) }
+    var showLanguagePicker by remember { mutableStateOf(false) }
+    var showAccessibilityPanel by remember { mutableStateOf(false) }
+
+    // Smooth Pixel-like staggered entrance
+    var showHero by remember { mutableStateOf(reduceMotion) }
+    var showHeadline by remember { mutableStateOf(reduceMotion) }
+    var showControls by remember { mutableStateOf(reduceMotion) }
 
     val dynamicTaglines = remember {
         val hour = Calendar.getInstance().get(Calendar.HOUR_OF_DAY)
@@ -146,11 +192,11 @@ fun AuthScreen(
     }
 
     LaunchedEffect(Unit) {
-        showLogo = true
-        if (!reduceMotion) kotlinx.coroutines.delay(130)
-        showWelcomeTitle = true
-        if (!reduceMotion) kotlinx.coroutines.delay(140)
-        showCard = true
+        showHero = true
+        if (!reduceMotion) kotlinx.coroutines.delay(90)
+        showHeadline = true
+        if (!reduceMotion) kotlinx.coroutines.delay(110)
+        showControls = true
 
         if (activeAccount == null) {
             attemptAutoSignIn(
@@ -170,182 +216,361 @@ fun AuthScreen(
         }
     }
 
+    val primaryColor = MaterialTheme.colorScheme.primary
+    val tertiaryColor = MaterialTheme.colorScheme.tertiary
+
     Box(
         modifier = modifier
             .fillMaxSize()
             .statusBarsPadding()
             .navigationBarsPadding(),
-        contentAlignment = Alignment.Center
+        contentAlignment = Alignment.TopCenter
     ) {
+        // Subtle corner diagonal accent line matching Pixel welcome silhouette
+        Canvas(modifier = Modifier.fillMaxSize()) {
+            val h = size.height
+            val w = size.width
+            drawLine(
+                color = primaryColor.copy(alpha = if (isDark) 0.34f else 0.25f),
+                start = Offset(0f, h * 0.87f),
+                end = Offset(w * 0.22f, h),
+                strokeWidth = 1.6.dp.toPx(),
+                cap = StrokeCap.Round
+            )
+        }
+
         Column(
             modifier = Modifier
-                .widthIn(max = 520.dp)
-                .fillMaxWidth()
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = 24.dp, vertical = 28.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(16.dp)
+                .widthIn(max = 560.dp)
+                .fillMaxSize()
         ) {
-            AnimatedVisibility(
-                visible = showLogo,
-                enter = fadeIn(tween(420)) + scaleIn(
-                    initialScale = if (reduceMotion) 1f else 0.82f,
-                    animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy)
-                )
+            // Scrollable Top Expressive Pixel-Inspired Hero + Headline + Interactive Rows
+            Column(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                BreathingNoviqLogo(
-                    variant = visualVariant,
-                    iconStyle = iconStyle,
-                    reduceMotion = reduceMotion,
-                    size = 90.dp,
-                    cornerRadius = 26.dp
-                )
-            }
-
-            AnimatedVisibility(
-                visible = showWelcomeTitle,
-                enter = fadeIn(tween(380)) + slideInVertically(
-                    initialOffsetY = { if (reduceMotion) 0 else it / 4 },
-                    animationSpec = spring(stiffness = Spring.StiffnessMediumLow)
-                )
-            ) {
-                Column(
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    Text(
-                        text = stringResource(R.string.welcome_headline),
-                        style = MaterialTheme.typography.headlineMedium,
-                        fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.onBackground,
-                        textAlign = TextAlign.Center
+                // 1. Pixel Scalloped Glowing Concentric Halo + Horizon Arc + Noviq Emblem
+                AnimatedVisibility(
+                    visible = showHero,
+                    enter = fadeIn(tween(360, easing = PixelEaseOut)) + scaleIn(
+                        initialScale = if (reduceMotion) 1f else 0.88f,
+                        animationSpec = spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = Spring.StiffnessMediumLow)
                     )
-
-                    AnimatedContent(
-                        targetState = dynamicTaglines[taglineIndex],
-                        transitionSpec = {
-                            if (reduceMotion) {
-                                fadeIn(tween(0)) togetherWith fadeOut(tween(0))
-                            } else {
-                                (fadeIn(tween(320)) + slideInVertically { it / 6 }) togetherWith fadeOut(tween(220))
-                            }
-                        },
-                        label = "welcome_dynamic_tagline"
-                    ) { line ->
-                        Text(
-                            text = line,
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            textAlign = TextAlign.Center
-                        )
-                    }
-
-                    GeminiAttributionPill()
-                }
-            }
-
-            AnimatedVisibility(
-                visible = showCard,
-                enter = fadeIn(tween(340)) + slideInVertically(
-                    initialOffsetY = { if (reduceMotion) 0 else it / 8 },
-                    animationSpec = spring(stiffness = Spring.StiffnessMediumLow)
-                )
-            ) {
-                Column(
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(16.dp)
                 ) {
-                    SoftReliefSurface(
-                        shape = RoundedCornerShape(28.dp),
-                        elevation = 8.dp,
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Column(
-                            modifier = Modifier.padding(22.dp),
-                            verticalArrangement = Arrangement.spacedBy(15.dp),
-                            horizontalAlignment = Alignment.CenterHorizontally
-                        ) {
-                            Text(
-                                text = stringResource(R.string.auth_title),
-                                style = MaterialTheme.typography.titleMedium,
-                                color = MaterialTheme.colorScheme.onSurface,
-                                textAlign = TextAlign.Center
-                            )
+                    PixelScallopedNoviqHero(
+                        visualVariant = visualVariant,
+                        iconStyle = iconStyle,
+                        reduceMotion = reduceMotion,
+                        primaryColor = primaryColor,
+                        tertiaryColor = tertiaryColor
+                    )
+                }
 
-                            FlowRow(
-                                horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
-                                verticalArrangement = Arrangement.spacedBy(8.dp),
-                                modifier = Modifier.fillMaxWidth()
-                            ) {
-                                SubjectArea.entries.forEach { subject ->
+                // 2. Left-aligned bold Pixel-style welcome headline + rotating tagline
+                AnimatedVisibility(
+                    visible = showHeadline,
+                    enter = fadeIn(tween(320, easing = PixelEaseOut)) + slideInVertically(
+                        initialOffsetY = { if (reduceMotion) 0 else it / 5 },
+                        animationSpec = tween(320, easing = PixelEaseOut)
+                    )
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 24.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        GeminiAttributionPill()
+
+                        Text(
+                            text = stringResource(R.string.welcome_headline),
+                            style = MaterialTheme.typography.displaySmall.copy(
+                                lineHeight = 42.sp,
+                                letterSpacing = (-0.5).sp
+                            ),
+                            fontWeight = FontWeight.ExtraBold,
+                            color = MaterialTheme.colorScheme.onBackground
+                        )
+
+                        AnimatedContent(
+                            targetState = dynamicTaglines[taglineIndex],
+                            transitionSpec = {
+                                if (reduceMotion) {
+                                    fadeIn(tween(0)) togetherWith fadeOut(tween(0))
+                                } else {
+                                    (fadeIn(tween(260)) + slideInVertically { it / 6 }) togetherWith fadeOut(tween(180))
+                                }
+                            },
+                            label = "welcome_dynamic_tagline"
+                        ) { line ->
+                            Text(
+                                text = line,
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+                }
+
+                // 3. Interactive Pixel-style Rows (Idioma + Accesibilidad/Vibración) & Active Account
+                AnimatedVisibility(
+                    visible = showControls,
+                    enter = fadeIn(tween(320, easing = PixelEaseOut)) + slideInVertically(
+                        initialOffsetY = { if (reduceMotion) 0 else it / 6 },
+                        animationSpec = tween(320, easing = PixelEaseOut)
+                    )
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 20.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        // Row 1: Language selector (like "Español (España)" in Pixel welcome)
+                        Surface(
+                            shape = RoundedCornerShape(18.dp),
+                            color = MaterialTheme.colorScheme.surface.copy(alpha = if (isDark) 0.42f else 0.65f),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(18.dp))
+                                .clickable {
+                                    haptics.tap()
+                                    showLanguagePicker = !showLanguagePicker
+                                }
+                                .testTag("welcome_language_row")
+                        ) {
+                            Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 12.dp)) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(14.dp),
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
                                     Surface(
-                                        shape = RoundedCornerShape(12.dp),
-                                        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.72f)
+                                        shape = CircleShape,
+                                        color = primaryColor.copy(alpha = 0.18f),
+                                        modifier = Modifier.size(36.dp)
                                     ) {
-                                        Text(
-                                            text = subject.displayName,
-                                            style = MaterialTheme.typography.labelMedium,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
-                                        )
+                                        Box(contentAlignment = Alignment.Center) {
+                                            Icon(
+                                                imageVector = Icons.Rounded.Language,
+                                                contentDescription = "Idioma de estudio",
+                                                tint = primaryColor,
+                                                modifier = Modifier.size(20.dp)
+                                            )
+                                        }
+                                    }
+                                    Text(
+                                        text = studyLanguage.label,
+                                        style = MaterialTheme.typography.titleMedium,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = MaterialTheme.colorScheme.onBackground,
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                    Icon(
+                                        imageVector = if (showLanguagePicker) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+
+                                AnimatedVisibility(
+                                    visible = showLanguagePicker,
+                                    enter = fadeIn() + expandVertically(),
+                                    exit = fadeOut() + shrinkVertically()
+                                ) {
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(top = 10.dp)
+                                            .horizontalScroll(rememberScrollState()),
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        StudyLanguage.entries.forEach { lang ->
+                                            FilterChip(
+                                                selected = studyLanguage == lang,
+                                                onClick = {
+                                                    haptics.tap()
+                                                    onSelectStudyLanguage(lang)
+                                                    showLanguagePicker = false
+                                                },
+                                                label = { Text(lang.label) }
+                                            )
+                                        }
                                     }
                                 }
                             }
-
-                            FeatureRow(
-                                icon = Icons.Rounded.School,
-                                title = "Explicaciones paso a paso",
-                                subtitle = "Razonamiento guiado, fotos con cámara y esquemas visuales."
-                            )
-                            FeatureRow(
-                                icon = Icons.Rounded.RecordVoiceOver,
-                                title = "Conversación de voz en español",
-                                subtitle = "Repasa hablando de forma natural con voces adaptadas."
-                            )
-                            FeatureRow(
-                                icon = Icons.Rounded.Shield,
-                                title = "Historial y cupo automático",
-                                subtitle = "Tu cuenta sincroniza tus chats, biblioteca y escalado inteligente."
-                            )
                         }
-                    }
 
-                    AnimatedVisibility(visible = errorMessage != null) {
+                        // Row 2: Accessibility, Theme & Hardware Vibration Motor (like "Accesibilidad" in Pixel welcome)
                         Surface(
-                            shape = RoundedCornerShape(16.dp),
-                            color = MaterialTheme.colorScheme.errorContainer,
-                            modifier = Modifier.fillMaxWidth()
+                            shape = RoundedCornerShape(18.dp),
+                            color = MaterialTheme.colorScheme.surface.copy(alpha = if (isDark) 0.42f else 0.65f),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(18.dp))
+                                .clickable {
+                                    haptics.tap()
+                                    showAccessibilityPanel = !showAccessibilityPanel
+                                }
+                                .testTag("welcome_accessibility_row")
                         ) {
-                            Text(
-                                text = errorMessage.orEmpty(),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onErrorContainer,
-                                modifier = Modifier.padding(14.dp)
-                            )
-                        }
-                    }
+                            Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 12.dp)) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(14.dp),
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Surface(
+                                        shape = CircleShape,
+                                        color = primaryColor.copy(alpha = 0.18f),
+                                        modifier = Modifier.size(36.dp)
+                                    ) {
+                                        Box(contentAlignment = Alignment.Center) {
+                                            Icon(
+                                                imageVector = Icons.Rounded.AccessibilityNew,
+                                                contentDescription = "Accesibilidad y vibración",
+                                                tint = primaryColor,
+                                                modifier = Modifier.size(20.dp)
+                                            )
+                                        }
+                                    }
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = "Accesibilidad y vibración",
+                                            style = MaterialTheme.typography.titleMedium,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = MaterialTheme.colorScheme.onBackground
+                                        )
+                                        Text(
+                                            text = "${themeMode.label} · ${if (hapticFeedbackEnabled && haptics.hasVibrator) "Vibración activa" else "Sin vibración"}",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                    Icon(
+                                        imageVector = if (showAccessibilityPanel) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
 
-                    AnimatedContent(
-                        targetState = activeAccount,
-                        transitionSpec = {
-                            if (reduceMotion) {
-                                fadeIn(tween(0)) togetherWith fadeOut(tween(0))
-                            } else {
-                                fadeIn(tween(260)) togetherWith fadeOut(tween(180))
+                                AnimatedVisibility(
+                                    visible = showAccessibilityPanel,
+                                    enter = fadeIn() + expandVertically(),
+                                    exit = fadeOut() + shrinkVertically()
+                                ) {
+                                    Column(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(top = 12.dp),
+                                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                                    ) {
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                        ) {
+                                            ThemeMode.entries.forEach { mode ->
+                                                FilterChip(
+                                                    selected = themeMode == mode,
+                                                    onClick = {
+                                                        haptics.tap()
+                                                        onSelectThemeMode(mode)
+                                                    },
+                                                    label = { Text(mode.label, maxLines = 1) },
+                                                    modifier = Modifier.weight(1f)
+                                                )
+                                            }
+                                        }
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.SpaceBetween
+                                        ) {
+                                            Row(
+                                                modifier = Modifier.weight(1f),
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                            ) {
+                                                Icon(
+                                                    imageVector = Icons.Rounded.Vibration,
+                                                    contentDescription = null,
+                                                    tint = primaryColor,
+                                                    modifier = Modifier.size(18.dp)
+                                                )
+                                                Column {
+                                                    Text(
+                                                        text = "Vibración en botones",
+                                                        style = MaterialTheme.typography.labelLarge,
+                                                        fontWeight = FontWeight.SemiBold
+                                                    )
+                                                    Text(
+                                                        text = haptics.motorDescription,
+                                                        style = MaterialTheme.typography.labelSmall,
+                                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                                    )
+                                                }
+                                            }
+                                            Switch(
+                                                checked = hapticFeedbackEnabled,
+                                                onCheckedChange = { enabled ->
+                                                    onToggleHapticFeedback(enabled)
+                                                    if (enabled) haptics.confirm()
+                                                },
+                                                enabled = haptics.hasVibrator
+                                            )
+                                        }
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.SpaceBetween
+                                        ) {
+                                            Text(
+                                                text = "Reducir animaciones",
+                                                style = MaterialTheme.typography.labelLarge,
+                                                fontWeight = FontWeight.SemiBold
+                                            )
+                                            Switch(
+                                                checked = reduceMotion,
+                                                onCheckedChange = {
+                                                    haptics.tap()
+                                                    onToggleReduceMotion(it)
+                                                }
+                                            )
+                                        }
+                                    }
+                                }
                             }
-                        },
-                        label = "auth_account_state"
-                    ) { account ->
-                        if (account != null) {
+                        }
+
+                        AnimatedVisibility(visible = errorMessage != null) {
+                            Surface(
+                                shape = RoundedCornerShape(16.dp),
+                                color = MaterialTheme.colorScheme.errorContainer,
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Text(
+                                    text = errorMessage.orEmpty(),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onErrorContainer,
+                                    modifier = Modifier.padding(14.dp)
+                                )
+                            }
+                        }
+
+                        // Active Student Account Card + Quick Shortcuts when signed in
+                        if (activeAccount != null) {
                             SoftReliefSurface(
                                 shape = RoundedCornerShape(24.dp),
-                                containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f),
+                                containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f),
                                 elevation = 4.dp,
                                 modifier = Modifier.fillMaxWidth()
                             ) {
                                 Column(
-                                    modifier = Modifier.padding(18.dp),
-                                    verticalArrangement = Arrangement.spacedBy(14.dp)
+                                    modifier = Modifier.padding(16.dp),
+                                    verticalArrangement = Arrangement.spacedBy(12.dp)
                                 ) {
                                     Row(
                                         verticalAlignment = Alignment.CenterVertically,
@@ -353,20 +578,20 @@ fun AuthScreen(
                                     ) {
                                         Surface(
                                             shape = CircleShape,
-                                            color = MaterialTheme.colorScheme.primary,
-                                            modifier = Modifier.size(48.dp)
+                                            color = primaryColor,
+                                            modifier = Modifier.size(44.dp)
                                         ) {
                                             Box(contentAlignment = Alignment.Center) {
                                                 Text(
-                                                    text = account.displayName.take(1).uppercase(),
+                                                    text = activeAccount.displayName.take(1).uppercase(),
                                                     style = MaterialTheme.typography.titleMedium,
                                                     fontWeight = FontWeight.Bold,
                                                     color = MaterialTheme.colorScheme.onPrimary
                                                 )
-                                                if (!account.photoUrl.isNullOrBlank()) {
+                                                if (!activeAccount.photoUrl.isNullOrBlank()) {
                                                     AsyncImage(
-                                                        model = account.photoUrl,
-                                                        contentDescription = "Avatar de ${account.displayName}",
+                                                        model = activeAccount.photoUrl,
+                                                        contentDescription = "Avatar de ${activeAccount.displayName}",
                                                         contentScale = ContentScale.Crop,
                                                         modifier = Modifier
                                                             .fillMaxSize()
@@ -383,24 +608,24 @@ fun AuthScreen(
                                                 Icon(
                                                     imageVector = Icons.Rounded.CheckCircle,
                                                     contentDescription = null,
-                                                    tint = MaterialTheme.colorScheme.primary,
-                                                    modifier = Modifier.size(16.dp)
+                                                    tint = primaryColor,
+                                                    modifier = Modifier.size(15.dp)
                                                 )
                                                 Text(
                                                     text = "Cuenta Google activa",
                                                     style = MaterialTheme.typography.labelSmall,
-                                                    color = MaterialTheme.colorScheme.primary,
-                                                    fontWeight = FontWeight.SemiBold
+                                                    color = primaryColor,
+                                                    fontWeight = FontWeight.Bold
                                                 )
                                             }
                                             Text(
-                                                text = account.displayName,
+                                                text = activeAccount.displayName,
                                                 style = MaterialTheme.typography.titleMedium,
                                                 fontWeight = FontWeight.Bold
                                             )
-                                            if (!account.email.isNullOrBlank()) {
+                                            if (!activeAccount.email.isNullOrBlank()) {
                                                 Text(
-                                                    text = account.email,
+                                                    text = activeAccount.email,
                                                     style = MaterialTheme.typography.bodySmall,
                                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                                 )
@@ -408,160 +633,185 @@ fun AuthScreen(
                                         }
                                     }
 
-                                    Text(
-                                        text = "Accesos rápidos",
-                                        style = MaterialTheme.typography.labelLarge,
-                                        color = MaterialTheme.colorScheme.primary,
-                                        fontWeight = FontWeight.SemiBold
-                                    )
-
                                     FlowRow(
                                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                                         verticalArrangement = Arrangement.spacedBy(6.dp),
                                         modifier = Modifier.fillMaxWidth()
                                     ) {
                                         AssistChip(
-                                            onClick = onAskNoviq,
+                                            onClick = { haptics.tap(); onAskNoviq() },
                                             leadingIcon = { Icon(Icons.Rounded.AutoAwesome, contentDescription = null, modifier = Modifier.size(16.dp)) },
                                             label = { Text("Preguntar a Noviq") },
                                             modifier = Modifier.testTag("auth_quick_ask_noviq")
                                         )
                                         AssistChip(
-                                            onClick = onNewChat,
+                                            onClick = { haptics.tap(); onNewChat() },
                                             leadingIcon = { Icon(Icons.Rounded.AddComment, contentDescription = null, modifier = Modifier.size(16.dp)) },
                                             label = { Text("Nuevo chat") },
                                             modifier = Modifier.testTag("auth_quick_new_chat")
                                         )
                                         AssistChip(
-                                            onClick = onOpenLibrary,
+                                            onClick = { haptics.tap(); onOpenLibrary() },
                                             leadingIcon = { Icon(Icons.Rounded.AutoStories, contentDescription = null, modifier = Modifier.size(16.dp)) },
                                             label = { Text("Biblioteca") },
                                             modifier = Modifier.testTag("auth_quick_library")
                                         )
                                         AssistChip(
-                                            onClick = onOpenImages,
+                                            onClick = { haptics.tap(); onOpenImages() },
                                             leadingIcon = { Icon(Icons.Rounded.Image, contentDescription = null, modifier = Modifier.size(16.dp)) },
                                             label = { Text("Imágenes") },
                                             modifier = Modifier.testTag("auth_quick_images")
                                         )
                                         AssistChip(
-                                            onClick = onOpenLimits,
+                                            onClick = { haptics.tap(); onOpenLimits() },
                                             leadingIcon = { Icon(Icons.Rounded.DataUsage, contentDescription = null, modifier = Modifier.size(16.dp)) },
                                             label = { Text("Límites de uso") },
                                             modifier = Modifier.testTag("auth_quick_limits")
                                         )
                                         AssistChip(
-                                            onClick = onOpenActivity,
+                                            onClick = { haptics.tap(); onOpenActivity() },
                                             leadingIcon = { Icon(Icons.Rounded.BarChart, contentDescription = null, modifier = Modifier.size(16.dp)) },
                                             label = { Text("Actividad") },
                                             modifier = Modifier.testTag("auth_quick_activity")
                                         )
                                     }
-
-                                    Button(
-                                        onClick = onEnterStudySpace,
-                                        shape = RoundedCornerShape(16.dp),
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .height(52.dp)
-                                            .testTag("enter_study_space_button")
-                                    ) {
-                                        Text(
-                                            text = stringResource(R.string.enter_study_space),
-                                            style = MaterialTheme.typography.titleSmall,
-                                            fontWeight = FontWeight.Bold
-                                        )
-                                        Spacer(modifier = Modifier.size(8.dp))
-                                        Icon(
-                                            imageVector = Icons.AutoMirrored.Rounded.ArrowForward,
-                                            contentDescription = null,
-                                            modifier = Modifier.size(18.dp)
-                                        )
-                                    }
-
-                                    OutlinedButton(
-                                        onClick = {
-                                            signOutUser(
-                                                credentialManager = credentialManager,
-                                                scope = scope,
-                                                onSignOutComplete = onSignedOut
-                                            )
-                                        },
-                                        shape = RoundedCornerShape(14.dp),
-                                        modifier = Modifier.fillMaxWidth()
-                                    ) {
-                                        Text("Cambiar de cuenta")
-                                    }
                                 }
                             }
                         } else {
-                            Button(
-                                onClick = {
-                                    errorMessage = null
-                                    isLoading = true
-                                    onGoogleSignInClicked(
-                                        context = context,
-                                        credentialManager = credentialManager,
-                                        onAuthSuccess = {
-                                            isLoading = false
-                                            onAuthSuccess()
-                                        },
-                                        onAuthError = { msg ->
-                                            isLoading = false
-                                            errorMessage = msg
-                                        },
-                                        scope = scope,
-                                        onAuthCancelled = {
-                                            isLoading = false
-                                        }
-                                    )
-                                },
-                                enabled = !isLoading && !isCheckingSession,
-                                shape = RoundedCornerShape(18.dp),
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .height(56.dp)
-                                    .testTag("google_sign_in_button")
+                            Surface(
+                                shape = RoundedCornerShape(20.dp),
+                                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.50f),
+                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)),
+                                modifier = Modifier.fillMaxWidth()
                             ) {
-                                if (isLoading || isCheckingSession) {
-                                    CircularProgressIndicator(
-                                        modifier = Modifier.size(22.dp),
-                                        color = MaterialTheme.colorScheme.onPrimary,
-                                        strokeWidth = 2.5.dp
-                                    )
-                                } else {
-                                    Icon(
-                                        imageVector = Icons.AutoMirrored.Rounded.Login,
-                                        contentDescription = null,
-                                        modifier = Modifier.size(20.dp)
-                                    )
-                                    Spacer(modifier = Modifier.size(10.dp))
-                                    Text(
-                                        text = stringResource(R.string.sign_in_google),
-                                        style = MaterialTheme.typography.titleSmall,
-                                        fontWeight = FontWeight.Bold
-                                    )
-                                }
+                                Text(
+                                    text = stringResource(R.string.auth_title),
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.padding(14.dp)
+                                )
                             }
                         }
                     }
+                }
+            }
 
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+            // 4. Pixel-style bottom bar (left secondary text action + right glowing pill CTA)
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 20.dp, vertical = 14.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                if (activeAccount != null) {
+                    TextButton(
+                        onClick = {
+                            haptics.tap()
+                            signOutUser(
+                                credentialManager = credentialManager,
+                                scope = scope,
+                                onSignOutComplete = onSignedOut
+                            )
+                        },
+                        modifier = Modifier.minimumInteractiveComponentSize()
                     ) {
-                        Icon(
-                            imageVector = Icons.Rounded.AutoAwesome,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.size(15.dp)
-                        )
                         Text(
-                            text = stringResource(R.string.auth_subtitle),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            textAlign = TextAlign.Center
+                            text = "Cambiar cuenta",
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.SemiBold,
+                            color = primaryColor
                         )
+                    }
+                } else {
+                    Text(
+                        text = stringResource(R.string.powered_by_gemini),
+                        style = MaterialTheme.typography.labelMedium,
+                        color = primaryColor,
+                        fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier.padding(start = 4.dp)
+                    )
+                }
+
+                if (activeAccount != null) {
+                    Button(
+                        onClick = {
+                            haptics.confirm()
+                            onEnterStudySpace()
+                        },
+                        shape = RoundedCornerShape(50),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = primaryColor,
+                            contentColor = MaterialTheme.colorScheme.onPrimary
+                        ),
+                        modifier = Modifier
+                            .height(50.dp)
+                            .testTag("enter_study_space_button")
+                    ) {
+                        Text(
+                            text = "Empezar",
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Spacer(modifier = Modifier.size(6.dp))
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Rounded.ArrowForward,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+                } else {
+                    Button(
+                        onClick = {
+                            haptics.confirm()
+                            errorMessage = null
+                            isLoading = true
+                            onGoogleSignInClicked(
+                                context = context,
+                                credentialManager = credentialManager,
+                                onAuthSuccess = {
+                                    isLoading = false
+                                    onAuthSuccess()
+                                },
+                                onAuthError = { msg ->
+                                    isLoading = false
+                                    errorMessage = msg
+                                },
+                                scope = scope,
+                                onAuthCancelled = {
+                                    isLoading = false
+                                }
+                            )
+                        },
+                        enabled = !isLoading && !isCheckingSession,
+                        shape = RoundedCornerShape(50),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = primaryColor,
+                            contentColor = MaterialTheme.colorScheme.onPrimary
+                        ),
+                        modifier = Modifier
+                            .height(50.dp)
+                            .testTag("google_sign_in_button")
+                    ) {
+                        if (isLoading || isCheckingSession) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(20.dp),
+                                color = MaterialTheme.colorScheme.onPrimary,
+                                strokeWidth = 2.4.dp
+                            )
+                        } else {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Rounded.Login,
+                                contentDescription = null,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(modifier = Modifier.size(8.dp))
+                            Text(
+                                text = "Empezar con Google",
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
                     }
                 }
             }
@@ -569,42 +819,189 @@ fun AuthScreen(
     }
 }
 
+/**
+ * Google Pixel-inspired expressive concentric wavy scalloped halo with lighting glow
+ * and horizon arc framing Noviq's breathing emblem.
+ */
 @Composable
-private fun FeatureRow(
-    icon: ImageVector,
-    title: String,
-    subtitle: String
+private fun PixelScallopedNoviqHero(
+    visualVariant: VisualVariant,
+    iconStyle: IconMonochromeStyle,
+    reduceMotion: Boolean,
+    primaryColor: Color,
+    tertiaryColor: Color
 ) {
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        verticalAlignment = Alignment.Top,
-        horizontalArrangement = Arrangement.spacedBy(12.dp)
+    val speedMult = LocalLiquidGlassConfig.current.animationSpeed.durationMultiplier
+    val effectiveReduce = reduceMotion || LocalLiquidGlassConfig.current.motionLevel == MotionLevel.REDUCED
+
+    val rotationDeg = if (effectiveReduce) {
+        0f
+    } else {
+        val transition = rememberInfiniteTransition(label = "pixel_scalloped_ring")
+        val rot by transition.animateFloat(
+            initialValue = 0f,
+            targetValue = 360f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(
+                    durationMillis = (26000 * speedMult).toInt().coerceIn(12000, 48000),
+                    easing = LinearEasing
+                ),
+                repeatMode = RepeatMode.Restart
+            ),
+            label = "ring_rotation"
+        )
+        rot
+    }
+
+    val pulse = if (effectiveReduce) {
+        0.5f
+    } else {
+        val transition = rememberInfiniteTransition(label = "pixel_glow_pulse")
+        val anim by transition.animateFloat(
+            initialValue = 0.25f,
+            targetValue = 1f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = (2800 * speedMult).toInt().coerceIn(1400, 4800)),
+                repeatMode = RepeatMode.Reverse
+            ),
+            label = "glow_pulse"
+        )
+        anim
+    }
+
+    val ringPath1 = remember { Path() }
+    val ringPath2 = remember { Path() }
+    val ringPath3 = remember { Path() }
+    val arcPath1 = remember { Path() }
+    val arcPath2 = remember { Path() }
+
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(258.dp),
+        contentAlignment = Alignment.Center
     ) {
-        Surface(
-            shape = RoundedCornerShape(12.dp),
-            color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.72f),
-            modifier = Modifier.size(38.dp)
+        // Rotating glowing scalloped concentric wave rings
+        Canvas(
+            modifier = Modifier
+                .fillMaxSize()
+                .graphicsLayer {
+                    rotationZ = rotationDeg
+                }
         ) {
-            Box(contentAlignment = Alignment.Center) {
-                Icon(
-                    imageVector = icon,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.onPrimaryContainer,
-                    modifier = Modifier.size(20.dp)
-                )
-            }
-        }
-        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Text(
-                text = title,
-                style = MaterialTheme.typography.titleSmall,
-                color = MaterialTheme.colorScheme.onSurface
+            val cx = size.width * 0.56f
+            val cy = size.height * 0.44f
+            val baseR = size.minDimension * 0.41f
+
+            // Ambient lighting glow inside the scalloped circle
+            drawCircle(
+                brush = Brush.radialGradient(
+                    colors = listOf(
+                        primaryColor.copy(alpha = 0.22f * pulse),
+                        tertiaryColor.copy(alpha = 0.12f * pulse),
+                        Color.Transparent
+                    ),
+                    center = Offset(cx, cy),
+                    radius = baseR * 1.32f
+                ),
+                center = Offset(cx, cy),
+                radius = baseR * 1.32f
             )
-            Text(
-                text = subtitle,
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
+
+            buildScallopedRingPath(ringPath1, cx, cy, baseR, amp = baseR * 0.055f, lobes = 12)
+            buildScallopedRingPath(ringPath2, cx, cy, baseR * 0.94f, amp = baseR * 0.048f, lobes = 12)
+            buildScallopedRingPath(ringPath3, cx, cy, baseR * 0.88f, amp = baseR * 0.041f, lobes = 12)
+
+            drawPath(
+                path = ringPath1,
+                brush = Brush.sweepGradient(
+                    colors = listOf(
+                        primaryColor.copy(alpha = 0.88f),
+                        tertiaryColor.copy(alpha = 0.88f),
+                        Color(0xFF38BDF8).copy(alpha = 0.78f),
+                        primaryColor.copy(alpha = 0.88f)
+                    ),
+                    center = Offset(cx, cy)
+                ),
+                style = Stroke(width = 2.0.dp.toPx(), cap = StrokeCap.Round)
+            )
+            drawPath(
+                path = ringPath2,
+                color = primaryColor.copy(alpha = 0.48f + 0.20f * pulse),
+                style = Stroke(width = 1.4.dp.toPx(), cap = StrokeCap.Round)
+            )
+            drawPath(
+                path = ringPath3,
+                color = tertiaryColor.copy(alpha = 0.34f + 0.16f * pulse),
+                style = Stroke(width = 1.1.dp.toPx(), cap = StrokeCap.Round)
+            )
+        }
+
+        // Sweeping Pixel-style double horizon curve under the halo
+        Canvas(modifier = Modifier.fillMaxSize()) {
+            val w = size.width
+            val h = size.height
+            val horizonY = h * 0.90f
+
+            arcPath1.reset()
+            arcPath1.moveTo(-w * 0.06f, horizonY + 18.dp.toPx())
+            arcPath1.quadraticBezierTo(w * 0.50f, horizonY - 44.dp.toPx(), w * 1.06f, horizonY + 18.dp.toPx())
+            drawPath(
+                path = arcPath1,
+                brush = Brush.horizontalGradient(
+                    listOf(
+                        primaryColor.copy(alpha = 0.25f),
+                        primaryColor.copy(alpha = 0.78f),
+                        tertiaryColor.copy(alpha = 0.65f),
+                        primaryColor.copy(alpha = 0.25f)
+                    )
+                ),
+                style = Stroke(width = 1.8.dp.toPx(), cap = StrokeCap.Round)
+            )
+
+            arcPath2.reset()
+            arcPath2.moveTo(-w * 0.04f, horizonY + 28.dp.toPx())
+            arcPath2.quadraticBezierTo(w * 0.50f, horizonY - 34.dp.toPx(), w * 1.04f, horizonY + 28.dp.toPx())
+            drawPath(
+                path = arcPath2,
+                color = primaryColor.copy(alpha = 0.35f),
+                style = Stroke(width = 1.2.dp.toPx(), cap = StrokeCap.Round)
+            )
+        }
+
+        // Breathing Noviq logo centered smoothly inside the scalloped aura
+        Box(
+            modifier = Modifier
+                .padding(start = 24.dp, bottom = 14.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            BreathingNoviqLogo(
+                variant = visualVariant,
+                iconStyle = iconStyle,
+                reduceMotion = reduceMotion,
+                size = 78.dp,
+                cornerRadius = 22.dp
             )
         }
     }
+}
+
+private fun buildScallopedRingPath(
+    path: Path,
+    cx: Float,
+    cy: Float,
+    radius: Float,
+    amp: Float,
+    lobes: Int
+) {
+    path.reset()
+    val steps = 144
+    for (i in 0..steps) {
+        val theta = (i.toFloat() / steps) * (2f * PI.toFloat())
+        val r = radius + amp * sin(lobes * theta)
+        val x = cx + r * cos(theta)
+        val y = cy + r * sin(theta)
+        if (i == 0) path.moveTo(x, y) else path.lineTo(x, y)
+    }
+    path.close()
 }

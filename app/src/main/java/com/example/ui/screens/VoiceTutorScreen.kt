@@ -81,7 +81,9 @@ import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.core.audio.NoviqAudioFeedback
+import com.example.core.haptics.LocalNoviqHaptics
 import com.example.data.model.MessageSender
+import com.example.data.model.QuotaUsageMode
 import com.example.data.model.SubjectArea
 import com.example.data.repository.VoiceProfile
 import com.example.ui.components.QuotaLimitBanner
@@ -103,6 +105,7 @@ fun VoiceTutorScreen(
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
+    val haptics = LocalNoviqHaptics.current
 
     val callState by viewModel.callState.collectAsStateWithLifecycle()
     val selectedSubject by viewModel.selectedSubject.collectAsStateWithLifecycle()
@@ -178,7 +181,7 @@ fun VoiceTutorScreen(
         }
     }
 
-    val effectiveState = if (todayUsage.isVoiceLimitReached) {
+    val effectiveState = if (!todayUsage.isModeAvailable(QuotaUsageMode.VOICE)) {
         VoiceCallState.LIMIT_REACHED
     } else {
         callState
@@ -215,7 +218,10 @@ fun VoiceTutorScreen(
                     horizontalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
                     IconButton(
-                        onClick = onOpenDrawer,
+                        onClick = {
+                            haptics.tap()
+                            onOpenDrawer()
+                        },
                         modifier = Modifier
                             .minimumInteractiveComponentSize()
                             .testTag("voice_open_drawer_button")
@@ -229,7 +235,7 @@ fun VoiceTutorScreen(
                         Text(
                             text = "Voz en vivo",
                             style = MaterialTheme.typography.titleLarge,
-                            fontWeight = FontWeight.Bold
+                            fontWeight = FontWeight.ExtraBold
                         )
                         Text(
                             text = "${voiceProfile.label} · ${todayUsage.recommendedVoiceTier.displayName}",
@@ -239,11 +245,11 @@ fun VoiceTutorScreen(
                     }
                 }
 
+                val usedPct = todayUsage.displayedUsedPercent()
                 QuotaStatusPill(
-                    label = "5 h",
-                    remaining = todayUsage.remainingVoiceTurns,
-                    limit = todayUsage.windowVoiceLimit.toInt(),
-                    isWarning = todayUsage.remainingVoiceTurns <= 2
+                    label = "Uso",
+                    usedPercent = usedPct,
+                    isWarning = usedPct >= 85 || !todayUsage.isModeAvailable(QuotaUsageMode.VOICE)
                 )
             }
 
@@ -263,7 +269,10 @@ fun VoiceTutorScreen(
                     )
                     FilterChip(
                         selected = selected,
-                        onClick = { viewModel.selectSubject(subject) },
+                        onClick = {
+                            haptics.tap()
+                            viewModel.selectSubject(subject)
+                        },
                         label = { Text(subject.displayName, style = MaterialTheme.typography.labelMedium) },
                         modifier = Modifier.scale(chipScale)
                     )
@@ -473,6 +482,7 @@ fun VoiceTutorScreen(
             ) {
                 FilledTonalIconButton(
                     onClick = {
+                        haptics.tap()
                         voiceController.stopSpeaking()
                         viewModel.onSpeakingFinished()
                     },
@@ -512,6 +522,7 @@ fun VoiceTutorScreen(
                 ) {
                     IconButton(
                         onClick = {
+                            haptics.confirm()
                             when (effectiveState) {
                                 VoiceCallState.LISTENING -> {
                                     voiceController.stopListening()

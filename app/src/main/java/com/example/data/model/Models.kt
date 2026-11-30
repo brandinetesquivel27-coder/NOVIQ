@@ -137,173 +137,257 @@ enum class AutoModelTier(
         description = "Modelo principal multimodal para explicaciones paso a paso, fotos y fórmulas."
     ),
     AUTO_ECO_LITE(
-        displayName = "Noviq Ligero (Escala automática)",
+        displayName = "Noviq Ligero (Rápido)",
         modelId = "gemini-3.5-flash-lite",
-        description = "Escalado automático para mantener fluidez y cuidar tus ventanas de 5 h, día y semana."
+        description = "Respuestas ágiles y menor consumo de cuota (recarga en 1 h 15 min)."
     ),
     AUTO_DEEP_REASONING(
         displayName = "Noviq Profundo (Argon)",
         modelId = "gemini-4-argon",
-        description = "Razonamiento STEM profundo para problemas complejos, con respaldo automático a Flash."
+        description = "Razonamiento STEM profundo para problemas complejos (recarga en 2 h 45 min)."
+    )
+}
+
+enum class QuotaUsageMode(
+    val label: String,
+    val costPercent: Long,
+    val rechargeMillis: Long,
+    val rechargeLabel: String
+) {
+    FAST(
+        label = "Rápido",
+        costPercent = 2L,
+        rechargeMillis = 75L * 60L * 1000L, // 1 hora con 15 minutos
+        rechargeLabel = "1 h 15 min"
+    ),
+    AUTO(
+        label = "Automático",
+        costPercent = 3L,
+        rechargeMillis = 100L * 60L * 1000L, // 1 hora con 40 minutos
+        rechargeLabel = "1 h 40 min"
+    ),
+    DEEP(
+        label = "Profundo",
+        costPercent = 5L,
+        rechargeMillis = 165L * 60L * 1000L, // 2 horas con 45 minutos
+        rechargeLabel = "2 h 45 min"
+    ),
+    VOICE(
+        label = "Voz",
+        costPercent = 2L,
+        rechargeMillis = 75L * 60L * 1000L, // 1 hora con 15 minutos (modo rápido)
+        rechargeLabel = "1 h 15 min"
     )
 }
 
 @Keep
 @IgnoreExtraProperties
 data class DailyUsage(
-    @DocumentId val id: String = "",
+    @DocumentId val id: String = "unified",
     val userId: String = "",
     val windowStartMillis: Long = 0L,
-    val windowTextUsed: Long = 0L,
-    val windowVoiceUsed: Long = 0L,
-    val windowTextLimit: Long = DEFAULT_WINDOW_TEXT_LIMIT,
-    val windowVoiceLimit: Long = DEFAULT_WINDOW_VOICE_LIMIT,
+    val usedPercent: Long = 0L,
+    val maxPercent: Long = DEFAULT_MAX_PERCENT,
+    val cooldownStartMillis: Long = 0L,
+    val fastBlockedUntilMillis: Long = 0L,
+    val autoBlockedUntilMillis: Long = 0L,
+    val deepBlockedUntilMillis: Long = 0L,
     val dateKey: String = "",
-    val textMessagesUsed: Long = 0L,
-    val voiceTurnsUsed: Long = 0L,
-    val dailyTextLimit: Long = DEFAULT_DAILY_TEXT_LIMIT,
-    val dailyVoiceLimit: Long = DEFAULT_DAILY_VOICE_LIMIT,
+    val dailyUsedPercent: Long = 0L,
+    val dailyLimitPercent: Long = DEFAULT_DAILY_LIMIT_PERCENT,
     val weekKey: String = "",
-    val weeklyTextUsed: Long = 0L,
-    val weeklyVoiceUsed: Long = 0L,
-    val weeklyTextLimit: Long = DEFAULT_WEEKLY_TEXT_LIMIT,
-    val weeklyVoiceLimit: Long = DEFAULT_WEEKLY_VOICE_LIMIT,
+    val weeklyUsedPercent: Long = 0L,
+    val weeklyLimitPercent: Long = DEFAULT_WEEKLY_LIMIT_PERCENT,
+    val textTurnsUsed: Long = 0L,
+    val voiceTurnsUsed: Long = 0L,
     @ServerTimestamp val createdAt: Timestamp? = null,
     @ServerTimestamp val updatedAt: Timestamp? = null
 ) {
-    val remainingWindowText: Int
-        get() = (windowTextLimit - windowTextUsed).coerceAtLeast(0L).toInt()
+    fun effectiveCycleEndMillis(): Long {
+        if (cooldownStartMillis > 0L) return cooldownStartMillis
+        if (windowStartMillis <= 0L || usedPercent <= 0L) return 0L
+        return windowStartMillis + SIX_HOUR_WINDOW_MS
+    }
 
-    val remainingWindowVoice: Int
-        get() = (windowVoiceLimit - windowVoiceUsed).coerceAtLeast(0L).toInt()
+    fun isSixHourWindowExpired(nowMillis: Long = System.currentTimeMillis()): Boolean {
+        if (windowStartMillis <= 0L || usedPercent <= 0L) return false
+        return (nowMillis - windowStartMillis) >= SIX_HOUR_WINDOW_MS
+    }
 
-    val remainingDailyText: Int
-        get() = (dailyTextLimit - textMessagesUsed).coerceAtLeast(0L).toInt()
+    fun isInRechargePhase(nowMillis: Long = System.currentTimeMillis()): Boolean {
+        if (usedPercent <= 0L && fastBlockedUntilMillis <= nowMillis && autoBlockedUntilMillis <= nowMillis && deepBlockedUntilMillis <= nowMillis) {
+            return false
+        }
+        return usedPercent >= maxPercent || isSixHourWindowExpired(nowMillis)
+    }
 
-    val remainingDailyVoice: Int
-        get() = (dailyVoiceLimit - voiceTurnsUsed).coerceAtLeast(0L).toInt()
+    fun effectiveBlockedUntilFor(mode: QuotaUsageMode, nowMillis: Long = System.currentTimeMillis()): Long {
+        val explicitBlock = when (mode) {
+            QuotaUsageMode.FAST, QuotaUsageMode.VOICE -> fastBlockedUntilMillis
+            QuotaUsageMode.AUTO -> autoBlockedUntilMillis
+            QuotaUsageMode.DEEP -> deepBlockedUntilMillis
+        }
+        val cycleBoundaryBlock = if (usedPercent >= maxPercent) {
+            val start = if (cooldownStartMillis > 0L) cooldownStartMillis else windowStartMillis
+            if (start > 0L) start + mode.rechargeMillis else 0L
+        } else if (isSixHourWindowExpired(nowMillis)) {
+            val end = windowStartMillis + SIX_HOUR_WINDOW_MS
+            end + mode.rechargeMillis
+        } else {
+            0L
+        }
+        return maxOf(explicitBlock, cycleBoundaryBlock)
+    }
 
-    val remainingWeeklyText: Int
-        get() = (weeklyTextLimit - weeklyTextUsed).coerceAtLeast(0L).toInt()
+    fun remainingRechargeMillisFor(mode: QuotaUsageMode, nowMillis: Long = System.currentTimeMillis()): Long {
+        val blockedUntil = effectiveBlockedUntilFor(mode, nowMillis)
+        return (blockedUntil - nowMillis).coerceAtLeast(0L)
+    }
 
-    val remainingWeeklyVoice: Int
-        get() = (weeklyVoiceLimit - weeklyVoiceUsed).coerceAtLeast(0L).toInt()
+    fun isDailyLimitReached(): Boolean = dailyUsedPercent >= dailyLimitPercent
 
-    // Active bottleneck remaining values (minimum across 5h, daily, and weekly windows)
-    val remainingTextMessages: Int
-        get() = minOf(remainingWindowText, remainingDailyText, remainingWeeklyText)
+    fun isWeeklyLimitReached(): Boolean = weeklyUsedPercent >= weeklyLimitPercent
 
-    val remainingVoiceTurns: Int
-        get() = minOf(remainingWindowVoice, remainingDailyVoice, remainingWeeklyVoice)
-
-    val isWindowTextLimitReached: Boolean
-        get() = windowTextUsed >= windowTextLimit
-
-    val isWindowVoiceLimitReached: Boolean
-        get() = windowVoiceUsed >= windowVoiceLimit
-
-    val isDailyTextLimitReached: Boolean
-        get() = textMessagesUsed >= dailyTextLimit
-
-    val isDailyVoiceLimitReached: Boolean
-        get() = voiceTurnsUsed >= dailyVoiceLimit
-
-    val isWeeklyTextLimitReached: Boolean
-        get() = weeklyTextUsed >= weeklyTextLimit
-
-    val isWeeklyVoiceLimitReached: Boolean
-        get() = weeklyVoiceUsed >= weeklyVoiceLimit
-
-    val isTextLimitReached: Boolean
-        get() = isWindowTextLimitReached || isDailyTextLimitReached || isWeeklyTextLimitReached
-
-    val isVoiceLimitReached: Boolean
-        get() = isWindowVoiceLimitReached || isDailyVoiceLimitReached || isWeeklyVoiceLimitReached
-
-    val windowTextRatio: Float
-        get() = (windowTextUsed.toFloat() / windowTextLimit.coerceAtLeast(1L).toFloat()).coerceIn(0f, 1f)
-
-    val dailyTextRatio: Float
-        get() = (textMessagesUsed.toFloat() / dailyTextLimit.coerceAtLeast(1L).toFloat()).coerceIn(0f, 1f)
-
-    val weeklyTextRatio: Float
-        get() = (weeklyTextUsed.toFloat() / weeklyTextLimit.coerceAtLeast(1L).toFloat()).coerceIn(0f, 1f)
-
-    val textUsageRatio: Float
-        get() = maxOf(windowTextRatio, dailyTextRatio, weeklyTextRatio)
-
-    val windowVoiceRatio: Float
-        get() = (windowVoiceUsed.toFloat() / windowVoiceLimit.coerceAtLeast(1L).toFloat()).coerceIn(0f, 1f)
-
-    val dailyVoiceRatio: Float
-        get() = (voiceTurnsUsed.toFloat() / dailyVoiceLimit.coerceAtLeast(1L).toFloat()).coerceIn(0f, 1f)
-
-    val weeklyVoiceRatio: Float
-        get() = (weeklyVoiceUsed.toFloat() / weeklyVoiceLimit.coerceAtLeast(1L).toFloat()).coerceIn(0f, 1f)
-
-    val voiceUsageRatio: Float
-        get() = maxOf(windowVoiceRatio, dailyVoiceRatio, weeklyVoiceRatio)
+    fun isModeAvailable(mode: QuotaUsageMode, nowMillis: Long = System.currentTimeMillis()): Boolean {
+        if (isDailyLimitReached() || isWeeklyLimitReached()) return false
+        val blockedRem = remainingRechargeMillisFor(mode, nowMillis)
+        if (blockedRem > 0L) return false
+        if (isInRechargePhase(nowMillis)) {
+            // Once the recharge time for this specific mode finishes, it can start a new 6h cycle.
+            return true
+        }
+        return usedPercent < maxPercent
+    }
 
     /**
-     * Automatically scales between standard Flash and Lite when any active window
-     * (5-hour, daily, or weekly) reaches >= 75% usage so students get smooth replies.
+     * Displayed percentage on the 1% - 100% general usage bar.
+     * Shows 0 when completely untouched or freshly recharged; otherwise 1..100%.
      */
+    fun displayedUsedPercent(nowMillis: Long = System.currentTimeMillis()): Int {
+        if (usedPercent <= 0L) return 0
+        if (isInRechargePhase(nowMillis) && remainingRechargeMillisFor(QuotaUsageMode.FAST, nowMillis) == 0L) {
+            // Fast mode already recharged and ready for a fresh cycle
+            return 0
+        }
+        return usedPercent.coerceIn(1L, maxPercent).toInt()
+    }
+
+    fun displayedRemainingPercent(nowMillis: Long = System.currentTimeMillis()): Int {
+        return (maxPercent.toInt() - displayedUsedPercent(nowMillis)).coerceIn(0, maxPercent.toInt())
+    }
+
+    fun generalUsageRatio(nowMillis: Long = System.currentTimeMillis()): Float {
+        return (displayedUsedPercent(nowMillis).toFloat() / maxPercent.coerceAtLeast(1L).toFloat()).coerceIn(0f, 1f)
+    }
+
+    val remainingPercent: Int
+        get() = displayedRemainingPercent()
+
+    val usedPercentInt: Int
+        get() = displayedUsedPercent()
+
+    val remainingTextMessages: Int
+        get() = (remainingPercent / QuotaUsageMode.FAST.costPercent.toInt()).coerceAtLeast(0)
+
+    val remainingVoiceTurns: Int
+        get() = (remainingPercent / QuotaUsageMode.VOICE.costPercent.toInt()).coerceAtLeast(0)
+
+    val isTextLimitReached: Boolean
+        get() = !isModeAvailable(QuotaUsageMode.FAST)
+
+    val isVoiceLimitReached: Boolean
+        get() = !isModeAvailable(QuotaUsageMode.VOICE)
+
+    val textUsageRatio: Float
+        get() = generalUsageRatio()
+
+    val voiceUsageRatio: Float
+        get() = generalUsageRatio()
+
     val recommendedTextTier: AutoModelTier
-        get() = if (textUsageRatio >= 0.75f) AutoModelTier.AUTO_ECO_LITE else AutoModelTier.AUTO_PRO_FLASH
+        get() = if (generalUsageRatio() >= 0.78f) AutoModelTier.AUTO_ECO_LITE else AutoModelTier.AUTO_PRO_FLASH
 
     val recommendedVoiceTier: AutoModelTier
-        get() = if (voiceUsageRatio >= 0.75f) AutoModelTier.AUTO_ECO_LITE else AutoModelTier.AUTO_PRO_FLASH
+        get() = if (generalUsageRatio() >= 0.78f) AutoModelTier.AUTO_ECO_LITE else AutoModelTier.AUTO_PRO_FLASH
 
-    fun remainingWindowRechargeMillis(nowMillis: Long = System.currentTimeMillis()): Long {
-        if (windowStartMillis <= 0L) return 0L
-        val target = windowStartMillis + FIVE_HOUR_WINDOW_MS
+    fun remainingActiveWindowMillis(nowMillis: Long = System.currentTimeMillis()): Long {
+        if (windowStartMillis <= 0L || usedPercent <= 0L || usedPercent >= maxPercent) return 0L
+        val target = windowStartMillis + SIX_HOUR_WINDOW_MS
         return (target - nowMillis).coerceAtLeast(0L)
     }
 
-    fun formatWindowCountdown(nowMillis: Long = System.currentTimeMillis()): String {
-        if (windowStartMillis <= 0L || (windowTextUsed == 0L && windowVoiceUsed == 0L)) {
-            return "Bloque de 5 h completo"
-        }
-        val rem = remainingWindowRechargeMillis(nowMillis)
-        if (rem <= 0L) return "Recarga disponible ahora"
-        val totalMinutes = (rem / 60_000L).coerceAtLeast(1L)
+    fun formatDurationShort(millis: Long): String {
+        if (millis <= 0L) return "Listo ahora"
+        val totalMinutes = ((millis + 59_999L) / 60_000L).coerceAtLeast(1L)
         val hours = totalMinutes / 60L
         val mins = totalMinutes % 60L
-        return if (hours > 0L) {
-            "Recarga en ${hours} h ${mins} min"
-        } else {
-            "Recarga en ${mins} min"
+        return when {
+            hours > 0L && mins > 0L -> "$hours h $mins min"
+            hours > 0L -> "$hours h"
+            else -> "$mins min"
         }
     }
 
-    fun friendlyTextLimitMessage(nowMillis: Long = System.currentTimeMillis()): String = when {
-        isWeeklyTextLimitReached ->
-            "Alcanzaste tu límite semanal de $weeklyTextLimit consultas escritas. Se renueva al iniciar la próxima semana."
-        isDailyTextLimitReached ->
-            "Alcanzaste tu límite diario de $dailyTextLimit consultas escritas. Tu cupo diario se renueva mañana."
-        isWindowTextLimitReached ->
-            "Completaste tu bloque de $windowTextLimit consultas en 5 horas. ${formatWindowCountdown(nowMillis)} automáticamente."
-        else -> ""
+    fun formatWindowCountdown(nowMillis: Long = System.currentTimeMillis()): String {
+        if (usedPercent <= 0L) {
+            return "Ventana de 6 h al 0% (lista)"
+        }
+        val fastRem = remainingRechargeMillisFor(QuotaUsageMode.FAST, nowMillis)
+        val autoRem = remainingRechargeMillisFor(QuotaUsageMode.AUTO, nowMillis)
+        val deepRem = remainingRechargeMillisFor(QuotaUsageMode.DEEP, nowMillis)
+        if (isInRechargePhase(nowMillis)) {
+            return when {
+                fastRem > 0L -> "Recarga Rápido en ${formatDurationShort(fastRem)}"
+                autoRem > 0L -> "Rápido listo · Auto en ${formatDurationShort(autoRem)}"
+                deepRem > 0L -> "Auto listo · Profundo en ${formatDurationShort(deepRem)}"
+                else -> "Recarga completa disponible"
+            }
+        }
+        val activeRem = remainingActiveWindowMillis(nowMillis)
+        return "Ventana 6 h: ${formatDurationShort(activeRem)}"
     }
 
-    fun friendlyVoiceLimitMessage(nowMillis: Long = System.currentTimeMillis()): String = when {
-        isWeeklyVoiceLimitReached ->
-            "Alcanzaste tu límite semanal de $weeklyVoiceLimit turnos de voz. Se renueva la próxima semana."
-        isDailyVoiceLimitReached ->
-            "Alcanzaste tu límite diario de $dailyVoiceLimit turnos de voz. Puedes seguir en el chat escrito o volver mañana."
-        isWindowVoiceLimitReached ->
-            "Completaste tu bloque de $windowVoiceLimit turnos de voz en 5 horas. ${formatWindowCountdown(nowMillis)} automáticamente."
-        else -> ""
+    fun friendlyLimitMessageFor(mode: QuotaUsageMode, nowMillis: Long = System.currentTimeMillis()): String {
+        if (isWeeklyLimitReached()) {
+            return "Alcanzaste tu límite semanal de energía Noviq ($weeklyLimitPercent%). Se renueva al iniciar la próxima semana."
+        }
+        if (isDailyLimitReached()) {
+            return "Alcanzaste tu límite diario de energía Noviq ($dailyLimitPercent%). Tu cupo diario se renueva mañana."
+        }
+        val rem = remainingRechargeMillisFor(mode, nowMillis)
+        if (rem > 0L) {
+            val fastReadyHint = if (mode != QuotaUsageMode.FAST && isModeAvailable(QuotaUsageMode.FAST, nowMillis)) {
+                " Mientras tanto, ya puedes usar Modo Rápido."
+            } else {
+                ""
+            }
+            return "Modo ${mode.label} en recarga (${mode.rechargeLabel}). Disponible en ${formatDurationShort(rem)}.$fastReadyHint"
+        }
+        return ""
     }
+
+    fun friendlyTextLimitMessage(nowMillis: Long = System.currentTimeMillis()): String =
+        friendlyLimitMessageFor(QuotaUsageMode.FAST, nowMillis)
+
+    fun friendlyVoiceLimitMessage(nowMillis: Long = System.currentTimeMillis()): String =
+        friendlyLimitMessageFor(QuotaUsageMode.VOICE, nowMillis)
 
     companion object {
-        const val FIVE_HOUR_WINDOW_MS = 5L * 60L * 60L * 1000L
-        const val DEFAULT_WINDOW_TEXT_LIMIT = 12L
-        const val DEFAULT_WINDOW_VOICE_LIMIT = 6L
-        const val DEFAULT_DAILY_TEXT_LIMIT = 30L
-        const val DEFAULT_DAILY_VOICE_LIMIT = 15L
-        const val DEFAULT_WEEKLY_TEXT_LIMIT = 140L
-        const val DEFAULT_WEEKLY_VOICE_LIMIT = 70L
+        const val SIX_HOUR_WINDOW_MS = 6L * 60L * 60L * 1000L
+        const val FIVE_HOUR_WINDOW_MS = SIX_HOUR_WINDOW_MS
+        const val DEFAULT_MAX_PERCENT = 100L
+        const val DEFAULT_DAILY_LIMIT_PERCENT = 400L
+        const val DEFAULT_WEEKLY_LIMIT_PERCENT = 2400L
+
+        fun modeFromEngine(
+            engineModeName: String,
+            deepReasoningOverride: Boolean = false
+        ): QuotaUsageMode = when {
+            deepReasoningOverride -> QuotaUsageMode.DEEP
+            engineModeName == "DEEP_ARGON" -> QuotaUsageMode.DEEP
+            engineModeName == "AUTO_REASONING" -> QuotaUsageMode.AUTO
+            else -> QuotaUsageMode.FAST
+        }
     }
 }
 

@@ -3,6 +3,7 @@ package com.example.data.repository
 import com.example.core.firebase.OperationType
 import com.example.core.firebase.handleFirestoreError
 import com.example.data.model.DailyUsage
+import com.example.data.model.QuotaUsageMode
 import com.google.firebase.Firebase
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.auth
@@ -57,11 +58,11 @@ class QuotaRepository(
     }
 
     fun observeTodayUsage(userId: String): Flow<DailyUsage> {
-        val path = "users/$userId/quota_windows/active"
+        val path = "users/$userId/quota_windows/unified"
         return db.collection("users")
             .document(userId)
             .collection("quota_windows")
-            .document("active")
+            .document("unified")
             .snapshots()
             .map { snapshot ->
                 if (snapshot.exists()) {
@@ -83,17 +84,25 @@ class QuotaRepository(
             }
     }
 
-    suspend fun consumeTextTurn(userId: String): Result<DailyUsage> =
-        consumeTurn(userId = userId, isVoice = false)
+    suspend fun consumeTextTurn(
+        userId: String,
+        mode: QuotaUsageMode = QuotaUsageMode.FAST
+    ): Result<DailyUsage> = consumeTurn(userId = userId, mode = mode, isVoice = false)
 
-    suspend fun consumeVoiceTurn(userId: String): Result<DailyUsage> =
-        consumeTurn(userId = userId, isVoice = true)
+    suspend fun consumeVoiceTurn(
+        userId: String,
+        mode: QuotaUsageMode = QuotaUsageMode.VOICE
+    ): Result<DailyUsage> = consumeTurn(userId = userId, mode = mode, isVoice = true)
 
-    private suspend fun consumeTurn(userId: String, isVoice: Boolean): Result<DailyUsage> {
+    private suspend fun consumeTurn(
+        userId: String,
+        mode: QuotaUsageMode,
+        isVoice: Boolean
+    ): Result<DailyUsage> {
         val docRef = db.collection("users")
             .document(userId)
             .collection("quota_windows")
-            .document("active")
+            .document("unified")
 
         return try {
             val uid = requireAuthenticatedUser(userId)
@@ -104,123 +113,161 @@ class QuotaRepository(
             val updatedUsage = db.runTransaction { transaction ->
                 val snapshot = transaction.get(docRef)
                 if (!snapshot.exists()) {
-                    val initWinText = if (isVoice) 0L else 1L
-                    val initWinVoice = if (isVoice) 1L else 0L
+                    val initCost = mode.costPercent
+                    val initTextTurns = if (isVoice) 0L else 1L
+                    val initVoiceTurns = if (isVoice) 1L else 0L
                     val payload = mapOf(
                         "userId" to uid,
                         "windowStartMillis" to nowMillis,
-                        "windowTextUsed" to initWinText,
-                        "windowVoiceUsed" to initWinVoice,
-                        "windowTextLimit" to DailyUsage.DEFAULT_WINDOW_TEXT_LIMIT,
-                        "windowVoiceLimit" to DailyUsage.DEFAULT_WINDOW_VOICE_LIMIT,
+                        "usedPercent" to initCost,
+                        "maxPercent" to DailyUsage.DEFAULT_MAX_PERCENT,
+                        "cooldownStartMillis" to 0L,
+                        "fastBlockedUntilMillis" to 0L,
+                        "autoBlockedUntilMillis" to 0L,
+                        "deepBlockedUntilMillis" to 0L,
                         "dateKey" to todayKey,
-                        "dailyTextUsed" to initWinText,
-                        "dailyVoiceUsed" to initWinVoice,
-                        "dailyTextLimit" to DailyUsage.DEFAULT_DAILY_TEXT_LIMIT,
-                        "dailyVoiceLimit" to DailyUsage.DEFAULT_DAILY_VOICE_LIMIT,
+                        "dailyUsedPercent" to initCost,
+                        "dailyLimitPercent" to DailyUsage.DEFAULT_DAILY_LIMIT_PERCENT,
                         "weekKey" to weekKey,
-                        "weeklyTextUsed" to initWinText,
-                        "weeklyVoiceUsed" to initWinVoice,
-                        "weeklyTextLimit" to DailyUsage.DEFAULT_WEEKLY_TEXT_LIMIT,
-                        "weeklyVoiceLimit" to DailyUsage.DEFAULT_WEEKLY_VOICE_LIMIT,
+                        "weeklyUsedPercent" to initCost,
+                        "weeklyLimitPercent" to DailyUsage.DEFAULT_WEEKLY_LIMIT_PERCENT,
+                        "textTurnsUsed" to initTextTurns,
+                        "voiceTurnsUsed" to initVoiceTurns,
                         "createdAt" to FieldValue.serverTimestamp(),
                         "updatedAt" to FieldValue.serverTimestamp()
                     )
                     transaction.set(docRef, payload)
                     DailyUsage(
-                        id = "active",
+                        id = "unified",
                         userId = uid,
                         windowStartMillis = nowMillis,
-                        windowTextUsed = initWinText,
-                        windowVoiceUsed = initWinVoice,
+                        usedPercent = initCost,
                         dateKey = todayKey,
-                        textMessagesUsed = initWinText,
-                        voiceTurnsUsed = initWinVoice,
+                        dailyUsedPercent = initCost,
                         weekKey = weekKey,
-                        weeklyTextUsed = initWinText,
-                        weeklyVoiceUsed = initWinVoice
+                        weeklyUsedPercent = initCost,
+                        textTurnsUsed = initTextTurns,
+                        voiceTurnsUsed = initVoiceTurns
                     )
                 } else {
                     val existingWinStart = snapshot.getLong("windowStartMillis") ?: 0L
-                    val windowExpired = existingWinStart <= 0L ||
-                        (nowMillis - existingWinStart) >= DailyUsage.FIVE_HOUR_WINDOW_MS
-
-                    val windowTextLimit = snapshot.getLong("windowTextLimit") ?: DailyUsage.DEFAULT_WINDOW_TEXT_LIMIT
-                    val windowVoiceLimit = snapshot.getLong("windowVoiceLimit") ?: DailyUsage.DEFAULT_WINDOW_VOICE_LIMIT
-                    val dailyTextLimit = snapshot.getLong("dailyTextLimit") ?: DailyUsage.DEFAULT_DAILY_TEXT_LIMIT
-                    val dailyVoiceLimit = snapshot.getLong("dailyVoiceLimit") ?: DailyUsage.DEFAULT_DAILY_VOICE_LIMIT
-                    val weeklyTextLimit = snapshot.getLong("weeklyTextLimit") ?: DailyUsage.DEFAULT_WEEKLY_TEXT_LIMIT
-                    val weeklyVoiceLimit = snapshot.getLong("weeklyVoiceLimit") ?: DailyUsage.DEFAULT_WEEKLY_VOICE_LIMIT
-
-                    val nextWindowStart = if (windowExpired) nowMillis else existingWinStart
-                    val baseWinText = if (windowExpired) 0L else (snapshot.getLong("windowTextUsed") ?: 0L)
-                    val baseWinVoice = if (windowExpired) 0L else (snapshot.getLong("windowVoiceUsed") ?: 0L)
+                    val existingUsedPercent = snapshot.getLong("usedPercent") ?: 0L
+                    val maxPercent = snapshot.getLong("maxPercent") ?: DailyUsage.DEFAULT_MAX_PERCENT
+                    val existingCooldownStart = snapshot.getLong("cooldownStartMillis") ?: 0L
+                    val existingFastBlocked = snapshot.getLong("fastBlockedUntilMillis") ?: 0L
+                    val existingAutoBlocked = snapshot.getLong("autoBlockedUntilMillis") ?: 0L
+                    val existingDeepBlocked = snapshot.getLong("deepBlockedUntilMillis") ?: 0L
 
                     val existingDateKey = snapshot.getString("dateKey").orEmpty()
                     val isNewDay = existingDateKey != todayKey
-                    val baseDailyText = if (isNewDay) 0L else (snapshot.getLong("dailyTextUsed") ?: 0L)
-                    val baseDailyVoice = if (isNewDay) 0L else (snapshot.getLong("dailyVoiceUsed") ?: 0L)
+                    val baseDailyUsed = if (isNewDay) 0L else (snapshot.getLong("dailyUsedPercent") ?: 0L)
+                    val dailyLimitPercent = snapshot.getLong("dailyLimitPercent") ?: DailyUsage.DEFAULT_DAILY_LIMIT_PERCENT
 
                     val existingWeekKey = snapshot.getString("weekKey").orEmpty()
                     val isNewWeek = existingWeekKey != weekKey
-                    val baseWeeklyText = if (isNewWeek) 0L else (snapshot.getLong("weeklyTextUsed") ?: 0L)
-                    val baseWeeklyVoice = if (isNewWeek) 0L else (snapshot.getLong("weeklyVoiceUsed") ?: 0L)
+                    val baseWeeklyUsed = if (isNewWeek) 0L else (snapshot.getLong("weeklyUsedPercent") ?: 0L)
+                    val weeklyLimitPercent = snapshot.getLong("weeklyLimitPercent") ?: DailyUsage.DEFAULT_WEEKLY_LIMIT_PERCENT
+
+                    val baseTextTurns = snapshot.getLong("textTurnsUsed") ?: 0L
+                    val baseVoiceTurns = snapshot.getLong("voiceTurnsUsed") ?: 0L
 
                     val currentPreview = DailyUsage(
-                        id = "active",
+                        id = "unified",
                         userId = uid,
-                        windowStartMillis = nextWindowStart,
-                        windowTextUsed = baseWinText,
-                        windowVoiceUsed = baseWinVoice,
-                        windowTextLimit = windowTextLimit,
-                        windowVoiceLimit = windowVoiceLimit,
+                        windowStartMillis = existingWinStart,
+                        usedPercent = existingUsedPercent,
+                        maxPercent = maxPercent,
+                        cooldownStartMillis = existingCooldownStart,
+                        fastBlockedUntilMillis = existingFastBlocked,
+                        autoBlockedUntilMillis = existingAutoBlocked,
+                        deepBlockedUntilMillis = existingDeepBlocked,
                         dateKey = todayKey,
-                        textMessagesUsed = baseDailyText,
-                        voiceTurnsUsed = baseDailyVoice,
-                        dailyTextLimit = dailyTextLimit,
-                        dailyVoiceLimit = dailyVoiceLimit,
+                        dailyUsedPercent = baseDailyUsed,
+                        dailyLimitPercent = dailyLimitPercent,
                         weekKey = weekKey,
-                        weeklyTextUsed = baseWeeklyText,
-                        weeklyVoiceUsed = baseWeeklyVoice,
-                        weeklyTextLimit = weeklyTextLimit,
-                        weeklyVoiceLimit = weeklyVoiceLimit
+                        weeklyUsedPercent = baseWeeklyUsed,
+                        weeklyLimitPercent = weeklyLimitPercent,
+                        textTurnsUsed = baseTextTurns,
+                        voiceTurnsUsed = baseVoiceTurns
                     )
 
-                    if (!isVoice && currentPreview.isTextLimitReached) {
-                        throw QuotaExceededException(currentPreview.friendlyTextLimitMessage(nowMillis))
-                    }
-                    if (isVoice && currentPreview.isVoiceLimitReached) {
-                        throw QuotaExceededException(currentPreview.friendlyVoiceLimitMessage(nowMillis))
+                    if (!currentPreview.isModeAvailable(mode, nowMillis)) {
+                        throw QuotaExceededException(currentPreview.friendlyLimitMessageFor(mode, nowMillis))
                     }
 
-                    val nextWinText = if (isVoice) baseWinText else baseWinText + 1L
-                    val nextWinVoice = if (isVoice) baseWinVoice + 1L else baseWinVoice
-                    val nextDailyText = if (isVoice) baseDailyText else baseDailyText + 1L
-                    val nextDailyVoice = if (isVoice) baseDailyVoice + 1L else baseDailyVoice
-                    val nextWeeklyText = if (isVoice) baseWeeklyText else baseWeeklyText + 1L
-                    val nextWeeklyVoice = if (isVoice) baseWeeklyVoice + 1L else baseWeeklyVoice
+                    val startingFreshCycle = existingUsedPercent <= 0L || currentPreview.isInRechargePhase(nowMillis)
+                    val nextWindowStart: Long
+                    val nextUsedPercent: Long
+                    val nextCooldownStart: Long
+                    val nextFastBlocked: Long
+                    val nextAutoBlocked: Long
+                    val nextDeepBlocked: Long
+
+                    if (startingFreshCycle) {
+                        val carriedFast = currentPreview.effectiveBlockedUntilFor(QuotaUsageMode.FAST, nowMillis)
+                        val carriedAuto = currentPreview.effectiveBlockedUntilFor(QuotaUsageMode.AUTO, nowMillis)
+                        val carriedDeep = currentPreview.effectiveBlockedUntilFor(QuotaUsageMode.DEEP, nowMillis)
+
+                        nextWindowStart = nowMillis
+                        nextUsedPercent = mode.costPercent.coerceAtMost(maxPercent)
+                        nextCooldownStart = 0L
+                        nextFastBlocked = if (carriedFast > nowMillis) carriedFast else 0L
+                        nextAutoBlocked = if (carriedAuto > nowMillis) carriedAuto else 0L
+                        nextDeepBlocked = if (carriedDeep > nowMillis) carriedDeep else 0L
+                    } else {
+                        nextWindowStart = existingWinStart
+                        nextUsedPercent = (existingUsedPercent + mode.costPercent).coerceAtMost(maxPercent)
+                        if (nextUsedPercent >= maxPercent) {
+                            nextCooldownStart = nowMillis
+                            nextFastBlocked = maxOf(existingFastBlocked, nowMillis + QuotaUsageMode.FAST.rechargeMillis)
+                            nextAutoBlocked = maxOf(existingAutoBlocked, nowMillis + QuotaUsageMode.AUTO.rechargeMillis)
+                            nextDeepBlocked = maxOf(existingDeepBlocked, nowMillis + QuotaUsageMode.DEEP.rechargeMillis)
+                        } else {
+                            nextCooldownStart = 0L
+                            nextFastBlocked = if (existingFastBlocked > nowMillis) existingFastBlocked else 0L
+                            nextAutoBlocked = if (existingAutoBlocked > nowMillis) existingAutoBlocked else 0L
+                            nextDeepBlocked = if (existingDeepBlocked > nowMillis) existingDeepBlocked else 0L
+                        }
+                    }
+
+                    val consumedDelta = if (startingFreshCycle) {
+                        nextUsedPercent
+                    } else {
+                        (nextUsedPercent - existingUsedPercent).coerceAtLeast(1L)
+                    }
+                    val nextDailyUsed = (baseDailyUsed + consumedDelta).coerceAtMost(dailyLimitPercent)
+                    val nextWeeklyUsed = (baseWeeklyUsed + consumedDelta).coerceAtMost(weeklyLimitPercent)
+                    val nextTextTurns = if (isVoice) baseTextTurns else baseTextTurns + 1L
+                    val nextVoiceTurns = if (isVoice) baseVoiceTurns + 1L else baseVoiceTurns
 
                     val updateMap = mapOf(
                         "windowStartMillis" to nextWindowStart,
-                        "windowTextUsed" to nextWinText,
-                        "windowVoiceUsed" to nextWinVoice,
+                        "usedPercent" to nextUsedPercent,
+                        "cooldownStartMillis" to nextCooldownStart,
+                        "fastBlockedUntilMillis" to nextFastBlocked,
+                        "autoBlockedUntilMillis" to nextAutoBlocked,
+                        "deepBlockedUntilMillis" to nextDeepBlocked,
                         "dateKey" to todayKey,
-                        "dailyTextUsed" to nextDailyText,
-                        "dailyVoiceUsed" to nextDailyVoice,
+                        "dailyUsedPercent" to nextDailyUsed,
                         "weekKey" to weekKey,
-                        "weeklyTextUsed" to nextWeeklyText,
-                        "weeklyVoiceUsed" to nextWeeklyVoice,
+                        "weeklyUsedPercent" to nextWeeklyUsed,
+                        "textTurnsUsed" to nextTextTurns,
+                        "voiceTurnsUsed" to nextVoiceTurns,
                         "updatedAt" to FieldValue.serverTimestamp()
                     )
                     transaction.update(docRef, updateMap)
 
                     currentPreview.copy(
-                        windowTextUsed = nextWinText,
-                        windowVoiceUsed = nextWinVoice,
-                        textMessagesUsed = nextDailyText,
-                        voiceTurnsUsed = nextDailyVoice,
-                        weeklyTextUsed = nextWeeklyText,
-                        weeklyVoiceUsed = nextWeeklyVoice
+                        windowStartMillis = nextWindowStart,
+                        usedPercent = nextUsedPercent,
+                        cooldownStartMillis = nextCooldownStart,
+                        fastBlockedUntilMillis = nextFastBlocked,
+                        autoBlockedUntilMillis = nextAutoBlocked,
+                        deepBlockedUntilMillis = nextDeepBlocked,
+                        dailyUsedPercent = nextDailyUsed,
+                        weeklyUsedPercent = nextWeeklyUsed,
+                        textTurnsUsed = nextTextTurns,
+                        voiceTurnsUsed = nextVoiceTurns
                     )
                 }
             }.await()
@@ -240,8 +287,6 @@ class QuotaRepository(
         val todayKey = todayDateKey(Date(nowMillis))
         val weekKey = currentWeekKey(Date(nowMillis))
 
-        val storedWinStart = snapshot.getLong("windowStartMillis") ?: nowMillis
-        val windowExpired = storedWinStart <= 0L || (nowMillis - storedWinStart) >= DailyUsage.FIVE_HOUR_WINDOW_MS
         val storedDate = snapshot.getString("dateKey").orEmpty()
         val isNewDay = storedDate != todayKey
         val storedWeek = snapshot.getString("weekKey").orEmpty()
@@ -250,30 +295,31 @@ class QuotaRepository(
         return DailyUsage(
             id = snapshot.id,
             userId = snapshot.getString("userId") ?: userId,
-            windowStartMillis = if (windowExpired) nowMillis else storedWinStart,
-            windowTextUsed = if (windowExpired) 0L else (snapshot.getLong("windowTextUsed") ?: 0L),
-            windowVoiceUsed = if (windowExpired) 0L else (snapshot.getLong("windowVoiceUsed") ?: 0L),
-            windowTextLimit = snapshot.getLong("windowTextLimit") ?: DailyUsage.DEFAULT_WINDOW_TEXT_LIMIT,
-            windowVoiceLimit = snapshot.getLong("windowVoiceLimit") ?: DailyUsage.DEFAULT_WINDOW_VOICE_LIMIT,
+            windowStartMillis = snapshot.getLong("windowStartMillis") ?: 0L,
+            usedPercent = snapshot.getLong("usedPercent") ?: 0L,
+            maxPercent = snapshot.getLong("maxPercent") ?: DailyUsage.DEFAULT_MAX_PERCENT,
+            cooldownStartMillis = snapshot.getLong("cooldownStartMillis") ?: 0L,
+            fastBlockedUntilMillis = snapshot.getLong("fastBlockedUntilMillis") ?: 0L,
+            autoBlockedUntilMillis = snapshot.getLong("autoBlockedUntilMillis") ?: 0L,
+            deepBlockedUntilMillis = snapshot.getLong("deepBlockedUntilMillis") ?: 0L,
             dateKey = todayKey,
-            textMessagesUsed = if (isNewDay) 0L else (snapshot.getLong("dailyTextUsed") ?: 0L),
-            voiceTurnsUsed = if (isNewDay) 0L else (snapshot.getLong("dailyVoiceUsed") ?: 0L),
-            dailyTextLimit = snapshot.getLong("dailyTextLimit") ?: DailyUsage.DEFAULT_DAILY_TEXT_LIMIT,
-            dailyVoiceLimit = snapshot.getLong("dailyVoiceLimit") ?: DailyUsage.DEFAULT_DAILY_VOICE_LIMIT,
+            dailyUsedPercent = if (isNewDay) 0L else (snapshot.getLong("dailyUsedPercent") ?: 0L),
+            dailyLimitPercent = snapshot.getLong("dailyLimitPercent") ?: DailyUsage.DEFAULT_DAILY_LIMIT_PERCENT,
             weekKey = weekKey,
-            weeklyTextUsed = if (isNewWeek) 0L else (snapshot.getLong("weeklyTextUsed") ?: 0L),
-            weeklyVoiceUsed = if (isNewWeek) 0L else (snapshot.getLong("weeklyVoiceUsed") ?: 0L),
-            weeklyTextLimit = snapshot.getLong("weeklyTextLimit") ?: DailyUsage.DEFAULT_WEEKLY_TEXT_LIMIT,
-            weeklyVoiceLimit = snapshot.getLong("weeklyVoiceLimit") ?: DailyUsage.DEFAULT_WEEKLY_VOICE_LIMIT
+            weeklyUsedPercent = if (isNewWeek) 0L else (snapshot.getLong("weeklyUsedPercent") ?: 0L),
+            weeklyLimitPercent = snapshot.getLong("weeklyLimitPercent") ?: DailyUsage.DEFAULT_WEEKLY_LIMIT_PERCENT,
+            textTurnsUsed = snapshot.getLong("textTurnsUsed") ?: 0L,
+            voiceTurnsUsed = snapshot.getLong("voiceTurnsUsed") ?: 0L
         )
     }
 
     private fun defaultUsage(userId: String): DailyUsage {
         val now = System.currentTimeMillis()
         return DailyUsage(
-            id = "active",
+            id = "unified",
             userId = userId,
             windowStartMillis = now,
+            usedPercent = 0L,
             dateKey = todayDateKey(Date(now)),
             weekKey = currentWeekKey(Date(now))
         )

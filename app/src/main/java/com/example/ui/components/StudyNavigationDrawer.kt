@@ -51,6 +51,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
+import com.example.core.haptics.LocalNoviqHaptics
 import com.example.data.model.StudySession
 import com.example.data.model.SubjectArea
 import com.example.data.model.UiState
@@ -86,6 +87,7 @@ fun StudyDrawerContent(
 ) {
     val isDark = LocalIsDarkTheme.current
     val glass = LocalLiquidGlassConfig.current
+    val haptics = LocalNoviqHaptics.current
     val sheetContainerColor = if (glass.enabled) {
         MaterialTheme.colorScheme.surface.copy(alpha = if (isDark) 0.90f else 0.94f)
     } else {
@@ -161,7 +163,10 @@ fun StudyDrawerContent(
 
             // New Chat Primary Action
             FilledTonalButton(
-                onClick = onNewChat,
+                onClick = {
+                    haptics.tap()
+                    onNewChat()
+                },
                 shape = RoundedCornerShape(16.dp),
                 modifier = Modifier
                     .fillMaxWidth()
@@ -285,7 +290,10 @@ fun StudyDrawerContent(
                                         color = bg,
                                         modifier = Modifier
                                             .fillMaxWidth()
-                                            .clickable { onSelectSession(session) }
+                                            .clickable {
+                                                haptics.tap()
+                                                onSelectSession(session)
+                                            }
                                     ) {
                                         Row(
                                             modifier = Modifier.padding(start = 10.dp, end = 4.dp, top = 8.dp, bottom = 8.dp),
@@ -346,11 +354,15 @@ private fun DrawerShortcutItem(
     testTag: String,
     onClick: () -> Unit
 ) {
+    val haptics = LocalNoviqHaptics.current
     NavigationDrawerItem(
         label = { Text(label, style = MaterialTheme.typography.labelLarge) },
         icon = { Icon(icon, contentDescription = null, modifier = Modifier.size(20.dp)) },
         selected = selected,
-        onClick = onClick,
+        onClick = {
+            haptics.tap()
+            onClick()
+        },
         shape = RoundedCornerShape(14.dp),
         modifier = Modifier
             .height(44.dp)

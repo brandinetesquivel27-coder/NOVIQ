@@ -54,6 +54,8 @@ import com.example.data.remote.FirebaseAiTutorGateway
 import com.example.data.remote.StudyImageGenerator
 import com.example.data.repository.AppPreferences
 import com.example.data.repository.BackupRepository
+import com.example.data.repository.FontDownloadManager
+import com.example.data.repository.MotionLevel
 import com.example.data.repository.PreferencesRepository
 import com.example.data.repository.ProgressRepository
 import com.example.data.repository.QuotaRepository
@@ -147,6 +149,7 @@ private fun NoviqRootApp() {
     }
 
     val showStudyShell = currentUser != null && hasEnteredStudySpace
+    val rootScope = rememberCoroutineScope()
 
     NoviqTheme(
         themeMode = preferences.themeMode,
@@ -156,7 +159,10 @@ private fun NoviqRootApp() {
         liquidGlassBlur = preferences.liquidGlassBlur,
         motionLevel = preferences.motionLevel,
         animationSpeed = preferences.animationSpeed,
-        reduceMotion = preferences.reduceMotion
+        reduceMotion = preferences.reduceMotion,
+        hapticFeedbackEnabled = preferences.hapticFeedbackEnabled,
+        fontStyleId = preferences.fontStyleId,
+        customFontPath = preferences.customFontPath
     ) {
         AmbientStudyBackground(
             backgroundStyle = preferences.backgroundStyle,
@@ -183,6 +189,9 @@ private fun NoviqRootApp() {
                             visualVariant = preferences.visualVariant,
                             iconStyle = preferences.iconStyle,
                             reduceMotion = preferences.reduceMotion,
+                            studyLanguage = preferences.studyLanguage,
+                            themeMode = preferences.themeMode,
+                            hapticFeedbackEnabled = preferences.hapticFeedbackEnabled,
                             activeAccount = activeAccount,
                             onAuthSuccess = {
                                 if (auth.currentUser != null) {
@@ -192,6 +201,22 @@ private fun NoviqRootApp() {
                             onEnterStudySpace = {
                                 pendingQuickEntry = null
                                 hasEnteredStudySpace = true
+                            },
+                            onSelectStudyLanguage = { lang ->
+                                rootScope.launch { preferencesRepository.setStudyLanguage(lang) }
+                            },
+                            onSelectThemeMode = { mode ->
+                                rootScope.launch { preferencesRepository.setThemeMode(mode) }
+                            },
+                            onToggleHapticFeedback = { enabled ->
+                                rootScope.launch { preferencesRepository.setHapticFeedbackEnabled(enabled) }
+                            },
+                            onToggleReduceMotion = { reduced ->
+                                rootScope.launch {
+                                    preferencesRepository.setMotionLevel(
+                                        if (reduced) MotionLevel.REDUCED else MotionLevel.FULL
+                                    )
+                                }
                             },
                             onAskNoviq = {
                                 pendingQuickEntry = AuthQuickEntry.ASK_NOVIQ
@@ -328,6 +353,7 @@ private fun AuthenticatedNoviqShell(
                         sessionRepository = sessionRepo
                     ),
                     updateCheckRepository = UpdateCheckRepository(),
+                    fontDownloadManager = FontDownloadManager(app.applicationContext),
                     currentUserId = currentUserId,
                     userEmail = userEmail
                 )

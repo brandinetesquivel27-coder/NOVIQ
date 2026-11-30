@@ -366,9 +366,10 @@ class TutorViewModel(
         val imageToSend = _attachedImage.value
         if ((prompt.isEmpty() && imageToSend == null) || _isSending.value) return
 
+        val quotaMode = DailyUsage.modeFromEngine(currentEngineMode.name, _deepReasoningEnabled.value)
         val currentUsage = todayUsage.value
-        if (currentUsage.isTextLimitReached) {
-            _limitReachedNotice.value = currentUsage.friendlyTextLimitMessage()
+        if (!currentUsage.isModeAvailable(quotaMode)) {
+            _limitReachedNotice.value = currentUsage.friendlyLimitMessageFor(quotaMode)
             return
         }
 
@@ -386,8 +387,8 @@ class TutorViewModel(
             _pendingUserMessage.value = displayPrompt
 
             try {
-                // 1. Reserve per-user 5-hour/daily/weekly quota in Firestore and resolve auto-model tier
-                val quotaResult = quotaRepository.consumeTextTurn(currentUserId)
+                // 1. Reserve per-user unified percentage quota (6h window + mode-specific recharge)
+                val quotaResult = quotaRepository.consumeTextTurn(currentUserId, quotaMode)
                 if (quotaResult.isFailure) {
                     val error = quotaResult.exceptionOrNull()
                     if (error is QuotaExceededException) {
@@ -440,11 +441,11 @@ class TutorViewModel(
                 }
                 _pendingUserMessage.value = null
 
-                // 4. Stream Noviq's pedagogical response respecting default Fast Lite vs Auto Reasoning vs Deep Argon
+                // 4. Stream Noviq's pedagogical response respecting Fast Lite vs Auto Reasoning vs Deep Argon
                 val preferredTier = when {
-                    _deepReasoningEnabled.value && updatedUsage.textUsageRatio < 0.85f -> AutoModelTier.AUTO_DEEP_REASONING
+                    _deepReasoningEnabled.value && updatedUsage.isModeAvailable(com.example.data.model.QuotaUsageMode.DEEP) -> AutoModelTier.AUTO_DEEP_REASONING
                     currentEngineMode == com.example.data.repository.AssistantEngineMode.FAST_LITE -> AutoModelTier.AUTO_ECO_LITE
-                    currentEngineMode == com.example.data.repository.AssistantEngineMode.DEEP_ARGON && updatedUsage.textUsageRatio < 0.85f -> AutoModelTier.AUTO_DEEP_REASONING
+                    currentEngineMode == com.example.data.repository.AssistantEngineMode.DEEP_ARGON && updatedUsage.generalUsageRatio() < 0.90f -> AutoModelTier.AUTO_DEEP_REASONING
                     else -> updatedUsage.recommendedTextTier
                 }
                 val profile = userProfile.value

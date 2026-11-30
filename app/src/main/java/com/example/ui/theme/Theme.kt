@@ -13,11 +13,17 @@ import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import com.example.core.haptics.LocalNoviqHaptics
+import com.example.core.haptics.rememberNoviqHaptics
 import com.example.data.repository.AnimationSpeed
+import com.example.data.repository.BundledFontStyle
+import com.example.data.repository.FontDownloadManager
 import com.example.data.repository.MotionLevel
 import com.example.data.repository.ThemeMode
 import com.example.data.repository.VisualVariant
@@ -51,8 +57,12 @@ fun NoviqTheme(
     motionLevel: MotionLevel = MotionLevel.FULL,
     animationSpeed: AnimationSpeed = AnimationSpeed.FLUID,
     reduceMotion: Boolean = motionLevel == MotionLevel.REDUCED,
+    hapticFeedbackEnabled: Boolean = true,
+    fontStyleId: String = BundledFontStyle.NOVIQ_MODERNO.id,
+    customFontPath: String = "",
     content: @Composable () -> Unit
 ) {
+    val context = LocalContext.current
     val systemDark = isSystemInDarkTheme()
     val useDark = when (themeMode) {
         ThemeMode.SYSTEM -> systemDark
@@ -61,20 +71,34 @@ fun NoviqTheme(
     }
 
     val variantPalette = paletteForVariant(visualVariant)
-    val targetScheme = when {
+    val rawScheme = when {
         dynamicColor && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S -> {
-            val context = LocalContext.current
             if (useDark) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
         }
         useDark -> variantPalette.darkScheme
         else -> variantPalette.lightScheme
     }
 
+    // Enforce adaptive crisp white typography in dark mode and deep black typography in light mode.
+    val targetScheme = enforceAdaptiveTypographyContrast(rawScheme, useDark)
+
     val animatedScheme = if (reduceMotion) {
         targetScheme
     } else {
         animateColorScheme(targetScheme)
     }
+
+    val fontManager = remember(context) { FontDownloadManager(context.applicationContext) }
+    val activeTypography = remember(fontStyleId, customFontPath) {
+        val downloaded = fontManager.resolveDownloadedFile(fontStyleId)
+        buildNoviqTypography(
+            fontStyleId = fontStyleId,
+            customFontPath = customFontPath,
+            downloadedFontFile = downloaded
+        )
+    }
+
+    val haptics = rememberNoviqHaptics(enabled = hapticFeedbackEnabled)
 
     CompositionLocalProvider(
         LocalVariantPalette provides variantPalette,
@@ -84,20 +108,65 @@ fun NoviqTheme(
             blurIntensity = liquidGlassBlur.coerceIn(0.15f, 1f),
             motionLevel = motionLevel,
             animationSpeed = animationSpeed
-        )
+        ),
+        LocalNoviqHaptics provides haptics
     ) {
         MaterialTheme(
             colorScheme = animatedScheme,
-            typography = NoviqTypography,
+            typography = activeTypography,
             shapes = NoviqShapes,
             content = content
         )
     }
 }
 
+private fun enforceAdaptiveTypographyContrast(scheme: ColorScheme, useDark: Boolean): ColorScheme {
+    return if (useDark) {
+        val safePrimary = if (scheme.primary.luminance() < 0.35f) Color(0xFF93C5FD) else scheme.primary
+        val safeOnPrimary = if (safePrimary.luminance() > 0.45f) Color(0xFF0A0D14) else Color.White
+        val safePrimaryContainer = if (scheme.primaryContainer.luminance() > 0.25f) Color(0xFF1E293B) else scheme.primaryContainer
+        val safeSecondaryContainer = if (scheme.secondaryContainer.luminance() > 0.25f) Color(0xFF1E2430) else scheme.secondaryContainer
+        val safeTertiaryContainer = if (scheme.tertiaryContainer.luminance() > 0.25f) Color(0xFF172534) else scheme.tertiaryContainer
+        val safeErrorContainer = if (scheme.errorContainer.luminance() > 0.25f) Color(0xFF4C1D24) else scheme.errorContainer
+        scheme.copy(
+            primary = safePrimary,
+            onPrimary = safeOnPrimary,
+            primaryContainer = safePrimaryContainer,
+            onPrimaryContainer = Color.White,
+            secondaryContainer = safeSecondaryContainer,
+            onSecondaryContainer = Color.White,
+            tertiaryContainer = safeTertiaryContainer,
+            onTertiaryContainer = Color.White,
+            errorContainer = safeErrorContainer,
+            onErrorContainer = Color.White,
+            onBackground = Color.White,
+            onSurface = Color.White,
+            onSurfaceVariant = Color(0xFFF3F6FC)
+        )
+    } else {
+        val safeOnPrimary = if (scheme.primary.luminance() > 0.55f) Color(0xFF0A0D14) else Color.White
+        val safePrimaryContainer = if (scheme.primaryContainer.luminance() < 0.55f) Color(0xFFE0ECFF) else scheme.primaryContainer
+        val safeSecondaryContainer = if (scheme.secondaryContainer.luminance() < 0.55f) Color(0xFFE9EEF7) else scheme.secondaryContainer
+        val safeTertiaryContainer = if (scheme.tertiaryContainer.luminance() < 0.55f) Color(0xFFE0F2FE) else scheme.tertiaryContainer
+        scheme.copy(
+            onPrimary = safeOnPrimary,
+            primaryContainer = safePrimaryContainer,
+            onPrimaryContainer = Color(0xFF0A0D12),
+            secondaryContainer = safeSecondaryContainer,
+            onSecondaryContainer = Color(0xFF0A0D12),
+            tertiaryContainer = safeTertiaryContainer,
+            onTertiaryContainer = Color(0xFF0A0D12),
+            onErrorContainer = Color(0xFF28050A),
+            onBackground = Color(0xFF0A0D12),
+            onSurface = Color(0xFF0A0D12),
+            onSurfaceVariant = Color(0xFF181D26)
+        )
+    }
+}
+
 @Composable
 private fun animateColorScheme(target: ColorScheme): ColorScheme {
-    val spec = tween<Color>(durationMillis = 320)
+    val spec = tween<Color>(durationMillis = 280)
     val primary by animateColorAsState(target.primary, spec, label = "primary")
     val onPrimary by animateColorAsState(target.onPrimary, spec, label = "onPrimary")
     val primaryContainer by animateColorAsState(target.primaryContainer, spec, label = "primaryContainer")
@@ -106,6 +175,8 @@ private fun animateColorScheme(target: ColorScheme): ColorScheme {
     val secondaryContainer by animateColorAsState(target.secondaryContainer, spec, label = "secondaryContainer")
     val onSecondaryContainer by animateColorAsState(target.onSecondaryContainer, spec, label = "onSecondaryContainer")
     val tertiary by animateColorAsState(target.tertiary, spec, label = "tertiary")
+    val tertiaryContainer by animateColorAsState(target.tertiaryContainer, spec, label = "tertiaryContainer")
+    val onTertiaryContainer by animateColorAsState(target.onTertiaryContainer, spec, label = "onTertiaryContainer")
     val background by animateColorAsState(target.background, spec, label = "background")
     val onBackground by animateColorAsState(target.onBackground, spec, label = "onBackground")
     val surface by animateColorAsState(target.surface, spec, label = "surface")
@@ -122,6 +193,8 @@ private fun animateColorScheme(target: ColorScheme): ColorScheme {
         secondaryContainer = secondaryContainer,
         onSecondaryContainer = onSecondaryContainer,
         tertiary = tertiary,
+        tertiaryContainer = tertiaryContainer,
+        onTertiaryContainer = onTertiaryContainer,
         background = background,
         onBackground = onBackground,
         surface = surface,

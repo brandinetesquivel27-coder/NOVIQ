@@ -4,6 +4,7 @@ import android.graphics.Bitmap
 import android.util.Log
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.example.data.model.QuotaUsageMode
 import com.example.data.model.SavedStudyImage
 import com.example.data.model.SubjectArea
 import com.example.data.model.UiState
@@ -132,8 +133,8 @@ class ImagesViewModel(
         viewModelScope.launch {
             _uiState.value = ImageGenUiState.Loading
             try {
-                // Connect diagram creation to the 5h/daily/weekly quota so limits scale cleanly.
-                val quotaResult = quotaRepository.consumeTextTurn(currentUserId)
+                // Connect diagram creation to the unified 1-100% quota (6h window + mode recharge).
+                val quotaResult = quotaRepository.consumeTextTurn(currentUserId, QuotaUsageMode.DEEP)
                 if (quotaResult.isFailure) {
                     val err = quotaResult.exceptionOrNull()
                     if (err is QuotaExceededException) {

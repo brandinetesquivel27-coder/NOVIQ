@@ -248,6 +248,8 @@ fun AmbientStudyBackground(
                 BackgroundStyle.MATHEMATICS -> {
                     val accent = colorScheme.primary
                     val secondary = colorScheme.tertiary
+                    val wavePath = remember { Path() }
+                    val wave2 = remember { Path() }
                     Canvas(modifier = Modifier.fillMaxSize()) {
                         val w = size.width
                         val h = size.height
@@ -274,7 +276,7 @@ fun AmbientStudyBackground(
                             y += step
                         }
 
-                        val wavePath = Path()
+                        wavePath.reset()
                         val waveMidY = h * 0.34f
                         val amp = 26.dp.toPx()
                         val steps = 40
@@ -289,7 +291,7 @@ fun AmbientStudyBackground(
                             style = Stroke(width = 2.dp.toPx())
                         )
 
-                        val wave2 = Path()
+                        wave2.reset()
                         val wave2Y = h * 0.74f
                         for (i in 0..steps) {
                             val px = w * (i.toFloat() / steps)

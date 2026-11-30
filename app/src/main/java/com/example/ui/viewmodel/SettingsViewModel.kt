@@ -10,6 +10,8 @@ import com.example.data.repository.AppPreferences
 import com.example.data.repository.AssistantEngineMode
 import com.example.data.repository.BackgroundStyle
 import com.example.data.repository.BackupRepository
+import com.example.data.repository.DownloadableFontPack
+import com.example.data.repository.FontDownloadManager
 import com.example.data.repository.IconMonochromeStyle
 import com.example.data.repository.MotionLevel
 import com.example.data.repository.PreferencesRepository
@@ -37,6 +39,7 @@ class SettingsViewModel(
     private val sessionRepository: StudySessionRepository,
     private val backupRepository: BackupRepository,
     private val updateCheckRepository: UpdateCheckRepository,
+    private val fontDownloadManager: FontDownloadManager,
     private val currentUserId: String,
     private val userEmail: String?
 ) : ViewModel() {
@@ -73,6 +76,12 @@ class SettingsViewModel(
 
     private val _isBackupBusy = MutableStateFlow(false)
     val isBackupBusy: StateFlow<Boolean> = _isBackupBusy.asStateFlow()
+
+    private val _downloadedFontPacks = MutableStateFlow(fontDownloadManager.downloadedPackIds())
+    val downloadedFontPacks: StateFlow<Set<String>> = _downloadedFontPacks.asStateFlow()
+
+    private val _downloadingFontPackId = MutableStateFlow<String?>(null)
+    val downloadingFontPackId: StateFlow<String?> = _downloadingFontPackId.asStateFlow()
 
     init {
         refreshStorageStats()
@@ -261,6 +270,73 @@ class SettingsViewModel(
 
     fun setResponseRippleSoundEnabled(enabled: Boolean) {
         viewModelScope.launch { preferencesRepository.setResponseRippleSoundEnabled(enabled) }
+    }
+
+    fun setHapticFeedbackEnabled(enabled: Boolean) {
+        viewModelScope.launch { preferencesRepository.setHapticFeedbackEnabled(enabled) }
+    }
+
+    fun setFontStyleId(styleId: String) {
+        viewModelScope.launch {
+            preferencesRepository.setFontStyleId(styleId)
+            _saveMessage.value = "Estilo tipográfico actualizado."
+        }
+    }
+
+    fun downloadAndApplyFontPack(pack: DownloadableFontPack) {
+        if (_downloadingFontPackId.value != null) return
+        viewModelScope.launch {
+            _downloadingFontPackId.value = pack.id
+            val res = fontDownloadManager.downloadFontPack(pack)
+            _downloadedFontPacks.value = fontDownloadManager.downloadedPackIds()
+            _downloadingFontPackId.value = null
+            res.fold(
+                onSuccess = {
+                    preferencesRepository.setFontStyleId(pack.styleId)
+                    refreshStorageStats()
+                    _saveMessage.value = "Fuente '${pack.displayName}' descargada y aplicada."
+                },
+                onFailure = { err ->
+                    _saveMessage.value = err.localizedMessage ?: "No se pudo descargar '${pack.displayName}'."
+                }
+            )
+        }
+    }
+
+    fun deleteFontPack(pack: DownloadableFontPack) {
+        viewModelScope.launch {
+            val activeId = preferences.value.fontStyleId
+            fontDownloadManager.deleteFontPack(pack)
+            _downloadedFontPacks.value = fontDownloadManager.downloadedPackIds()
+            if (activeId == pack.styleId) {
+                preferencesRepository.setFontStyleId("NOVIQ_MODERNO")
+            }
+            refreshStorageStats()
+            _saveMessage.value = "Fuente '${pack.displayName}' eliminada."
+        }
+    }
+
+    fun importCustomFont(uri: Uri, rawFileName: String?) {
+        viewModelScope.launch {
+            val res = fontDownloadManager.importCustomFontFromUri(uri, rawFileName)
+            res.fold(
+                onSuccess = { (path, label) ->
+                    preferencesRepository.setCustomFont(path = path, name = label)
+                    refreshStorageStats()
+                    _saveMessage.value = "Fuente '$label' importada y aplicada."
+                },
+                onFailure = { err ->
+                    _saveMessage.value = err.localizedMessage ?: "No se pudo importar ese archivo de fuente."
+                }
+            )
+        }
+    }
+
+    fun clearCustomFont() {
+        viewModelScope.launch {
+            preferencesRepository.setCustomFont(path = "", name = "")
+            _saveMessage.value = "Fuente personalizada restablecida."
+        }
     }
 
     fun setAiBillingActive(active: Boolean) {
