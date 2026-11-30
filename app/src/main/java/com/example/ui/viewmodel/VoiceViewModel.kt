@@ -1,0 +1,232 @@
+package com.example.ui.viewmodel
+
+import android.util.Log
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import com.example.data.model.DailyUsage
+import com.example.data.model.MessageSender
+import com.example.data.model.PedagogicalMode
+import com.example.data.model.StudyMessage
+import com.example.data.model.SubjectArea
+import com.example.data.model.UserProfile
+import com.example.data.remote.TutorGateway
+import com.example.data.remote.TutorRequest
+import com.example.data.repository.ProgressRepository
+import com.example.data.repository.QuotaExceededException
+import com.example.data.repository.QuotaRepository
+import com.example.data.repository.StudySessionRepository
+import com.example.voice.VoiceCallState
+import com.google.firebase.firestore.FirebaseFirestoreException
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
+
+private const val TAG = "VoiceViewModel"
+
+data class VoiceTurnItem(
+    val sender: MessageSender,
+    val text: String
+)
+
+class VoiceViewModel(
+    private val sessionRepository: StudySessionRepository,
+    private val quotaRepository: QuotaRepository,
+    private val progressRepository: ProgressRepository,
+    private val tutorGateway: TutorGateway,
+    private val currentUserId: String,
+    private val initialDisplayName: String
+) : ViewModel() {
+
+    private val _callState = MutableStateFlow(VoiceCallState.IDLE)
+    val callState: StateFlow<VoiceCallState> = _callState.asStateFlow()
+
+    private val _selectedSubject = MutableStateFlow(SubjectArea.FISICA)
+    val selectedSubject: StateFlow<SubjectArea> = _selectedSubject.asStateFlow()
+
+    private val _partialTranscript = MutableStateFlow("")
+    val partialTranscript: StateFlow<String> = _partialTranscript.asStateFlow()
+
+    private val _turns = MutableStateFlow<List<VoiceTurnItem>>(emptyList())
+    val turns: StateFlow<List<VoiceTurnItem>> = _turns.asStateFlow()
+
+    private val _amplitude = MutableStateFlow(0f)
+    val amplitude: StateFlow<Float> = _amplitude.asStateFlow()
+
+    private val _statusMessage = MutableStateFlow<String?>(null)
+    val statusMessage: StateFlow<String?> = _statusMessage.asStateFlow()
+
+    private val userProfile: StateFlow<UserProfile?> = sessionRepository.observeUserProfile(currentUserId)
+        .catch { error ->
+            val firestoreError = generateSequence(error) { it.cause }
+                .filterIsInstance<FirebaseFirestoreException>()
+                .firstOrNull()
+            if (firestoreError == null && error is CancellationException) throw error
+            emit(null)
+        }
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5_000L),
+            initialValue = null
+        )
+
+    val todayUsage: StateFlow<DailyUsage> = quotaRepository.observeTodayUsage(currentUserId)
+        .catch { error ->
+            val firestoreError = generateSequence(error) { it.cause }
+                .filterIsInstance<FirebaseFirestoreException>()
+                .firstOrNull()
+            if (firestoreError == null && error is CancellationException) throw error
+            emit(DailyUsage(userId = currentUserId, dateKey = quotaRepository.todayDateKey(), weekKey = quotaRepository.currentWeekKey()))
+        }
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5_000L),
+            initialValue = DailyUsage(userId = currentUserId, dateKey = quotaRepository.todayDateKey(), weekKey = quotaRepository.currentWeekKey())
+        )
+
+    fun selectSubject(subject: SubjectArea) {
+        _selectedSubject.value = subject
+    }
+
+    fun onListeningStarted() {
+        _statusMessage.value = null
+        _partialTranscript.value = ""
+        _callState.value = VoiceCallState.LISTENING
+    }
+
+    fun onListeningStopped() {
+        if (_callState.value == VoiceCallState.LISTENING) {
+            _callState.value = VoiceCallState.IDLE
+        }
+        _amplitude.value = 0f
+    }
+
+    fun onPartialTranscript(text: String) {
+        _partialTranscript.value = text
+    }
+
+    fun onAmplitudeChanged(value: Float) {
+        _amplitude.value = value
+    }
+
+    fun onSpeechError(message: String) {
+        _amplitude.value = 0f
+        _statusMessage.value = message
+        _callState.value = if (todayUsage.value.isVoiceLimitReached) {
+            VoiceCallState.LIMIT_REACHED
+        } else {
+            VoiceCallState.ERROR
+        }
+    }
+
+    fun onSpeakingStarted() {
+        _callState.value = VoiceCallState.SPEAKING
+    }
+
+    fun onSpeakingFinished() {
+        _callState.value = if (todayUsage.value.isVoiceLimitReached) {
+            VoiceCallState.LIMIT_REACHED
+        } else {
+            VoiceCallState.IDLE
+        }
+    }
+
+    fun clearConversation() {
+        _turns.value = emptyList()
+        _partialTranscript.value = ""
+        _statusMessage.value = null
+        if (_callState.value != VoiceCallState.LIMIT_REACHED) {
+            _callState.value = VoiceCallState.IDLE
+        }
+    }
+
+    fun checkVoiceLimitBeforeListening(): Boolean {
+        val usage = todayUsage.value
+        return if (usage.isVoiceLimitReached) {
+            _callState.value = VoiceCallState.LIMIT_REACHED
+            _statusMessage.value = usage.friendlyVoiceLimitMessage()
+            false
+        } else {
+            true
+        }
+    }
+
+    fun processSpokenPrompt(
+        spokenText: String,
+        onSpeakReply: (String) -> Unit
+    ) {
+        val cleanText = spokenText.trim()
+        if (cleanText.isBlank()) return
+        if (!checkVoiceLimitBeforeListening()) return
+
+        _partialTranscript.value = ""
+        _statusMessage.value = null
+        _callState.value = VoiceCallState.THINKING
+
+        viewModelScope.launch {
+            try {
+                val quotaResult = quotaRepository.consumeVoiceTurn(currentUserId)
+                if (quotaResult.isFailure) {
+                    val err = quotaResult.exceptionOrNull()
+                    if (err is QuotaExceededException) {
+                        _callState.value = VoiceCallState.LIMIT_REACHED
+                        _statusMessage.value = err.message
+                    } else {
+                        _callState.value = VoiceCallState.ERROR
+                        _statusMessage.value = err?.localizedMessage ?: "No se pudo validar tu cupo de voz."
+                    }
+                    return@launch
+                }
+                val updatedUsage = quotaResult.getOrDefault(todayUsage.value)
+
+                val currentTurns = _turns.value
+                _turns.value = currentTurns + VoiceTurnItem(MessageSender.USER, cleanText)
+
+                val historyMessages = currentTurns.map {
+                    StudyMessage(
+                        userId = currentUserId,
+                        sender = it.sender.name,
+                        content = it.text,
+                        pedagogicalMode = PedagogicalMode.VOICE_TURN.name
+                    )
+                }
+
+                val profile = userProfile.value
+                val subject = _selectedSubject.value
+                val reply = tutorGateway.generateVoiceReply(
+                    TutorRequest(
+                        subject = subject,
+                        pedagogicalMode = PedagogicalMode.VOICE_TURN,
+                        userPrompt = cleanText,
+                        studentName = profile?.displayName ?: initialDisplayName,
+                        gradeLevel = profile?.gradeLevel ?: "Secundaria",
+                        history = historyMessages,
+                        preferredModelTier = updatedUsage.recommendedVoiceTier
+                    )
+                )
+
+                progressRepository.recordStudyActivity(
+                    userId = currentUserId,
+                    subject = subject,
+                    additionalSeconds = 20L,
+                    voiceTurnsDelta = 1L
+                )
+
+                _turns.value = _turns.value + VoiceTurnItem(MessageSender.TUTOR, reply)
+                _callState.value = VoiceCallState.SPEAKING
+                onSpeakReply(reply)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.e(TAG, "Voice turn failed", e)
+                _callState.value = VoiceCallState.ERROR
+                _statusMessage.value = e.localizedMessage
+                    ?: "Hubo un problema al responder por voz. Inténtalo de nuevo."
+            }
+        }
+    }
+}

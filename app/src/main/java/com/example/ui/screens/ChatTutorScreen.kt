@@ -1,0 +1,1494 @@
+package com.example.ui.screens
+
+import android.Manifest
+import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.graphics.Bitmap
+import android.graphics.ImageDecoder
+import android.net.Uri
+import android.os.Build
+import android.os.Bundle
+import android.provider.MediaStore
+import android.speech.RecognitionListener
+import android.speech.RecognizerIntent
+import android.speech.SpeechRecognizer
+import android.speech.tts.TextToSpeech
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.Send
+import androidx.compose.material.icons.rounded.AddComment
+import androidx.compose.material.icons.rounded.AddPhotoAlternate
+import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.BookmarkAdd
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.ContentCopy
+import androidx.compose.material.icons.rounded.Image
+import androidx.compose.material.icons.rounded.Lightbulb
+import androidx.compose.material.icons.rounded.Menu
+import androidx.compose.material.icons.rounded.Mic
+import androidx.compose.material.icons.rounded.PhotoCamera
+import androidx.compose.material.icons.rounded.PhotoLibrary
+import androidx.compose.material.icons.rounded.Psychology
+import androidx.compose.material.icons.rounded.RecordVoiceOver
+import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.School
+import androidx.compose.material.icons.rounded.Stop
+import androidx.compose.material.icons.rounded.VolumeUp
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.minimumInteractiveComponentSize
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.scale
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.core.content.ContextCompat
+import androidx.core.content.FileProvider
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.example.R
+import com.example.data.model.MessageSender
+import com.example.data.model.PedagogicalMode
+import com.example.data.model.StudyMessage
+import com.example.data.model.SubjectArea
+import com.example.data.model.UiState
+import com.example.data.remote.DynamicWelcomeContent
+import com.example.data.repository.IconMonochromeStyle
+import com.example.data.repository.VisualVariant
+import com.example.data.repository.VoiceProfile
+import com.example.ui.components.BreathingNoviqLogo
+import com.example.ui.components.GeminiAttributionPill
+import com.example.ui.components.NoviqLogoBadge
+import com.example.ui.components.QuotaLimitBanner
+import com.example.ui.components.QuotaStatusPill
+import com.example.ui.components.SoftReliefSurface
+import com.example.ui.components.StudyRichText
+import com.example.ui.viewmodel.TutorViewModel
+import java.io.File
+import java.util.Locale
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun ChatTutorScreen(
+    viewModel: TutorViewModel,
+    visualVariant: VisualVariant,
+    iconStyle: IconMonochromeStyle,
+    voiceProfile: VoiceProfile,
+    voiceSpeechRate: Float,
+    voiceName: String = "",
+    reduceMotion: Boolean,
+    onOpenDrawer: () -> Unit,
+    onOpenVoiceMode: () -> Unit,
+    onCreateDiagramFromChat: (String) -> Unit = {},
+    modifier: Modifier = Modifier
+) {
+    val context = LocalContext.current
+    val clipboard = LocalClipboardManager.current
+
+    val selectedSubject by viewModel.selectedSubject.collectAsStateWithLifecycle()
+    val selectedMode by viewModel.selectedPedagogicalMode.collectAsStateWithLifecycle()
+    val deepReasoningEnabled by viewModel.deepReasoningEnabled.collectAsStateWithLifecycle()
+    val messagesState by viewModel.messagesState.collectAsStateWithLifecycle()
+    val pendingUserMessage by viewModel.pendingUserMessage.collectAsStateWithLifecycle()
+    val streamingReply by viewModel.streamingReply.collectAsStateWithLifecycle()
+    val isSending by viewModel.isSending.collectAsStateWithLifecycle()
+    val attachedImage by viewModel.attachedImage.collectAsStateWithLifecycle()
+    val todayUsage by viewModel.todayUsage.collectAsStateWithLifecycle()
+    val bannerError by viewModel.bannerError.collectAsStateWithLifecycle()
+    val canRetryLastMessage by viewModel.canRetryLastMessage.collectAsStateWithLifecycle()
+    val limitNotice by viewModel.limitReachedNotice.collectAsStateWithLifecycle()
+    val libraryNotice by viewModel.libraryNotice.collectAsStateWithLifecycle()
+    val dynamicWelcome by viewModel.dynamicWelcome.collectAsStateWithLifecycle()
+
+    var inputText by remember { mutableStateOf("") }
+    var baseInputBeforeDictation by remember { mutableStateOf("") }
+    var showMediaSheet by remember { mutableStateOf(false) }
+    var pendingCameraUri by remember { mutableStateOf<Uri?>(null) }
+    var copiedNotice by remember { mutableStateOf(false) }
+    var isDictating by remember { mutableStateOf(false) }
+    var micAmplitude by remember { mutableFloatStateOf(0f) }
+
+    LaunchedEffect(copiedNotice) {
+        if (copiedNotice) {
+            kotlinx.coroutines.delay(2000)
+            copiedNotice = false
+        }
+    }
+
+    LaunchedEffect(libraryNotice) {
+        if (libraryNotice != null) {
+            kotlinx.coroutines.delay(2200)
+            viewModel.clearLibraryNotice()
+        }
+    }
+
+    var ttsReady by remember { mutableStateOf(false) }
+    val tts = remember(context) {
+        var instance: TextToSpeech? = null
+        instance = TextToSpeech(context.applicationContext) { status ->
+            if (status == TextToSpeech.SUCCESS) {
+                val locales = listOf(
+                    Locale("es", "PE"),
+                    Locale("es", "419"),
+                    Locale("es", "MX"),
+                    Locale("es", "ES"),
+                    Locale("es")
+                )
+                for (loc in locales) {
+                    val res = instance?.setLanguage(loc)
+                    if (res != TextToSpeech.LANG_MISSING_DATA && res != TextToSpeech.LANG_NOT_SUPPORTED) {
+                        break
+                    }
+                }
+                ttsReady = true
+            }
+        }
+        instance
+    }
+
+    LaunchedEffect(ttsReady, voiceProfile, voiceSpeechRate, voiceName) {
+        if (ttsReady) {
+            tts.setSpeechRate(voiceSpeechRate)
+            tts.setPitch(voiceProfile.pitch)
+            val voices = runCatching { tts.voices }.getOrNull().orEmpty()
+            val selectedVoice = if (voiceName.isNotBlank()) {
+                voices.firstOrNull { it.name == voiceName }
+            } else {
+                voices.filter { it.locale?.language?.equals("es", ignoreCase = true) == true }
+                    .sortedWith(
+                        compareByDescending<android.speech.tts.Voice> { !it.isNetworkConnectionRequired }
+                            .thenByDescending { it.quality }
+                    )
+                    .firstOrNull()
+            }
+            if (selectedVoice != null) {
+                runCatching { tts.voice = selectedVoice }
+            }
+        }
+    }
+
+    val speechRecognizer = remember(context) {
+        if (SpeechRecognizer.isRecognitionAvailable(context)) {
+            SpeechRecognizer.createSpeechRecognizer(context)
+        } else {
+            null
+        }
+    }
+
+    DisposableEffect(tts, speechRecognizer) {
+        onDispose {
+            tts.stop()
+            tts.shutdown()
+            runCatching { speechRecognizer?.destroy() }
+        }
+    }
+
+    fun beginDictation() {
+        val recognizer = speechRecognizer ?: return
+        baseInputBeforeDictation = inputText.trim()
+        recognizer.setRecognitionListener(object : RecognitionListener {
+            override fun onReadyForSpeech(params: Bundle?) {
+                isDictating = true
+                micAmplitude = 0.2f
+            }
+
+            override fun onBeginningOfSpeech() {}
+
+            override fun onRmsChanged(rmsdB: Float) {
+                micAmplitude = ((rmsdB + 2f) / 12f).coerceIn(0.08f, 1f)
+            }
+
+            override fun onBufferReceived(buffer: ByteArray?) {}
+
+            override fun onEndOfSpeech() {
+                isDictating = false
+                micAmplitude = 0f
+            }
+
+            override fun onError(error: Int) {
+                isDictating = false
+                micAmplitude = 0f
+            }
+
+            override fun onPartialResults(partialResults: Bundle?) {
+                val partial = partialResults
+                    ?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
+                    ?.firstOrNull()
+                    ?.trim()
+                    .orEmpty()
+                if (partial.isNotBlank()) {
+                    inputText = if (baseInputBeforeDictation.isBlank()) {
+                        partial
+                    } else {
+                        "$baseInputBeforeDictation $partial"
+                    }
+                }
+            }
+
+            override fun onResults(results: Bundle?) {
+                isDictating = false
+                micAmplitude = 0f
+                val spoken = results
+                    ?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
+                    ?.firstOrNull()
+                    ?.trim()
+                    .orEmpty()
+                if (spoken.isNotBlank()) {
+                    inputText = if (baseInputBeforeDictation.isBlank()) {
+                        spoken
+                    } else {
+                        "$baseInputBeforeDictation $spoken"
+                    }
+                }
+            }
+
+            override fun onEvent(eventType: Int, params: Bundle?) {}
+        })
+
+        val deviceLocale = Locale.getDefault()
+        val speechLocaleTag = if (deviceLocale.language.equals("es", ignoreCase = true)) {
+            deviceLocale.toLanguageTag()
+        } else {
+            "es-ES"
+        }
+
+        val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+            putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+            putExtra(RecognizerIntent.EXTRA_LANGUAGE, speechLocaleTag)
+            putExtra(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE, "es")
+            putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
+            putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1)
+        }
+        runCatching { recognizer.startListening(intent) }
+    }
+
+    val micPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        if (granted) {
+            beginDictation()
+        }
+    }
+
+    val photoPickerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.PickVisualMedia()
+    ) { uri: Uri? ->
+        if (uri != null) {
+            decodeUriToBitmap(context, uri)?.let { viewModel.attachImage(it) }
+        }
+    }
+
+    val takePictureLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.TakePicture()
+    ) { success ->
+        val uri = pendingCameraUri
+        if (success && uri != null) {
+            decodeUriToBitmap(context, uri)?.let { viewModel.attachImage(it) }
+        }
+        pendingCameraUri = null
+    }
+
+    fun launchCameraCapture() {
+        val cameraDir = File(context.cacheDir, "camera").apply { mkdirs() }
+        val photoFile = File(cameraDir, "noviq_capture_${System.currentTimeMillis()}.jpg")
+        val uri = FileProvider.getUriForFile(
+            context,
+            "${context.packageName}.fileprovider",
+            photoFile
+        )
+        pendingCameraUri = uri
+        takePictureLauncher.launch(uri)
+    }
+
+    val cameraPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        if (granted) {
+            launchCameraCapture()
+        }
+    }
+
+    val listState = rememberLazyListState()
+    val messages = (messagesState as? UiState.Success)?.data.orEmpty()
+
+    LaunchedEffect(messages.size, pendingUserMessage, streamingReply) {
+        val totalItems = messages.size +
+            (if (pendingUserMessage != null) 1 else 0) +
+            (if (streamingReply != null || isSending) 1 else 0)
+        if (totalItems > 0) {
+            listState.animateScrollToItem(totalItems - 1)
+        }
+    }
+
+    fun triggerSend() {
+        if (isSending || todayUsage.isTextLimitReached) return
+        if (inputText.isBlank() && attachedImage == null) return
+        val textToSend = inputText
+        inputText = ""
+        viewModel.sendMessage(textToSend)
+    }
+
+    Column(
+        modifier = modifier
+            .fillMaxSize()
+            .padding(horizontal = 16.dp),
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        Column(
+            modifier = Modifier
+                .widthIn(max = 760.dp)
+                .fillMaxSize()
+        ) {
+            // Gemini-inspired Clean Header: 3-line Hamburger Drawer, Brand & Subject, Quota & New Chat
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 6.dp, bottom = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    IconButton(
+                        onClick = onOpenDrawer,
+                        modifier = Modifier
+                            .minimumInteractiveComponentSize()
+                            .testTag("open_drawer_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Menu,
+                            contentDescription = "Abrir menú lateral e historial"
+                        )
+                    }
+                    NoviqLogoBadge(
+                        variant = visualVariant,
+                        iconStyle = iconStyle,
+                        isSelected = isSending,
+                        reduceMotion = reduceMotion,
+                        size = 34.dp,
+                        cornerRadius = 10.dp
+                    )
+                    Column(modifier = Modifier.padding(start = 6.dp)) {
+                        Text(
+                            text = "Noviq",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Text(
+                            text = "${selectedSubject.shortName} · ${if (deepReasoningEnabled) "Argon" else todayUsage.recommendedTextTier.displayName.substringBefore(" ")}",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                    }
+                }
+
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(2.dp)
+                ) {
+                    QuotaStatusPill(
+                        label = "5 h",
+                        remaining = todayUsage.remainingTextMessages,
+                        limit = todayUsage.windowTextLimit.toInt(),
+                        isWarning = todayUsage.remainingTextMessages <= 3
+                    )
+                    IconButton(
+                        onClick = { viewModel.startNewSession() },
+                        modifier = Modifier
+                            .minimumInteractiveComponentSize()
+                            .testTag("new_session_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.AddComment,
+                            contentDescription = "Nuevo chat"
+                        )
+                    }
+                }
+            }
+
+            // Notices
+            AnimatedVisibility(
+                visible = limitNotice != null || todayUsage.isTextLimitReached,
+                enter = fadeIn() + expandVertically(),
+                exit = fadeOut() + shrinkVertically()
+            ) {
+                Column {
+                    Spacer(modifier = Modifier.height(4.dp))
+                    QuotaLimitBanner(
+                        message = limitNotice ?: todayUsage.friendlyTextLimitMessage()
+                    )
+                }
+            }
+
+            AnimatedVisibility(
+                visible = bannerError != null,
+                enter = fadeIn() + expandVertically(),
+                exit = fadeOut() + shrinkVertically()
+            ) {
+                Column {
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Surface(
+                        shape = RoundedCornerShape(16.dp),
+                        color = MaterialTheme.colorScheme.errorContainer,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Text(
+                                text = bannerError.orEmpty(),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onErrorContainer,
+                                modifier = Modifier.weight(1f)
+                            )
+                            if (canRetryLastMessage) {
+                                TextButton(onClick = { viewModel.retryLastMessage() }) {
+                                    Text(
+                                        text = "Reintentar",
+                                        fontWeight = FontWeight.Bold,
+                                        color = MaterialTheme.colorScheme.onErrorContainer
+                                    )
+                                }
+                            }
+                            IconButton(onClick = { viewModel.dismissError() }) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Close,
+                                    contentDescription = "Cerrar aviso",
+                                    tint = MaterialTheme.colorScheme.onErrorContainer
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            AnimatedVisibility(
+                visible = copiedNotice || libraryNotice != null,
+                enter = fadeIn() + expandVertically(),
+                exit = fadeOut() + shrinkVertically(),
+                modifier = Modifier.align(Alignment.CenterHorizontally)
+            ) {
+                Surface(
+                    shape = RoundedCornerShape(50),
+                    color = MaterialTheme.colorScheme.secondaryContainer,
+                    modifier = Modifier.padding(top = 6.dp)
+                ) {
+                    Text(
+                        text = libraryNotice ?: "Explicación copiada al portapapeles",
+                        style = MaterialTheme.typography.labelSmall,
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp)
+                    )
+                }
+            }
+
+            // Main Conversation Thread or Dynamic Generative Neon Welcome
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth()
+            ) {
+                val showEmpty = messages.isEmpty() && pendingUserMessage == null && streamingReply == null && !isSending
+                AnimatedContent(
+                    targetState = showEmpty,
+                    transitionSpec = {
+                        if (reduceMotion) {
+                            fadeIn(tween(0)) togetherWith fadeOut(tween(0))
+                        } else {
+                            fadeIn(tween(260)) togetherWith fadeOut(tween(180))
+                        }
+                    },
+                    label = "chat_empty_transition"
+                ) { empty ->
+                    if (empty) {
+                        StudyWelcomeZone(
+                            dynamicWelcome = dynamicWelcome,
+                            selectedSubject = selectedSubject,
+                            visualVariant = visualVariant,
+                            iconStyle = iconStyle,
+                            reduceMotion = reduceMotion,
+                            onRefreshWelcome = { viewModel.refreshDynamicWelcome() },
+                            onSelectSubject = { viewModel.selectSubject(it) },
+                            onTopicSelected = { topic -> viewModel.sendMessage(topic) },
+                            onCreateDiagram = {
+                                val seedTopic = dynamicWelcome.suggestions.firstOrNull()
+                                    ?: selectedSubject.sampleTopics.firstOrNull()
+                                    ?: selectedSubject.displayName
+                                onCreateDiagramFromChat("Esquema educativo claro para secundaria sobre: $seedTopic")
+                            },
+                            onOpenVoiceMode = onOpenVoiceMode
+                        )
+                    } else {
+                        LazyColumn(
+                            state = listState,
+                            contentPadding = PaddingValues(vertical = 12.dp),
+                            verticalArrangement = Arrangement.spacedBy(12.dp),
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .testTag("chat_messages_list")
+                        ) {
+                            items(messages, key = { it.id.ifBlank { it.hashCode().toString() } }) { message ->
+                                Box(modifier = if (reduceMotion) Modifier else Modifier.animateItem()) {
+                                    MessageBubble(
+                                        message = message,
+                                        onCopy = {
+                                            clipboard.setText(AnnotatedString(message.content))
+                                            copiedNotice = true
+                                        },
+                                        onSpeak = {
+                                            if (ttsReady) {
+                                                tts.speak(
+                                                    message.content.replace("*", ""),
+                                                    TextToSpeech.QUEUE_FLUSH,
+                                                    null,
+                                                    "chat_msg_${message.id}"
+                                                )
+                                            }
+                                        },
+                                        onSaveToLibrary = {
+                                            viewModel.saveMessageToLibrary(message)
+                                        },
+                                        onCreateDiagram = {
+                                            val compactTopic = message.content
+                                                .lineSequence()
+                                                .firstOrNull { it.isNotBlank() }
+                                                ?.replace("*", "")
+                                                ?.replace("#", "")
+                                                ?.trim()
+                                                ?.take(120)
+                                                ?: selectedSubject.displayName
+                                            onCreateDiagramFromChat(
+                                                "Esquema visual educativo (${selectedSubject.displayName}): $compactTopic"
+                                            )
+                                        }
+                                    )
+                                }
+                            }
+
+                            pendingUserMessage?.let { optimisticPrompt ->
+                                item(key = "pending_user_bubble") {
+                                    MessageBubble(
+                                        message = StudyMessage(
+                                            id = "pending_user",
+                                            sender = MessageSender.USER.name,
+                                            content = optimisticPrompt,
+                                            pedagogicalMode = selectedMode.name
+                                        ),
+                                        onCopy = {},
+                                        onSpeak = {},
+                                        onSaveToLibrary = {},
+                                        onCreateDiagram = {}
+                                    )
+                                }
+                            }
+
+                            if (streamingReply != null || isSending) {
+                                item(key = "streaming_bubble") {
+                                    StreamingTutorBubble(
+                                        text = streamingReply ?: "Pensando para guiarte paso a paso…",
+                                        visualVariant = visualVariant,
+                                        iconStyle = iconStyle,
+                                        reduceMotion = reduceMotion
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Discrete Pedagogical Quick Access Chips
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState())
+                    .padding(bottom = 6.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                listOf(
+                    PedagogicalMode.STEP_BY_STEP,
+                    PedagogicalMode.HINT,
+                    PedagogicalMode.REASONING_CHECK
+                ).forEach { mode ->
+                    val icon = when (mode) {
+                        PedagogicalMode.STEP_BY_STEP -> Icons.Rounded.School
+                        PedagogicalMode.HINT -> Icons.Rounded.Lightbulb
+                        else -> Icons.Rounded.Psychology
+                    }
+                    val isSelected = selectedMode == mode
+                    val chipScale by animateFloatAsState(
+                        targetValue = if (isSelected && !reduceMotion) 1.04f else 1f,
+                        animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy),
+                        label = "mode_chip_scale"
+                    )
+                    FilterChip(
+                        selected = isSelected,
+                        onClick = { viewModel.selectPedagogicalMode(mode) },
+                        leadingIcon = {
+                            Icon(
+                                imageVector = icon,
+                                contentDescription = null,
+                                modifier = Modifier.size(16.dp)
+                            )
+                        },
+                        label = {
+                            Text(mode.label, style = MaterialTheme.typography.labelMedium)
+                        },
+                        modifier = Modifier
+                            .scale(chipScale)
+                            .testTag("mode_chip_${mode.name.lowercase()}")
+                    )
+                }
+                FilterChip(
+                    selected = deepReasoningEnabled,
+                    onClick = { viewModel.toggleDeepReasoning() },
+                    leadingIcon = {
+                        Icon(
+                            imageVector = Icons.Rounded.AutoAwesome,
+                            contentDescription = null,
+                            modifier = Modifier.size(16.dp)
+                        )
+                    },
+                    label = {
+                        Text("Profundo", style = MaterialTheme.typography.labelMedium)
+                    },
+                    modifier = Modifier.testTag("deep_reasoning_chip")
+                )
+            }
+
+            // Attached Image Preview
+            AnimatedVisibility(
+                visible = attachedImage != null,
+                enter = fadeIn() + expandVertically(),
+                exit = fadeOut() + shrinkVertically()
+            ) {
+                attachedImage?.let { bmp ->
+                    SoftReliefSurface(
+                        shape = RoundedCornerShape(16.dp),
+                        elevation = 2.dp,
+                        showTexture = false,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(bottom = 8.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Image(
+                                bitmap = bmp.asImageBitmap(),
+                                contentDescription = "Imagen de ejercicio adjunta",
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier
+                                    .size(52.dp)
+                                    .clip(RoundedCornerShape(10.dp))
+                            )
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = "Ejercicio adjunto listo",
+                                    style = MaterialTheme.typography.labelLarge,
+                                    fontWeight = FontWeight.Bold
+                                )
+                                Text(
+                                    text = "Noviq analizará tu foto paso a paso",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            IconButton(onClick = { viewModel.clearAttachment() }) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Close,
+                                    contentDescription = "Quitar imagen adjunta"
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Material 3 Liquid Glass Composer: Camera, Animated Mic & Animated Send
+            val canSend = !isSending && !todayUsage.isTextLimitReached && (inputText.isNotBlank() || attachedImage != null)
+            val sendButtonState = when {
+                isSending -> SendButtonVisualState.SENDING
+                canSend -> SendButtonVisualState.READY
+                else -> SendButtonVisualState.IDLE
+            }
+            val sendContainerColor by animateColorAsState(
+                targetValue = when (sendButtonState) {
+                    SendButtonVisualState.READY -> MaterialTheme.colorScheme.primary
+                    SendButtonVisualState.SENDING -> MaterialTheme.colorScheme.primaryContainer
+                    SendButtonVisualState.IDLE -> MaterialTheme.colorScheme.surfaceVariant
+                },
+                animationSpec = if (reduceMotion) tween(0) else tween(220),
+                label = "send_container_color"
+            )
+            val sendScale by animateFloatAsState(
+                targetValue = if (sendButtonState == SendButtonVisualState.READY && !reduceMotion) 1.06f else 1f,
+                animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy),
+                label = "send_scale"
+            )
+
+            SoftReliefSurface(
+                shape = RoundedCornerShape(28.dp),
+                elevation = 5.dp,
+                showTexture = false,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(bottom = 10.dp)
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.Bottom,
+                    horizontalArrangement = Arrangement.spacedBy(2.dp)
+                ) {
+                    IconButton(
+                        onClick = { showMediaSheet = true },
+                        enabled = !isSending && !todayUsage.isTextLimitReached,
+                        modifier = Modifier
+                            .minimumInteractiveComponentSize()
+                            .testTag("attach_image_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.PhotoCamera,
+                            contentDescription = "Tomar foto o adjuntar ejercicio"
+                        )
+                    }
+
+                    AnimatedDictateMicButton(
+                        isDictating = isDictating,
+                        amplitude = micAmplitude,
+                        reduceMotion = reduceMotion,
+                        enabled = !isSending && !todayUsage.isTextLimitReached,
+                        onClick = {
+                            if (speechRecognizer == null) {
+                                onOpenVoiceMode()
+                            } else if (isDictating) {
+                                speechRecognizer.stopListening()
+                                isDictating = false
+                                micAmplitude = 0f
+                            } else {
+                                val granted = ContextCompat.checkSelfPermission(
+                                    context,
+                                    Manifest.permission.RECORD_AUDIO
+                                ) == PackageManager.PERMISSION_GRANTED
+                                if (granted) {
+                                    beginDictation()
+                                } else {
+                                    micPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+                                }
+                            }
+                        }
+                    )
+
+                    OutlinedTextField(
+                        value = inputText,
+                        onValueChange = { inputText = it },
+                        placeholder = {
+                            Text(
+                                text = when {
+                                    todayUsage.isTextLimitReached -> "Límite diario completado"
+                                    isDictating -> "Escuchando tu voz…"
+                                    else -> stringResource(R.string.chat_input_hint)
+                                },
+                                style = MaterialTheme.typography.bodyMedium,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        },
+                        enabled = !todayUsage.isTextLimitReached,
+                        maxLines = 4,
+                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
+                        keyboardActions = KeyboardActions(onSend = { triggerSend() }),
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedBorderColor = Color.Transparent,
+                            unfocusedBorderColor = Color.Transparent,
+                            disabledBorderColor = Color.Transparent
+                        ),
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("chat_input_field")
+                    )
+
+                    Surface(
+                        shape = CircleShape,
+                        color = sendContainerColor,
+                        modifier = Modifier
+                            .padding(end = 2.dp, bottom = 2.dp)
+                            .scale(sendScale)
+                            .size(48.dp)
+                    ) {
+                        IconButton(
+                            onClick = { triggerSend() },
+                            enabled = canSend,
+                            modifier = Modifier.testTag("send_message_button")
+                        ) {
+                            AnimatedContent(
+                                targetState = sendButtonState,
+                                transitionSpec = {
+                                    if (reduceMotion) {
+                                        fadeIn(tween(0)) togetherWith fadeOut(tween(0))
+                                    } else {
+                                        (fadeIn(tween(180)) + scaleIn(initialScale = 0.72f)) togetherWith
+                                            (fadeOut(tween(140)) + scaleOut(targetScale = 0.72f))
+                                    }
+                                },
+                                label = "send_icon_morph"
+                            ) { state ->
+                                when (state) {
+                                    SendButtonVisualState.SENDING -> CircularProgressIndicator(
+                                        modifier = Modifier.size(20.dp),
+                                        strokeWidth = 2.2.dp,
+                                        color = MaterialTheme.colorScheme.onPrimaryContainer
+                                    )
+
+                                    SendButtonVisualState.READY -> Icon(
+                                        imageVector = Icons.AutoMirrored.Rounded.Send,
+                                        contentDescription = "Enviar consulta a Noviq",
+                                        tint = MaterialTheme.colorScheme.onPrimary
+                                    )
+
+                                    SendButtonVisualState.IDLE -> Icon(
+                                        imageVector = Icons.Rounded.AutoAwesome,
+                                        contentDescription = "Escribe para enviar",
+                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.size(20.dp)
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    if (showMediaSheet) {
+        ModalBottomSheet(onDismissRequest = { showMediaSheet = false }) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 20.dp, vertical = 12.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Text(
+                    text = "Adjuntar imagen de estudio",
+                    style = MaterialTheme.typography.titleLarge,
+                    fontWeight = FontWeight.Bold
+                )
+                Text(
+                    text = "Toma una foto de tu cuaderno o elige una imagen para resolverla paso a paso.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Surface(
+                    shape = RoundedCornerShape(18.dp),
+                    color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.6f),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable {
+                            showMediaSheet = false
+                            val granted = ContextCompat.checkSelfPermission(
+                                context,
+                                Manifest.permission.CAMERA
+                            ) == PackageManager.PERMISSION_GRANTED
+                            if (granted) {
+                                launchCameraCapture()
+                            } else {
+                                cameraPermissionLauncher.launch(Manifest.permission.CAMERA)
+                            }
+                        }
+                ) {
+                    Row(
+                        modifier = Modifier.padding(16.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.PhotoCamera,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary
+                        )
+                        Column {
+                            Text("Tomar foto con cámara", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                            Text("Captura ejercicios, apuntes o gráficos en vivo", style = MaterialTheme.typography.bodySmall)
+                        }
+                    }
+                }
+                Surface(
+                    shape = RoundedCornerShape(18.dp),
+                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.65f),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable {
+                            showMediaSheet = false
+                            photoPickerLauncher.launch(
+                                PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                            )
+                        }
+                ) {
+                    Row(
+                        modifier = Modifier.padding(16.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.PhotoLibrary,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary
+                        )
+                        Column {
+                            Text("Elegir desde galería", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                            Text("Selector seguro sin permisos amplios", style = MaterialTheme.typography.bodySmall)
+                        }
+                    }
+                }
+                Spacer(modifier = Modifier.height(16.dp))
+            }
+        }
+    }
+}
+
+@Composable
+private fun AnimatedDictateMicButton(
+    isDictating: Boolean,
+    amplitude: Float,
+    reduceMotion: Boolean,
+    enabled: Boolean,
+    onClick: () -> Unit
+) {
+    val pulse = if (isDictating && !reduceMotion) {
+        val transition = rememberInfiniteTransition(label = "mic_dictation_pulse")
+        val value by transition.animateFloat(
+            initialValue = 0f,
+            targetValue = 1f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(900, easing = FastOutSlowInEasing),
+                repeatMode = RepeatMode.Reverse
+            ),
+            label = "mic_pulse_progress"
+        )
+        value
+    } else {
+        0f
+    }
+
+    val micScale by animateFloatAsState(
+        targetValue = if (isDictating && !reduceMotion) (1.06f + amplitude * 0.14f) else 1f,
+        animationSpec = tween(140),
+        label = "mic_icon_scale"
+    )
+    val micBg by animateColorAsState(
+        targetValue = if (isDictating) {
+            MaterialTheme.colorScheme.errorContainer
+        } else {
+            Color.Transparent
+        },
+        animationSpec = tween(180),
+        label = "mic_bg_color"
+    )
+    val ringColor = MaterialTheme.colorScheme.error
+
+    Box(
+        contentAlignment = Alignment.Center,
+        modifier = Modifier.size(48.dp)
+    ) {
+        if (isDictating) {
+            Canvas(modifier = Modifier.fillMaxSize()) {
+                val r1 = (size.minDimension / 2f) * (0.72f + pulse * 0.18f + amplitude * 0.10f)
+                val r2 = (size.minDimension / 2f) * (0.86f + pulse * 0.12f)
+                drawCircle(
+                    color = ringColor.copy(alpha = 0.24f + amplitude * 0.20f),
+                    radius = r1
+                )
+                drawCircle(
+                    color = ringColor.copy(alpha = 0.48f - pulse * 0.25f),
+                    radius = r2,
+                    style = Stroke(width = 2.dp.toPx())
+                )
+            }
+        }
+
+        Surface(
+            shape = CircleShape,
+            color = micBg,
+            modifier = Modifier
+                .size(44.dp)
+                .scale(micScale)
+        ) {
+            IconButton(
+                onClick = onClick,
+                enabled = enabled,
+                modifier = Modifier
+                    .minimumInteractiveComponentSize()
+                    .testTag("dictate_input_button")
+            ) {
+                Icon(
+                    imageVector = if (isDictating) Icons.Rounded.Stop else Icons.Rounded.Mic,
+                    contentDescription = if (isDictating) "Detener dictado" else "Dictar duda por voz",
+                    tint = if (isDictating) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        }
+    }
+}
+
+private enum class SendButtonVisualState {
+    IDLE,
+    READY,
+    SENDING
+}
+
+@Composable
+private fun StudyWelcomeZone(
+    dynamicWelcome: DynamicWelcomeContent,
+    selectedSubject: SubjectArea,
+    visualVariant: VisualVariant,
+    iconStyle: IconMonochromeStyle,
+    reduceMotion: Boolean,
+    onRefreshWelcome: () -> Unit,
+    onSelectSubject: (SubjectArea) -> Unit,
+    onTopicSelected: (String) -> Unit,
+    onCreateDiagram: () -> Unit,
+    onOpenVoiceMode: () -> Unit
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState())
+            .padding(vertical = 12.dp),
+        verticalArrangement = Arrangement.Center,
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        BreathingNoviqLogo(
+            variant = visualVariant,
+            iconStyle = iconStyle,
+            reduceMotion = reduceMotion,
+            size = 76.dp,
+            cornerRadius = 22.dp
+        )
+
+        Spacer(modifier = Modifier.height(6.dp))
+
+        AnimatedContent(
+            targetState = dynamicWelcome,
+            transitionSpec = {
+                if (reduceMotion) {
+                    fadeIn(tween(0)) togetherWith fadeOut(tween(0))
+                } else {
+                    fadeIn(tween(320)) togetherWith fadeOut(tween(180))
+                }
+            },
+            label = "dynamic_welcome_text"
+        ) { welcome ->
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Text(
+                    text = welcome.greeting,
+                    style = MaterialTheme.typography.headlineMedium,
+                    fontWeight = FontWeight.Bold,
+                    textAlign = TextAlign.Center
+                )
+                Spacer(modifier = Modifier.height(4.dp))
+                Text(
+                    text = welcome.subtitle,
+                    style = MaterialTheme.typography.bodyLarge,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    textAlign = TextAlign.Center
+                )
+            }
+        }
+
+        Spacer(modifier = Modifier.height(10.dp))
+
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            GeminiAttributionPill()
+            IconButton(
+                onClick = onRefreshWelcome,
+                modifier = Modifier.size(34.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Refresh,
+                    contentDescription = "Renovar saludo e ideas",
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(18.dp)
+                )
+            }
+        }
+
+        Spacer(modifier = Modifier.height(14.dp))
+
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally)
+        ) {
+            SubjectArea.entries.forEach { subject ->
+                val selected = selectedSubject == subject
+                FilterChip(
+                    selected = selected,
+                    onClick = { onSelectSubject(subject) },
+                    label = { Text(subject.displayName, style = MaterialTheme.typography.labelMedium) },
+                    modifier = Modifier.testTag("subject_chip_${subject.name.lowercase()}")
+                )
+            }
+        }
+
+        Spacer(modifier = Modifier.height(14.dp))
+
+        SoftReliefSurface(
+            shape = RoundedCornerShape(24.dp),
+            elevation = 4.dp,
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Column(
+                modifier = Modifier.padding(18.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Text(
+                    text = "Ideas dinámicas en ${selectedSubject.displayName}",
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.primary
+                )
+
+                dynamicWelcome.suggestions.take(3).forEach { topic ->
+                    Surface(
+                        shape = RoundedCornerShape(14.dp),
+                        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.62f),
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable {
+                                onTopicSelected("Hola Noviq, ayúdame a comprender paso a paso: $topic")
+                            }
+                    ) {
+                        Text(
+                            text = topic,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 11.dp)
+                        )
+                    }
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    TextButton(onClick = onCreateDiagram) {
+                        Icon(
+                            imageVector = Icons.Rounded.Image,
+                            contentDescription = null,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Spacer(Modifier.size(6.dp))
+                        Text("Crear esquema")
+                    }
+                    TextButton(onClick = onOpenVoiceMode) {
+                        Icon(
+                            imageVector = Icons.Rounded.RecordVoiceOver,
+                            contentDescription = null,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Spacer(Modifier.size(6.dp))
+                        Text("Voz en vivo")
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun MessageBubble(
+    message: StudyMessage,
+    onCopy: () -> Unit,
+    onSpeak: () -> Unit,
+    onSaveToLibrary: () -> Unit,
+    onCreateDiagram: () -> Unit
+) {
+    val isUser = MessageSender.fromRaw(message.sender) == MessageSender.USER
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = if (isUser) Arrangement.End else Arrangement.Start
+    ) {
+        val bubbleShape = RoundedCornerShape(
+            topStart = 22.dp,
+            topEnd = 22.dp,
+            bottomStart = if (isUser) 22.dp else 6.dp,
+            bottomEnd = if (isUser) 6.dp else 22.dp
+        )
+        SoftReliefSurface(
+            shape = bubbleShape,
+            containerColor = if (isUser) {
+                MaterialTheme.colorScheme.primaryContainer
+            } else {
+                MaterialTheme.colorScheme.surface
+            },
+            elevation = if (isUser) 1.dp else 3.dp,
+            showTexture = !isUser,
+            modifier = Modifier.widthIn(max = 580.dp)
+        ) {
+            Column(
+                modifier = Modifier.padding(14.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = if (isUser) "Tú" else "Noviq · ${PedagogicalMode.fromRaw(message.pedagogicalMode).label}",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = if (isUser) {
+                            MaterialTheme.colorScheme.onPrimaryContainer
+                        } else {
+                            MaterialTheme.colorScheme.primary
+                        },
+                        fontWeight = FontWeight.Bold
+                    )
+                    if (!isUser) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                            IconButton(
+                                onClick = onSaveToLibrary,
+                                modifier = Modifier.size(32.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.BookmarkAdd,
+                                    contentDescription = "Guardar en Biblioteca",
+                                    modifier = Modifier.size(18.dp),
+                                    tint = MaterialTheme.colorScheme.primary
+                                )
+                            }
+                            IconButton(
+                                onClick = onSpeak,
+                                modifier = Modifier.size(32.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.VolumeUp,
+                                    contentDescription = "Escuchar explicación",
+                                    modifier = Modifier.size(18.dp),
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            IconButton(
+                                onClick = onCopy,
+                                modifier = Modifier.size(32.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.ContentCopy,
+                                    contentDescription = "Copiar texto",
+                                    modifier = Modifier.size(16.dp),
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+                    }
+                }
+
+                if (message.hasImageAttachment && isUser) {
+                    Surface(
+                        shape = RoundedCornerShape(10.dp),
+                        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.55f)
+                    ) {
+                        Text(
+                            text = "Imagen de ejercicio adjunta",
+                            style = MaterialTheme.typography.labelSmall,
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                        )
+                    }
+                }
+
+                if (isUser) {
+                    Text(
+                        text = message.content,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onPrimaryContainer
+                    )
+                } else {
+                    StudyRichText(
+                        markdown = message.content,
+                        textColor = MaterialTheme.colorScheme.onSurface,
+                        accentColor = MaterialTheme.colorScheme.primary
+                    )
+                }
+
+                if (!isUser) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.End
+                    ) {
+                        TextButton(
+                            onClick = onCreateDiagram,
+                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 2.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.AddPhotoAlternate,
+                                contentDescription = null,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Spacer(Modifier.width(5.dp))
+                            Text(
+                                text = "Crear esquema visual",
+                                style = MaterialTheme.typography.labelMedium
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun StreamingTutorBubble(
+    text: String,
+    visualVariant: VisualVariant,
+    iconStyle: IconMonochromeStyle,
+    reduceMotion: Boolean
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.Start
+    ) {
+        SoftReliefSurface(
+            shape = RoundedCornerShape(topStart = 22.dp, topEnd = 22.dp, bottomEnd = 22.dp, bottomStart = 6.dp),
+            elevation = 3.dp,
+            modifier = Modifier.widthIn(max = 580.dp)
+        ) {
+            Column(
+                modifier = Modifier.padding(14.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    BreathingNoviqLogo(
+                        variant = visualVariant,
+                        iconStyle = iconStyle,
+                        reduceMotion = reduceMotion,
+                        isThinking = true,
+                        size = 24.dp,
+                        cornerRadius = 7.dp
+                    )
+                    Text(
+                        text = "Noviq está razonando…",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.primary,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                }
+                StudyRichText(
+                    markdown = text,
+                    textColor = MaterialTheme.colorScheme.onSurface,
+                    accentColor = MaterialTheme.colorScheme.primary
+                )
+            }
+        }
+    }
+}
+
+private fun decodeUriToBitmap(context: Context, uri: Uri): Bitmap? {
+    return try {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            val source = ImageDecoder.createSource(context.contentResolver, uri)
+            ImageDecoder.decodeBitmap(source) { decoder, _, _ ->
+                decoder.isMutableRequired = true
+            }
+        } else {
+            @Suppress("DEPRECATION")
+            MediaStore.Images.Media.getBitmap(context.contentResolver, uri)
+        }
+    } catch (_: Exception) {
+        null
+    }
+}

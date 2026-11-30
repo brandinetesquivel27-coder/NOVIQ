@@ -1,0 +1,353 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global safety net: deny everything by default
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // --- GLOBAL HELPERS ---
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidDateKey(dateKey) {
+      return dateKey is string && dateKey.size() == 10 && dateKey.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$');
+    }
+
+    function isValidWeekKey(weekKey) {
+      return weekKey is string && weekKey.size() == 8 && weekKey.matches('^[0-9]{4}-W[0-9]{2}$');
+    }
+
+    function isValidSubject(subject) {
+      return subject in ['MATEMATICA', 'CIENCIA_TECNOLOGIA', 'FISICA', 'COMUNICACION'];
+    }
+
+    // --- ENTITY VALIDATION HELPERS ---
+    function isValidUserProfile(data, userId) {
+      return data.userId is string && data.userId == userId &&
+             data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 60 &&
+             data.gradeLevel is string && data.gradeLevel.size() >= 1 && data.gradeLevel.size() <= 40 &&
+             data.preferredSubject is string && isValidSubject(data.preferredSubject) &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidDailyUsage(data, userId, dateKey) {
+      return data.userId is string && data.userId == userId &&
+             data.dateKey is string && data.dateKey == dateKey &&
+             data.dailyTextLimit is int && data.dailyTextLimit == 30 &&
+             data.dailyVoiceLimit is int && data.dailyVoiceLimit == 15 &&
+             data.textMessagesUsed is int && data.textMessagesUsed >= 0 && data.textMessagesUsed <= data.dailyTextLimit &&
+             data.voiceTurnsUsed is int && data.voiceTurnsUsed >= 0 && data.voiceTurnsUsed <= data.dailyVoiceLimit &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidQuotaWindowState(data, userId) {
+      return data.userId is string && data.userId == userId &&
+             data.windowStartMillis is int && data.windowStartMillis >= 0 && data.windowStartMillis <= request.time.toMillis() + 60000 &&
+             data.windowTextLimit is int && data.windowTextLimit == 12 &&
+             data.windowVoiceLimit is int && data.windowVoiceLimit == 6 &&
+             data.windowTextUsed is int && data.windowTextUsed >= 0 && data.windowTextUsed <= data.windowTextLimit &&
+             data.windowVoiceUsed is int && data.windowVoiceUsed >= 0 && data.windowVoiceUsed <= data.windowVoiceLimit &&
+             isValidDateKey(data.dateKey) &&
+             data.dailyTextLimit is int && data.dailyTextLimit == 30 &&
+             data.dailyVoiceLimit is int && data.dailyVoiceLimit == 15 &&
+             data.dailyTextUsed is int && data.dailyTextUsed >= 0 && data.dailyTextUsed <= data.dailyTextLimit &&
+             data.dailyVoiceUsed is int && data.dailyVoiceUsed >= 0 && data.dailyVoiceUsed <= data.dailyVoiceLimit &&
+             isValidWeekKey(data.weekKey) &&
+             data.weeklyTextLimit is int && data.weeklyTextLimit == 140 &&
+             data.weeklyVoiceLimit is int && data.weeklyVoiceLimit == 70 &&
+             data.weeklyTextUsed is int && data.weeklyTextUsed >= 0 && data.weeklyTextUsed <= data.weeklyTextLimit &&
+             data.weeklyVoiceUsed is int && data.weeklyVoiceUsed >= 0 && data.weeklyVoiceUsed <= data.weeklyVoiceLimit &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidStudyDayStats(data, userId, dateKey) {
+      return data.userId is string && data.userId == userId &&
+             data.dateKey is string && data.dateKey == dateKey &&
+             data.mathSeconds is int && data.mathSeconds >= 0 && data.mathSeconds <= 86400 &&
+             data.scienceSeconds is int && data.scienceSeconds >= 0 && data.scienceSeconds <= 86400 &&
+             data.physicsSeconds is int && data.physicsSeconds >= 0 && data.physicsSeconds <= 86400 &&
+             data.communicationSeconds is int && data.communicationSeconds >= 0 && data.communicationSeconds <= 86400 &&
+             data.messagesCount is int && data.messagesCount >= 0 && data.messagesCount <= 5000 &&
+             data.voiceTurnsCount is int && data.voiceTurnsCount >= 0 && data.voiceTurnsCount <= 2000 &&
+             data.diagramsCreatedCount is int && data.diagramsCreatedCount >= 0 && data.diagramsCreatedCount <= 500 &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidStudySession(data, userId) {
+      return data.userId is string && data.userId == userId &&
+             data.title is string && data.title.size() >= 1 && data.title.size() <= 80 &&
+             data.subject is string && isValidSubject(data.subject) &&
+             data.mode is string && data.mode in ['TEXT', 'VOICE'] &&
+             data.messageCount is int && data.messageCount >= 0 && data.messageCount <= 500 &&
+             data.lastPreview is string && data.lastPreview.size() <= 240 &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidStudyMessage(data, userId) {
+      return data.userId is string && data.userId == userId &&
+             data.sender is string && data.sender in ['USER', 'TUTOR'] &&
+             data.content is string && data.content.size() >= 1 && data.content.size() <= 8000 &&
+             data.pedagogicalMode is string && data.pedagogicalMode in ['STEP_BY_STEP', 'HINT', 'REASONING_CHECK', 'VOICE_TURN', 'GENERAL'] &&
+             data.hasImageAttachment is bool &&
+             data.createdAt is timestamp && data.createdAt <= request.time;
+    }
+
+    function isValidLibraryItem(data, userId) {
+      return data.userId is string && data.userId == userId &&
+             data.title is string && data.title.size() >= 1 && data.title.size() <= 100 &&
+             data.content is string && data.content.size() >= 1 && data.content.size() <= 4000 &&
+             data.subject is string && isValidSubject(data.subject) &&
+             data.sourceSessionId is string && data.sourceSessionId.size() <= 128 &&
+             data.createdAt is timestamp && data.createdAt <= request.time;
+    }
+
+    // --- COLLECTION RULES ---
+    match /users/{userId} {
+      allow get: if isOwner(userId) && isValidId(userId);
+      allow list: if false;
+
+      allow create: if isOwner(userId) &&
+                       isValidId(userId) &&
+                       incoming().keys().hasAll(['userId', 'displayName', 'gradeLevel', 'preferredSubject', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['userId', 'displayName', 'gradeLevel', 'preferredSubject', 'createdAt', 'updatedAt']) &&
+                       isValidUserProfile(incoming(), userId);
+
+      allow update: if isOwner(userId) &&
+                       isValidId(userId) &&
+                       isValidUserProfile(incoming(), userId) &&
+                       incoming().userId == existing().userId &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'gradeLevel', 'preferredSubject', 'updatedAt']);
+
+      allow delete: if false;
+
+      // Per-user daily usage quota subcollection
+      match /daily_usage/{dateKey} {
+        allow get: if isOwner(userId) && isValidDateKey(dateKey);
+        allow list: if isOwner(userId);
+
+        allow create: if isOwner(userId) &&
+                         isValidDateKey(dateKey) &&
+                         incoming().keys().hasAll(['userId', 'dateKey', 'textMessagesUsed', 'voiceTurnsUsed', 'dailyTextLimit', 'dailyVoiceLimit', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['userId', 'dateKey', 'textMessagesUsed', 'voiceTurnsUsed', 'dailyTextLimit', 'dailyVoiceLimit', 'createdAt', 'updatedAt']) &&
+                         isValidDailyUsage(incoming(), userId, dateKey) &&
+                         incoming().textMessagesUsed <= 1 &&
+                         incoming().voiceTurnsUsed <= 1;
+
+        allow update: if isOwner(userId) &&
+                         isValidDateKey(dateKey) &&
+                         isValidDailyUsage(incoming(), userId, dateKey) &&
+                         incoming().userId == existing().userId &&
+                         incoming().dateKey == existing().dateKey &&
+                         incoming().dailyTextLimit == existing().dailyTextLimit &&
+                         incoming().dailyVoiceLimit == existing().dailyVoiceLimit &&
+                         incoming().createdAt == existing().createdAt &&
+                         incoming().textMessagesUsed >= existing().textMessagesUsed &&
+                         incoming().textMessagesUsed <= existing().textMessagesUsed + 1 &&
+                         incoming().voiceTurnsUsed >= existing().voiceTurnsUsed &&
+                         incoming().voiceTurnsUsed <= existing().voiceTurnsUsed + 1 &&
+                         incoming().diff(existing()).affectedKeys().hasOnly(['textMessagesUsed', 'voiceTurnsUsed', 'updatedAt']);
+
+        allow delete: if false;
+      }
+
+      // Per-user 5-hour rechargeable, daily, and weekly quota windows
+      match /quota_windows/{windowDocId} {
+        allow get: if isOwner(userId) && windowDocId == 'active';
+        allow list: if isOwner(userId);
+
+        allow create: if isOwner(userId) &&
+                         windowDocId == 'active' &&
+                         incoming().keys().hasAll([
+                           'userId', 'windowStartMillis', 'windowTextUsed', 'windowVoiceUsed',
+                           'windowTextLimit', 'windowVoiceLimit', 'dateKey', 'dailyTextUsed',
+                           'dailyVoiceUsed', 'dailyTextLimit', 'dailyVoiceLimit', 'weekKey',
+                           'weeklyTextUsed', 'weeklyVoiceUsed', 'weeklyTextLimit', 'weeklyVoiceLimit',
+                           'createdAt', 'updatedAt'
+                         ]) &&
+                         incoming().keys().hasOnly([
+                           'userId', 'windowStartMillis', 'windowTextUsed', 'windowVoiceUsed',
+                           'windowTextLimit', 'windowVoiceLimit', 'dateKey', 'dailyTextUsed',
+                           'dailyVoiceUsed', 'dailyTextLimit', 'dailyVoiceLimit', 'weekKey',
+                           'weeklyTextUsed', 'weeklyVoiceUsed', 'weeklyTextLimit', 'weeklyVoiceLimit',
+                           'createdAt', 'updatedAt'
+                         ]) &&
+                         isValidQuotaWindowState(incoming(), userId) &&
+                         incoming().windowTextUsed <= 1 &&
+                         incoming().windowVoiceUsed <= 1 &&
+                         incoming().dailyTextUsed <= 1 &&
+                         incoming().dailyVoiceUsed <= 1 &&
+                         incoming().weeklyTextUsed <= 1 &&
+                         incoming().weeklyVoiceUsed <= 1;
+
+        allow update: if isOwner(userId) &&
+                         windowDocId == 'active' &&
+                         isValidQuotaWindowState(incoming(), userId) &&
+                         incoming().userId == existing().userId &&
+                         incoming().createdAt == existing().createdAt &&
+                         incoming().windowTextLimit == existing().windowTextLimit &&
+                         incoming().windowVoiceLimit == existing().windowVoiceLimit &&
+                         incoming().dailyTextLimit == existing().dailyTextLimit &&
+                         incoming().dailyVoiceLimit == existing().dailyVoiceLimit &&
+                         incoming().weeklyTextLimit == existing().weeklyTextLimit &&
+                         incoming().weeklyVoiceLimit == existing().weeklyVoiceLimit &&
+                         (
+                           (incoming().windowStartMillis == existing().windowStartMillis &&
+                            incoming().windowTextUsed >= existing().windowTextUsed &&
+                            incoming().windowTextUsed <= existing().windowTextUsed + 1 &&
+                            incoming().windowVoiceUsed >= existing().windowVoiceUsed &&
+                            incoming().windowVoiceUsed <= existing().windowVoiceUsed + 1) ||
+                           (incoming().windowStartMillis >= existing().windowStartMillis + 18000000 &&
+                            incoming().windowTextUsed <= 1 &&
+                            incoming().windowVoiceUsed <= 1)
+                         ) &&
+                         (
+                           (incoming().dateKey == existing().dateKey &&
+                            incoming().dailyTextUsed >= existing().dailyTextUsed &&
+                            incoming().dailyTextUsed <= existing().dailyTextUsed + 1 &&
+                            incoming().dailyVoiceUsed >= existing().dailyVoiceUsed &&
+                            incoming().dailyVoiceUsed <= existing().dailyVoiceUsed + 1) ||
+                           (incoming().dateKey != existing().dateKey &&
+                            incoming().dailyTextUsed <= 1 &&
+                            incoming().dailyVoiceUsed <= 1)
+                         ) &&
+                         (
+                           (incoming().weekKey == existing().weekKey &&
+                            incoming().weeklyTextUsed >= existing().weeklyTextUsed &&
+                            incoming().weeklyTextUsed <= existing().weeklyTextUsed + 1 &&
+                            incoming().weeklyVoiceUsed >= existing().weeklyVoiceUsed &&
+                            incoming().weeklyVoiceUsed <= existing().weeklyVoiceUsed + 1) ||
+                           (incoming().weekKey != existing().weekKey &&
+                            incoming().weeklyTextUsed <= 1 &&
+                            incoming().weeklyVoiceUsed <= 1)
+                         ) &&
+                         incoming().diff(existing()).affectedKeys().hasOnly([
+                           'windowStartMillis', 'windowTextUsed', 'windowVoiceUsed',
+                           'dateKey', 'dailyTextUsed', 'dailyVoiceUsed',
+                           'weekKey', 'weeklyTextUsed', 'weeklyVoiceUsed',
+                           'updatedAt'
+                         ]);
+
+        allow delete: if false;
+      }
+
+      // Per-user daily study time & progress statistics by subject
+      match /study_stats/{dateKey} {
+        allow get: if isOwner(userId) && isValidDateKey(dateKey);
+        allow list: if isOwner(userId);
+
+        allow create: if isOwner(userId) &&
+                         isValidDateKey(dateKey) &&
+                         incoming().keys().hasAll([
+                           'userId', 'dateKey', 'mathSeconds', 'scienceSeconds',
+                           'physicsSeconds', 'communicationSeconds', 'messagesCount',
+                           'voiceTurnsCount', 'diagramsCreatedCount', 'createdAt', 'updatedAt'
+                         ]) &&
+                         incoming().keys().hasOnly([
+                           'userId', 'dateKey', 'mathSeconds', 'scienceSeconds',
+                           'physicsSeconds', 'communicationSeconds', 'messagesCount',
+                           'voiceTurnsCount', 'diagramsCreatedCount', 'createdAt', 'updatedAt'
+                         ]) &&
+                         isValidStudyDayStats(incoming(), userId, dateKey);
+
+        allow update: if isOwner(userId) &&
+                         isValidDateKey(dateKey) &&
+                         isValidStudyDayStats(incoming(), userId, dateKey) &&
+                         incoming().userId == existing().userId &&
+                         incoming().dateKey == existing().dateKey &&
+                         incoming().createdAt == existing().createdAt &&
+                         incoming().mathSeconds >= existing().mathSeconds &&
+                         incoming().scienceSeconds >= existing().scienceSeconds &&
+                         incoming().physicsSeconds >= existing().physicsSeconds &&
+                         incoming().communicationSeconds >= existing().communicationSeconds &&
+                         incoming().messagesCount >= existing().messagesCount &&
+                         incoming().voiceTurnsCount >= existing().voiceTurnsCount &&
+                         incoming().diagramsCreatedCount >= existing().diagramsCreatedCount &&
+                         incoming().diff(existing()).affectedKeys().hasOnly([
+                           'mathSeconds', 'scienceSeconds', 'physicsSeconds',
+                           'communicationSeconds', 'messagesCount', 'voiceTurnsCount',
+                           'diagramsCreatedCount', 'updatedAt'
+                         ]);
+
+        allow delete: if false;
+      }
+
+      // Student's study sessions
+      match /study_sessions/{sessionId} {
+        allow get: if isOwner(userId) && isValidId(sessionId);
+        allow list: if isOwner(userId);
+
+        allow create: if isOwner(userId) &&
+                         isValidId(sessionId) &&
+                         incoming().keys().hasAll(['userId', 'title', 'subject', 'mode', 'messageCount', 'lastPreview', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['userId', 'title', 'subject', 'mode', 'messageCount', 'lastPreview', 'createdAt', 'updatedAt']) &&
+                         isValidStudySession(incoming(), userId);
+
+        allow update: if isOwner(userId) &&
+                         isValidId(sessionId) &&
+                         isValidStudySession(incoming(), userId) &&
+                         incoming().userId == existing().userId &&
+                         incoming().mode == existing().mode &&
+                         incoming().createdAt == existing().createdAt &&
+                         incoming().diff(existing()).affectedKeys().hasOnly(['title', 'subject', 'messageCount', 'lastPreview', 'updatedAt']);
+
+        allow delete: if isOwner(userId) && isValidId(sessionId);
+
+        // Messages within a study session
+        match /messages/{messageId} {
+          allow get: if isOwner(userId) && isValidId(sessionId) && isValidId(messageId);
+          allow list: if isOwner(userId) && isValidId(sessionId);
+
+          allow create: if isOwner(userId) &&
+                           isValidId(sessionId) &&
+                           isValidId(messageId) &&
+                           exists(/databases/$(database)/documents/users/$(userId)/study_sessions/$(sessionId)) &&
+                           incoming().keys().hasAll(['userId', 'sender', 'content', 'pedagogicalMode', 'hasImageAttachment', 'createdAt']) &&
+                           incoming().keys().hasOnly(['userId', 'sender', 'content', 'pedagogicalMode', 'hasImageAttachment', 'createdAt']) &&
+                           isValidStudyMessage(incoming(), userId);
+
+          allow update: if false;
+          allow delete: if isOwner(userId) && isValidId(sessionId) && isValidId(messageId);
+        }
+      }
+
+      // Saved study library items
+      match /library_items/{itemId} {
+        allow get: if isOwner(userId) && isValidId(itemId);
+        allow list: if isOwner(userId);
+
+        allow create: if isOwner(userId) &&
+                         isValidId(itemId) &&
+                         incoming().keys().hasAll(['userId', 'title', 'content', 'subject', 'sourceSessionId', 'createdAt']) &&
+                         incoming().keys().hasOnly(['userId', 'title', 'content', 'subject', 'sourceSessionId', 'createdAt']) &&
+                         isValidLibraryItem(incoming(), userId);
+
+        allow update: if false;
+        allow delete: if isOwner(userId) && isValidId(itemId);
+      }
+    }
+  }
+}

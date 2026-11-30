@@ -1,0 +1,486 @@
+package com.example.data.remote
+
+import android.graphics.Bitmap
+import android.util.Log
+import com.example.data.model.AutoModelTier
+import com.example.data.model.MessageSender
+import com.example.data.model.PedagogicalMode
+import com.example.data.model.SubjectArea
+import com.google.firebase.Firebase
+import com.google.firebase.ai.ai
+import com.google.firebase.ai.type.Content
+import com.google.firebase.ai.type.QuotaExceededException as AiQuotaExceededException
+import com.google.firebase.ai.type.Schema
+import com.google.firebase.ai.type.content
+import com.google.firebase.ai.type.generationConfig
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.TimeoutCancellationException
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeout
+import org.json.JSONObject
+
+private const val TAG = "FirebaseAiTutorGateway"
+private const val PRIMARY_MODEL_NAME = "gemini-3.8-flash"
+private const val FAST_FALLBACK_MODEL_NAME = "gemini-3.5-flash-lite"
+private const val DEEP_REASONING_MODEL_NAME = "gemini-4-argon"
+private const val FIRST_TOKEN_TIMEOUT_MS = 22_000L
+private const val STREAM_TOTAL_TIMEOUT_MS = 58_000L
+private const val FALLBACK_TIMEOUT_MS = 35_000L
+private const val WELCOME_TIMEOUT_MS = 12_000L
+
+private class FirstTokenTimeoutException : CancellationException("First token timed out")
+
+class FirebaseAiTutorGateway : TutorGateway {
+
+    private val primaryModel by lazy {
+        Firebase.ai.generativeModel(
+            modelName = PRIMARY_MODEL_NAME,
+            generationConfig = generationConfig {
+                temperature = 0.70f
+                topP = 0.92f
+                maxOutputTokens = 1600
+            },
+            systemInstruction = content {
+                text(buildBaseSystemInstruction())
+            }
+        )
+    }
+
+    private val deepReasoningModel by lazy {
+        Firebase.ai.generativeModel(
+            modelName = DEEP_REASONING_MODEL_NAME,
+            generationConfig = generationConfig {
+                temperature = 0.58f
+                topP = 0.90f
+                maxOutputTokens = 2200
+            },
+            systemInstruction = content {
+                text(buildBaseSystemInstruction())
+            }
+        )
+    }
+
+    private val fastFallbackModel by lazy {
+        Firebase.ai.generativeModel(
+            modelName = FAST_FALLBACK_MODEL_NAME,
+            generationConfig = generationConfig {
+                temperature = 0.70f
+                topP = 0.92f
+                maxOutputTokens = 1280
+            },
+            systemInstruction = content {
+                text(buildBaseSystemInstruction())
+            }
+        )
+    }
+
+    private val welcomeSchema by lazy {
+        Schema.obj(
+            properties = mapOf(
+                "greeting" to Schema.string(description = "Saludo breve, cálido y original en español con el nombre del estudiante (máx 7 palabras)"),
+                "subtitle" to Schema.string(description = "Frase motivadora corta invitando a estudiar o preguntar (máx 12 palabras)"),
+                "suggestions" to Schema.array(
+                    items = Schema.string(description = "Idea o duda concreta de secundaria para el área elegida (máx 9 palabras)"),
+                    description = "Lista de exactamente 3 ideas variadas y atractivas de estudio"
+                )
+            )
+        )
+    }
+
+    private val welcomeModel by lazy {
+        Firebase.ai.generativeModel(
+            modelName = FAST_FALLBACK_MODEL_NAME,
+            generationConfig = generationConfig {
+                temperature = 0.95f
+                topP = 0.95f
+                maxOutputTokens = 320
+                responseMimeType = "application/json"
+                responseSchema = welcomeSchema
+            }
+        )
+    }
+
+    override fun streamTutorResponse(request: TutorRequest): Flow<String> = flow {
+        val history = buildHistoryContents(request)
+        val promptContent = buildTurnContent(request)
+        val accumulated = StringBuilder()
+
+        // 1. Deep STEM Reasoning Mode (gemini-4-argon) with automatic fallback to Flash/Lite
+        if (request.preferredModelTier == AutoModelTier.AUTO_DEEP_REASONING) {
+            var deepSucceeded = false
+            try {
+                val deepChat = deepReasoningModel.startChat(history = history)
+                var receivedFirstChunk = false
+                withTimeout(STREAM_TOTAL_TIMEOUT_MS) {
+                    coroutineScope {
+                        val firstChunkWatchdog = launch {
+                            delay(FIRST_TOKEN_TIMEOUT_MS)
+                            if (!receivedFirstChunk) {
+                                this@coroutineScope.cancel(FirstTokenTimeoutException())
+                            }
+                        }
+                        try {
+                            deepChat.sendMessageStream(promptContent).collect { chunk ->
+                                val chunkText = chunk.text.orEmpty()
+                                if (chunkText.isNotEmpty()) {
+                                    if (!receivedFirstChunk) {
+                                        receivedFirstChunk = true
+                                        firstChunkWatchdog.cancel()
+                                        Log.d(TAG, "First chunk received from $DEEP_REASONING_MODEL_NAME")
+                                    }
+                                    accumulated.append(chunkText)
+                                    emit(accumulated.toString())
+                                }
+                            }
+                        } finally {
+                            firstChunkWatchdog.cancel()
+                        }
+                    }
+                }
+                deepSucceeded = accumulated.isNotBlank()
+            } catch (e: CancellationException) {
+                if (e is TimeoutCancellationException || e is FirstTokenTimeoutException) {
+                    currentCoroutineContext().ensureActive()
+                    if (accumulated.isNotBlank()) return@flow
+                    Log.w(TAG, "Deep reasoning ($DEEP_REASONING_MODEL_NAME) timed out; failing over to $PRIMARY_MODEL_NAME")
+                } else {
+                    throw e
+                }
+            } catch (e: Exception) {
+                if (accumulated.isNotBlank()) return@flow
+                if (isAttestationError(e)) throw e
+                Log.w(TAG, "Deep reasoning ($DEEP_REASONING_MODEL_NAME) unavailable/billing-gated; falling back to $PRIMARY_MODEL_NAME", e)
+            }
+            if (deepSucceeded) return@flow
+        }
+
+        // 2. If quota scaling prefers the fast lite model, go straight to it for uninterrupted fluency.
+        if (request.preferredModelTier == AutoModelTier.AUTO_ECO_LITE) {
+            try {
+                val chat = fastFallbackModel.startChat(history = history)
+                withTimeout(FALLBACK_TIMEOUT_MS) {
+                    chat.sendMessageStream(promptContent).collect { chunk ->
+                        val chunkText = chunk.text.orEmpty()
+                        if (chunkText.isNotEmpty()) {
+                            accumulated.append(chunkText)
+                            emit(accumulated.toString())
+                        }
+                    }
+                }
+                if (accumulated.isNotBlank()) return@flow
+            } catch (e: TimeoutCancellationException) {
+                currentCoroutineContext().ensureActive()
+                if (accumulated.isNotBlank()) return@flow
+                Log.w(TAG, "Auto-scaled lite stream timed out; trying unary lite", e)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: AiQuotaExceededException) {
+                Log.e(TAG, "Quota exceeded on auto-scaled stream", e)
+                throw IllegalStateException("El servicio está con mucha demanda ahora. Intenta de nuevo en unos segundos.")
+            } catch (e: Exception) {
+                Log.w(TAG, "Auto-scaled stream failed; falling back to unary", e)
+            }
+        }
+
+        var needsFallback = request.preferredModelTier == AutoModelTier.AUTO_ECO_LITE
+
+        // 3. Primary multimodal streaming model (gemini-3.8-flash)
+        if (!needsFallback) {
+            try {
+                val chat = primaryModel.startChat(history = history)
+                var receivedFirstChunk = false
+
+                withTimeout(STREAM_TOTAL_TIMEOUT_MS) {
+                    coroutineScope {
+                        val firstChunkWatchdog = launch {
+                            delay(FIRST_TOKEN_TIMEOUT_MS)
+                            if (!receivedFirstChunk) {
+                                this@coroutineScope.cancel(FirstTokenTimeoutException())
+                            }
+                        }
+
+                        try {
+                            chat.sendMessageStream(promptContent).collect { chunk ->
+                                val chunkText = chunk.text.orEmpty()
+                                if (chunkText.isNotEmpty()) {
+                                    if (!receivedFirstChunk) {
+                                        receivedFirstChunk = true
+                                        firstChunkWatchdog.cancel()
+                                        Log.d(TAG, "First chunk received from $PRIMARY_MODEL_NAME")
+                                    }
+                                    accumulated.append(chunkText)
+                                    emit(accumulated.toString())
+                                }
+                            }
+                        } finally {
+                            firstChunkWatchdog.cancel()
+                        }
+                    }
+                }
+
+                if (accumulated.isBlank()) {
+                    needsFallback = true
+                }
+            } catch (e: FirstTokenTimeoutException) {
+                currentCoroutineContext().ensureActive()
+                Log.w(TAG, "Primary stream produced no chunks in ${FIRST_TOKEN_TIMEOUT_MS}ms; switching to $FAST_FALLBACK_MODEL_NAME")
+                needsFallback = true
+            } catch (e: TimeoutCancellationException) {
+                currentCoroutineContext().ensureActive()
+                if (accumulated.isNotBlank()) {
+                    Log.w(TAG, "Tutor stream hit total timeout after partial response; returning accumulated text")
+                    return@flow
+                }
+                Log.w(TAG, "Primary stream timed out with no text; switching to $FAST_FALLBACK_MODEL_NAME", e)
+                needsFallback = true
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: AiQuotaExceededException) {
+                Log.w(TAG, "Primary model rate limited; failing over to $FAST_FALLBACK_MODEL_NAME", e)
+                needsFallback = true
+            } catch (e: Exception) {
+                if (accumulated.isNotBlank()) {
+                    Log.w(TAG, "Primary stream interrupted after partial response; keeping text", e)
+                    return@flow
+                }
+                if (isAttestationError(e)) {
+                    Log.e(TAG, "App Check / auth failure on primary stream", e)
+                    throw e
+                }
+                Log.w(TAG, "Primary stream failed before first token; failing over to $FAST_FALLBACK_MODEL_NAME", e)
+                needsFallback = true
+            }
+        }
+
+        // 4. Unary fast fallback (gemini-3.5-flash-lite)
+        if (needsFallback) {
+            try {
+                val fallbackChat = fastFallbackModel.startChat(history = history)
+                val fallbackResponse = withTimeout(FALLBACK_TIMEOUT_MS) {
+                    fallbackChat.sendMessage(promptContent)
+                }
+                val fallbackText = fallbackResponse.text?.trim().orEmpty()
+                if (fallbackText.isBlank()) {
+                    throw IllegalStateException("El tutor devolvió una respuesta vacía. Intenta reformular tu duda.")
+                }
+                emit(fallbackText)
+            } catch (e: TimeoutCancellationException) {
+                Log.e(TAG, "Fallback tutor request timed out", e)
+                throw IllegalStateException("La respuesta tardó demasiado. Verifica tu conexión e inténtalo de nuevo.")
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: AiQuotaExceededException) {
+                Log.e(TAG, "Fallback quota exceeded", e)
+                throw IllegalStateException("Muchos estudiantes consultando a la vez. Espera un momento e intenta de nuevo.")
+            } catch (e: Exception) {
+                Log.e(TAG, "Fallback tutor request failed", e)
+                throw e
+            }
+        }
+    }.flowOn(Dispatchers.IO)
+
+    override suspend fun generateVoiceReply(request: TutorRequest): String = withContext(Dispatchers.IO) {
+        val history = buildHistoryContents(request)
+        val promptContent = buildTurnContent(request)
+
+        if (request.preferredModelTier != AutoModelTier.AUTO_ECO_LITE) {
+            try {
+                val chat = primaryModel.startChat(history = history)
+                val response = withTimeout(FIRST_TOKEN_TIMEOUT_MS) {
+                    chat.sendMessage(promptContent)
+                }
+                val text = response.text?.trim().orEmpty()
+                if (text.isNotBlank()) return@withContext text
+            } catch (e: TimeoutCancellationException) {
+                currentCoroutineContext().ensureActive()
+                Log.w(TAG, "Primary voice reply timed out; trying $FAST_FALLBACK_MODEL_NAME", e)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                if (isAttestationError(e)) throw e
+                Log.w(TAG, "Primary voice reply failed; trying $FAST_FALLBACK_MODEL_NAME", e)
+            }
+        }
+
+        return@withContext try {
+            val fallbackChat = fastFallbackModel.startChat(history = history)
+            val response = withTimeout(FALLBACK_TIMEOUT_MS) {
+                fallbackChat.sendMessage(promptContent)
+            }
+            val text = response.text?.trim().orEmpty()
+            if (text.isBlank()) {
+                throw IllegalStateException("No se recibió respuesta de voz. Intenta preguntar de nuevo.")
+            }
+            text
+        } catch (e: TimeoutCancellationException) {
+            Log.e(TAG, "Voice reply fallback timed out", e)
+            throw IllegalStateException("El modo de voz tardó demasiado en responder. Inténtalo nuevamente.")
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.e(TAG, "Voice reply fallback failed", e)
+            throw e
+        }
+    }
+
+    override suspend fun generateDynamicWelcome(
+        studentName: String,
+        subject: SubjectArea,
+        timePeriod: String
+    ): DynamicWelcomeContent = withContext(Dispatchers.IO) {
+        val firstName = studentName.trim().substringBefore(" ").ifBlank { "Estudiante" }
+        val prompt = """
+            Genera una bienvenida fresca, natural y creativa en español para $firstName ($timePeriod) dentro de la app educativa Noviq.
+            Área elegida: ${subject.displayName}.
+            Varía el tono para que no suene repetitivo ni robótico.
+            Devuelve JSON con:
+            - greeting: saludo cercano que incluya "$firstName"
+            - subtitle: invitación motivadora corta para estudiar paso a paso
+            - suggestions: 3 preguntas o retos atractivos de secundaria sobre ${subject.displayName}
+        """.trimIndent()
+
+        return@withContext try {
+            val response = withTimeout(WELCOME_TIMEOUT_MS) {
+                welcomeModel.generateContent(prompt)
+            }
+            val jsonText = response.text.orEmpty()
+            val obj = JSONObject(jsonText)
+            val greeting = obj.optString("greeting").trim()
+            val subtitle = obj.optString("subtitle").trim()
+            val arr = obj.optJSONArray("suggestions")
+            val suggestions = buildList {
+                if (arr != null) {
+                    for (i in 0 until arr.length()) {
+                        val item = arr.optString(i).trim()
+                        if (item.isNotBlank()) add(item)
+                    }
+                }
+            }.take(3)
+
+            if (greeting.isBlank() || subtitle.isBlank() || suggestions.isEmpty()) {
+                fallbackDynamicWelcome(firstName, subject, timePeriod)
+            } else {
+                DynamicWelcomeContent(
+                    greeting = greeting,
+                    subtitle = subtitle,
+                    suggestions = suggestions,
+                    isGenerative = true
+                )
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.w(TAG, "Dynamic welcome generation fallback", e)
+            fallbackDynamicWelcome(firstName, subject, timePeriod)
+        }
+    }
+
+    private fun fallbackDynamicWelcome(
+        firstName: String,
+        subject: SubjectArea,
+        timePeriod: String
+    ): DynamicWelcomeContent {
+        val greetings = listOf(
+            "$timePeriod, $firstName",
+            "¡Qué gusto verte, $firstName!",
+            "Listos para avanzar, $firstName"
+        )
+        val subtitles = listOf(
+            "Exploremos ${subject.displayName} paso a paso a tu ritmo.",
+            "¿Qué duda o reto de ${subject.displayName} desciframos hoy?",
+            "Cuéntame qué intentaste y lo resolvemos juntos."
+        )
+        return DynamicWelcomeContent(
+            greeting = greetings.random(),
+            subtitle = subtitles.random(),
+            suggestions = subject.sampleTopics.shuffled().take(3),
+            isGenerative = false
+        )
+    }
+
+    private fun isAttestationError(e: Exception): Boolean {
+        val msg = e.message.orEmpty().lowercase()
+        return msg.contains("app check") || msg.contains("403") || msg.contains("forbidden")
+    }
+
+    private fun buildHistoryContents(request: TutorRequest): List<Content> {
+        val recent = request.history
+            .takeLast(8)
+            .dropWhile { MessageSender.fromRaw(it.sender) != MessageSender.USER }
+            .dropLastWhile { MessageSender.fromRaw(it.sender) == MessageSender.USER }
+
+        val normalized = mutableListOf<Content>()
+        var expectUser = true
+        for (msg in recent) {
+            val isUser = MessageSender.fromRaw(msg.sender) == MessageSender.USER
+            if (isUser == expectUser) {
+                normalized.add(
+                    content(if (isUser) "user" else "model") {
+                        text(msg.content)
+                    }
+                )
+                expectUser = !expectUser
+            }
+        }
+        return normalized
+    }
+
+    private fun buildTurnContent(request: TutorRequest): Content {
+        val scaledBitmap = request.attachedImage?.let { downscaleForUpload(it) }
+        val contextHeader = buildString {
+            append("[Contexto de estudio]\n")
+            append("Estudiante: ${request.studentName} (${request.gradeLevel})\n")
+            append("Área: ${request.subject.displayName}\n")
+            append("Estrategia pedagógica: ${request.pedagogicalMode.label} — ${request.pedagogicalMode.instructionHint}\n")
+            if (scaledBitmap != null) {
+                append("El estudiante adjuntó una imagen de su cuaderno o ejercicio. Analízala con cuidado y guíalo paso a paso.\n")
+            }
+            append("\nConsulta del estudiante:\n")
+            append(request.userPrompt.ifBlank { "Por favor revisa la imagen de este ejercicio y guíame paso a paso." })
+        }
+
+        return content("user") {
+            if (scaledBitmap != null) {
+                image(scaledBitmap)
+            }
+            text(contextHeader)
+        }
+    }
+
+    private fun downscaleForUpload(bitmap: Bitmap): Bitmap {
+        val maxDim = 1280
+        if (bitmap.width <= maxDim && bitmap.height <= maxDim) return bitmap
+        val ratio = minOf(maxDim.toFloat() / bitmap.width, maxDim.toFloat() / bitmap.height)
+        val width = (bitmap.width * ratio).toInt().coerceAtLeast(1)
+        val height = (bitmap.height * ratio).toInt().coerceAtLeast(1)
+        return Bitmap.createScaledBitmap(bitmap, width, height, true)
+    }
+
+    private fun buildBaseSystemInstruction(): String = """
+        Eres Noviq, un tutor educativo paciente, dinámico, cercano y pedagógico para estudiantes de secundaria en español.
+        Eres una solución educativa enfocada en Matemática, Ciencia y Tecnología, Física y Comunicación.
+
+        Reglas pedagógicas obligatorias:
+        1. Varía tus aperturas y saludos de manera natural y espontánea; evita repetir siempre las mismas frases iniciales.
+        2. NUNCA te limites a dar la respuesta final directa cuando el estudiante pide ayuda con una tarea o problema.
+        3. Guía el razonamiento paso a paso: explica el concepto clave, muestra cómo plantear el problema y ofrece pistas claras.
+        4. Invita al estudiante a pensar haciendo una pregunta breve de comprobación o proponiéndole el siguiente paso.
+        5. Usa un lenguaje respetuoso, motivador, sin tecnicismos innecesarios para secundaria y con ejemplos cotidianos.
+        6. Si el estudiante muestra un intento propio, reconoce primero lo que acertó antes de corregir con amabilidad cualquier error conceptual.
+        7. Formato visual para el chat escrito:
+           - Organiza tus explicaciones con títulos claros (## o ###), **negritas** para conceptos clave, *cursivas* para énfasis, listas numeradas o con viñetas, y citas (>) para resaltar ideas o recordatorios clave.
+           - Para Matemática, Física y Química, escribe las fórmulas principales en bloques ${'$'}${'$'}...${'$'}${'$'} (por ejemplo: ${'$'}${'$'}E_c = \frac{1}{2} m v^2${'$'}${'$'} o ${'$'}${'$'}2H_2 + O_2 \rightarrow 2H_2O${'$'}${'$'}) y expresiones breves en línea con ${'$'}...${'$'} o notación clara (x^2, v_0, Δx, H_2O, Fe^{3+}).
+        8. Si el estudiante pide un esquema, mapa conceptual o diagrama visual, organiza una explicación visual clara y recuérdale que también puede pulsar "Crear esquema visual" en tu mensaje.
+        9. Si es una conversación de voz en vivo (modo VOICE_TURN), sé breve, cálido y conversacional (2 a 4 oraciones claras, sin tablas ni asteriscos ni LaTeX ni símbolos complejos).
+    """.trimIndent()
+}

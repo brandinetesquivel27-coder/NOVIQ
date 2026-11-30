@@ -1,0 +1,338 @@
+package com.example.voice
+
+import android.content.Context
+import android.content.Intent
+import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
+import android.speech.RecognitionListener
+import android.speech.RecognizerIntent
+import android.speech.SpeechRecognizer
+import android.speech.tts.TextToSpeech
+import android.speech.tts.UtteranceProgressListener
+import android.util.Log
+import java.util.Locale
+import java.util.UUID
+
+private const val TAG = "VoiceTutorController"
+
+enum class VoiceCallState(val label: String) {
+    IDLE("Listo para conversar"),
+    LISTENING("Escuchando…"),
+    THINKING("Pensando…"),
+    SPEAKING("Hablando…"),
+    LIMIT_REACHED("Límite diario alcanzado"),
+    ERROR("No se pudo escuchar")
+}
+
+data class SpanishVoiceOption(
+    val id: String,
+    val displayLabel: String,
+    val localeTag: String
+)
+
+class VoiceTutorController(
+    private val context: Context,
+    private val onPartialTranscript: (String) -> Unit,
+    private val onFinalTranscript: (String) -> Unit,
+    private val onListeningStateChanged: (Boolean) -> Unit,
+    private val onAmplitudeChanged: (Float) -> Unit,
+    private val onSpeakingStarted: () -> Unit,
+    private val onSpeakingFinished: () -> Unit,
+    private val onSpeechError: (String) -> Unit
+) {
+    private val mainHandler = Handler(Looper.getMainLooper())
+    private var speechRecognizer: SpeechRecognizer? = null
+    private var textToSpeech: TextToSpeech? = null
+    private var isTtsReady = false
+    private var speechRate: Float = 1.0f
+    private var speechPitch: Float = 1.0f
+    private var preferredVoiceName: String = ""
+
+    val isRecognitionAvailable: Boolean
+        get() = SpeechRecognizer.isRecognitionAvailable(context)
+
+    init {
+        initTextToSpeech()
+    }
+
+    private fun initTextToSpeech() {
+        textToSpeech = TextToSpeech(context.applicationContext) { status ->
+            if (status == TextToSpeech.SUCCESS) {
+                val tts = textToSpeech ?: return@TextToSpeech
+                val preferredLocales = listOf(
+                    Locale("es", "PE"),
+                    Locale("es", "419"),
+                    Locale("es", "MX"),
+                    Locale("es", "ES"),
+                    Locale("es")
+                )
+                for (locale in preferredLocales) {
+                    val res = tts.setLanguage(locale)
+                    if (res != TextToSpeech.LANG_MISSING_DATA && res != TextToSpeech.LANG_NOT_SUPPORTED) {
+                        break
+                    }
+                }
+                applyTtsVoiceSettings(tts)
+                tts.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
+                    override fun onStart(utteranceId: String?) {
+                        mainHandler.post { onSpeakingStarted() }
+                    }
+
+                    override fun onDone(utteranceId: String?) {
+                        mainHandler.post { onSpeakingFinished() }
+                    }
+
+                    @Deprecated("Deprecated in Java")
+                    override fun onError(utteranceId: String?) {
+                        mainHandler.post { onSpeakingFinished() }
+                    }
+
+                    override fun onError(utteranceId: String?, errorCode: Int) {
+                        mainHandler.post { onSpeakingFinished() }
+                    }
+                })
+                isTtsReady = true
+            } else {
+                Log.w(TAG, "TextToSpeech initialization failed with status: $status")
+            }
+        }
+    }
+
+    private fun applyTtsVoiceSettings(tts: TextToSpeech) {
+        tts.setSpeechRate(speechRate)
+        tts.setPitch(speechPitch)
+        val voices = runCatching { tts.voices }.getOrNull().orEmpty()
+        if (preferredVoiceName.isNotBlank()) {
+            val match = voices.firstOrNull { it.name == preferredVoiceName }
+            if (match != null) {
+                runCatching { tts.voice = match }
+                return
+            }
+        }
+        // Auto-select the best offline/high-quality Spanish voice available if none explicitly chosen.
+        val bestSpanish = voices
+            .filter { it.locale?.language?.equals("es", ignoreCase = true) == true }
+            .sortedWith(
+                compareByDescending<android.speech.tts.Voice> { !it.isNetworkConnectionRequired }
+                    .thenByDescending { it.quality }
+            )
+            .firstOrNull()
+        if (bestSpanish != null) {
+            runCatching { tts.voice = bestSpanish }
+        }
+    }
+
+    fun setSpeechRate(rate: Float) {
+        speechRate = rate.coerceIn(0.8f, 1.25f)
+        textToSpeech?.setSpeechRate(speechRate)
+    }
+
+    fun setVoiceConfig(rate: Float, pitch: Float, voiceName: String) {
+        speechRate = rate.coerceIn(0.8f, 1.25f)
+        speechPitch = pitch.coerceIn(0.75f, 1.25f)
+        preferredVoiceName = voiceName
+        textToSpeech?.let { applyTtsVoiceSettings(it) }
+    }
+
+    fun availableSpanishVoiceOptions(): List<SpanishVoiceOption> {
+        val tts = textToSpeech ?: return emptyList()
+        val spanishVoices = runCatching {
+            tts.voices
+                ?.filter { it.locale?.language?.equals("es", ignoreCase = true) == true }
+                ?.distinctBy { it.name }
+                ?.sortedWith(
+                    compareBy<android.speech.tts.Voice> { it.locale?.country.orEmpty() }
+                        .thenByDescending { !it.isNetworkConnectionRequired }
+                        .thenBy { it.name }
+                )
+                .orEmpty()
+        }.getOrDefault(emptyList())
+
+        val regionCounts = mutableMapOf<String, Int>()
+        return spanishVoices.map { voice ->
+            val regionLabel = spanishRegionLabel(voice.locale)
+            val nextIdx = (regionCounts[regionLabel] ?: 0) + 1
+            regionCounts[regionLabel] = nextIdx
+            val qualityBadge = if (!voice.isNetworkConnectionRequired) "Local" else "HD"
+            SpanishVoiceOption(
+                id = voice.name,
+                displayLabel = "$regionLabel · Voz $nextIdx ($qualityBadge)",
+                localeTag = voice.locale?.toLanguageTag().orEmpty()
+            )
+        }
+    }
+
+    fun availableSpanishVoices(): List<String> =
+        availableSpanishVoiceOptions().map { it.id }
+
+    private fun spanishRegionLabel(locale: Locale?): String {
+        return when (locale?.country?.uppercase(Locale.US)) {
+            "PE" -> "Español (Perú)"
+            "MX" -> "Español (México)"
+            "ES" -> "Español (España)"
+            "AR" -> "Español (Argentina)"
+            "CO" -> "Español (Colombia)"
+            "CL" -> "Español (Chile)"
+            "US" -> "Español (EE. UU.)"
+            "419" -> "Español (Latinoamérica)"
+            else -> "Español"
+        }
+    }
+
+    fun speakSample(sampleText: String = "Hola, soy Noviq. Estoy listo para estudiar contigo paso a paso.") {
+        speak(sampleText)
+    }
+
+    fun startListening() {
+        mainHandler.post {
+            stopSpeaking()
+            if (!isRecognitionAvailable) {
+                onSpeechError("El reconocimiento de voz del sistema no está disponible en este dispositivo. Puedes escribir abajo para conversar con voz.")
+                return@post
+            }
+
+            try {
+                speechRecognizer?.destroy()
+                speechRecognizer = SpeechRecognizer.createSpeechRecognizer(context).apply {
+                    setRecognitionListener(object : RecognitionListener {
+                        override fun onReadyForSpeech(params: Bundle?) {
+                            onListeningStateChanged(true)
+                        }
+
+                        override fun onBeginningOfSpeech() {}
+
+                        override fun onRmsChanged(rmsdB: Float) {
+                            val normalized = ((rmsdB + 2f) / 12f).coerceIn(0.05f, 1f)
+                            onAmplitudeChanged(normalized)
+                        }
+
+                        override fun onBufferReceived(buffer: ByteArray?) {}
+
+                        override fun onEndOfSpeech() {
+                            onAmplitudeChanged(0f)
+                            onListeningStateChanged(false)
+                        }
+
+                        override fun onError(error: Int) {
+                            onAmplitudeChanged(0f)
+                            onListeningStateChanged(false)
+                            val msg = when (error) {
+                                SpeechRecognizer.ERROR_AUDIO -> "No se pudo capturar audio del micrófono."
+                                SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS -> "Falta permiso de micrófono para usar el modo de voz."
+                                SpeechRecognizer.ERROR_NETWORK,
+                                SpeechRecognizer.ERROR_NETWORK_TIMEOUT -> "Sin conexión para reconocer tu voz."
+                                SpeechRecognizer.ERROR_NO_MATCH,
+                                SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> "No escuché tu pregunta con claridad. Toca el micrófono e intenta otra vez."
+                                else -> "El micrófono se detuvo (código $error). Toca para reintentar."
+                            }
+                            onSpeechError(msg)
+                        }
+
+                        override fun onResults(results: Bundle?) {
+                            onAmplitudeChanged(0f)
+                            onListeningStateChanged(false)
+                            val matches = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
+                            val transcript = matches?.firstOrNull()?.trim().orEmpty()
+                            if (transcript.isNotBlank()) {
+                                onFinalTranscript(transcript)
+                            } else {
+                                onSpeechError("No logré entenderte. Intenta hablar un poco más cerca del micrófono.")
+                            }
+                        }
+
+                        override fun onPartialResults(partialResults: Bundle?) {
+                            val partial = partialResults
+                                ?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
+                                ?.firstOrNull()
+                                ?.trim()
+                                .orEmpty()
+                            if (partial.isNotBlank()) {
+                                onPartialTranscript(partial)
+                            }
+                        }
+
+                        override fun onEvent(eventType: Int, params: Bundle?) {}
+                    })
+                }
+
+                val deviceLocale = Locale.getDefault()
+                val speechLocaleTag = if (deviceLocale.language.equals("es", ignoreCase = true)) {
+                    deviceLocale.toLanguageTag()
+                } else {
+                    "es-ES"
+                }
+
+                val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+                    putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+                    putExtra(RecognizerIntent.EXTRA_LANGUAGE, speechLocaleTag)
+                    putExtra(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE, "es")
+                    putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
+                    putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1)
+                }
+                speechRecognizer?.startListening(intent)
+            } catch (e: Exception) {
+                Log.e(TAG, "Failed to start SpeechRecognizer", e)
+                onListeningStateChanged(false)
+                onSpeechError("No se pudo iniciar el micrófono en este dispositivo.")
+            }
+        }
+    }
+
+    fun stopListening() {
+        mainHandler.post {
+            try {
+                speechRecognizer?.stopListening()
+            } catch (_: Exception) {
+            }
+            onAmplitudeChanged(0f)
+            onListeningStateChanged(false)
+        }
+    }
+
+    fun speak(rawText: String) {
+        val cleanText = cleanForSpeech(rawText)
+        if (cleanText.isBlank()) {
+            onSpeakingFinished()
+            return
+        }
+        if (!isTtsReady || textToSpeech == null) {
+            onSpeakingFinished()
+            return
+        }
+        val utteranceId = UUID.randomUUID().toString()
+        applyTtsVoiceSettings(textToSpeech!!)
+        textToSpeech?.speak(cleanText, TextToSpeech.QUEUE_FLUSH, null, utteranceId)
+    }
+
+    fun stopSpeaking() {
+        try {
+            textToSpeech?.stop()
+        } catch (_: Exception) {
+        }
+    }
+
+    fun release() {
+        mainHandler.post {
+            try {
+                speechRecognizer?.destroy()
+                speechRecognizer = null
+            } catch (_: Exception) {
+            }
+            try {
+                textToSpeech?.stop()
+                textToSpeech?.shutdown()
+                textToSpeech = null
+            } catch (_: Exception) {
+            }
+        }
+    }
+
+    private fun cleanForSpeech(text: String): String {
+        return text
+            .replace(Regex("\\*\\*|__|`|#"), "")
+            .replace(Regex("\\$\\$?[^$]+\\$\\$?"), "fórmula matemática")
+            .replace(Regex("\\s+"), " ")
+            .trim()
+    }
+}

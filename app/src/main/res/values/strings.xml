@@ -1,0 +1,37 @@
+<resources>
+    <string name="app_name">Noviq</string>
+    <string name="app_tagline">Tutor educativo para secundaria</string>
+    <string name="study_badge">Tutor personal de secundaria</string>
+    <string name="study_approach_badge">Aprende paso a paso a tu propio ritmo</string>
+
+    <!-- Auth -->
+    <string name="welcome_headline">Bienvenido a NOVIQ</string>
+    <string name="auth_title">Bienvenido a Noviq, tu tutor personal para apoyarte en tus estudios. Inicia sesión o crea una cuenta para comenzar</string>
+    <string name="auth_subtitle">Tu cuenta de Google guarda tus conversaciones, biblioteca y mantiene independiente tu cupo diario.</string>
+    <string name="sign_in_google">Iniciar sesión o crear cuenta con Google</string>
+    <string name="enter_study_space">Acceder al espacio de estudio</string>
+    <string name="sign_out">Cerrar sesión</string>
+
+    <!-- Tabs -->
+    <string name="tab_tutor">Chat</string>
+    <string name="tab_voice">Voz</string>
+    <string name="tab_library">Biblioteca</string>
+    <string name="tab_settings">Ajustes</string>
+
+    <!-- Subjects -->
+    <string name="subject_math">Matemática</string>
+    <string name="subject_science">Ciencia y Tecnología</string>
+    <string name="subject_physics">Física</string>
+    <string name="subject_communication">Comunicación</string>
+
+    <!-- Tutor & Voice -->
+    <string name="chat_input_hint">Escribe tu duda o lo que intentaste... o pregúntame</string>
+    <string name="powered_by_gemini">Powered by Google Gemini</string>
+    <string name="voice_state_idle">Listo para conversar</string>
+    <string name="voice_state_listening">Escuchando…</string>
+    <string name="voice_state_thinking">Pensando…</string>
+    <string name="voice_state_speaking">Hablando…</string>
+    <string name="voice_state_limit">Límite diario de voz alcanzado</string>
+    <string name="quota_limit_friendly_text">Has completado tus 30 consultas de texto de hoy. Vuelve mañana para continuar con tu cupo renovado.</string>
+    <string name="quota_limit_friendly_voice">Has completado tus 15 turnos de voz en vivo de hoy. Puedes seguir usando el chat de texto si aún tienes cupo o volver mañana.</string>
+</resources>

@@ -1,0 +1,246 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Student profile and academic preferences for Noviq",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Authenticated Google user UID"
+        },
+        "displayName": {
+          "type": "string",
+          "description": "Student display name (1-60 chars)"
+        },
+        "gradeLevel": {
+          "type": "string",
+          "description": "Secondary school grade level (e.g. 3° Secundaria)"
+        },
+        "preferredSubject": {
+          "type": "string",
+          "enum": ["MATEMATICA", "CIENCIA_TECNOLOGIA", "FISICA", "COMUNICACION"],
+          "description": "Default focus subject"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when profile was created (FieldValue.serverTimestamp())"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when profile was last updated (FieldValue.serverTimestamp())"
+        }
+      },
+      "required": ["userId", "displayName", "gradeLevel", "preferredSubject", "createdAt", "updatedAt"]
+    },
+    "DailyUsage": {
+      "title": "DailyUsage",
+      "description": "Per-user daily usage quota tracking for text and live voice tutoring",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Authenticated Google user UID"
+        },
+        "dateKey": {
+          "type": "string",
+          "description": "UTC/Local calendar date key YYYY-MM-DD"
+        },
+        "textMessagesUsed": {
+          "type": "integer",
+          "description": "Number of text tutoring requests used today (0..30)"
+        },
+        "voiceTurnsUsed": {
+          "type": "integer",
+          "description": "Number of live voice turns used today (0..15)"
+        },
+        "dailyTextLimit": {
+          "type": "integer",
+          "description": "Daily text message quota per student (30)"
+        },
+        "dailyVoiceLimit": {
+          "type": "integer",
+          "description": "Daily live voice turn quota per student (15)"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp on creation"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp on last update"
+        }
+      },
+      "required": ["userId", "dateKey", "textMessagesUsed", "voiceTurnsUsed", "dailyTextLimit", "dailyVoiceLimit", "createdAt", "updatedAt"]
+    },
+    "QuotaWindowState": {
+      "title": "QuotaWindowState",
+      "description": "Per-user 5-hour rechargeable, daily, and weekly quota windows",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "windowStartMillis": { "type": "integer" },
+        "windowTextUsed": { "type": "integer" },
+        "windowVoiceUsed": { "type": "integer" },
+        "windowTextLimit": { "type": "integer" },
+        "windowVoiceLimit": { "type": "integer" },
+        "dateKey": { "type": "string" },
+        "dailyTextUsed": { "type": "integer" },
+        "dailyVoiceUsed": { "type": "integer" },
+        "dailyTextLimit": { "type": "integer" },
+        "dailyVoiceLimit": { "type": "integer" },
+        "weekKey": { "type": "string" },
+        "weeklyTextUsed": { "type": "integer" },
+        "weeklyVoiceUsed": { "type": "integer" },
+        "weeklyTextLimit": { "type": "integer" },
+        "weeklyVoiceLimit": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "userId",
+        "windowStartMillis",
+        "windowTextUsed",
+        "windowVoiceUsed",
+        "windowTextLimit",
+        "windowVoiceLimit",
+        "dateKey",
+        "dailyTextUsed",
+        "dailyVoiceUsed",
+        "dailyTextLimit",
+        "dailyVoiceLimit",
+        "weekKey",
+        "weeklyTextUsed",
+        "weeklyVoiceUsed",
+        "weeklyTextLimit",
+        "weeklyVoiceLimit",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "StudyDayStats": {
+      "title": "StudyDayStats",
+      "description": "Daily study duration in seconds per subject and engagement counts for achievements and progress charts",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "dateKey": { "type": "string" },
+        "mathSeconds": { "type": "integer" },
+        "scienceSeconds": { "type": "integer" },
+        "physicsSeconds": { "type": "integer" },
+        "communicationSeconds": { "type": "integer" },
+        "messagesCount": { "type": "integer" },
+        "voiceTurnsCount": { "type": "integer" },
+        "diagramsCreatedCount": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "userId",
+        "dateKey",
+        "mathSeconds",
+        "scienceSeconds",
+        "physicsSeconds",
+        "communicationSeconds",
+        "messagesCount",
+        "voiceTurnsCount",
+        "diagramsCreatedCount",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "StudySession": {
+      "title": "StudySession",
+      "description": "A pedagogical tutoring session for a secondary school subject",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "title": { "type": "string" },
+        "subject": {
+          "type": "string",
+          "enum": ["MATEMATICA", "CIENCIA_TECNOLOGIA", "FISICA", "COMUNICACION"]
+        },
+        "mode": {
+          "type": "string",
+          "enum": ["TEXT", "VOICE"]
+        },
+        "messageCount": { "type": "integer" },
+        "lastPreview": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "title", "subject", "mode", "messageCount", "lastPreview", "createdAt", "updatedAt"]
+    },
+    "StudyMessage": {
+      "title": "StudyMessage",
+      "description": "Individual student or Noviq tutor message in a study session",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "sender": {
+          "type": "string",
+          "enum": ["USER", "TUTOR"]
+        },
+        "content": { "type": "string" },
+        "pedagogicalMode": {
+          "type": "string",
+          "enum": ["STEP_BY_STEP", "HINT", "REASONING_CHECK", "VOICE_TURN", "GENERAL"]
+        },
+        "hasImageAttachment": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "sender", "content", "pedagogicalMode", "hasImageAttachment", "createdAt"]
+    },
+    "LibraryItem": {
+      "title": "LibraryItem",
+      "description": "Saved study explanation or note bookmarked by the student",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "title": { "type": "string" },
+        "content": { "type": "string" },
+        "subject": {
+          "type": "string",
+          "enum": ["MATEMATICA", "CIENCIA_TECNOLOGIA", "FISICA", "COMUNICACION"]
+        },
+        "sourceSessionId": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "title", "content", "subject", "sourceSessionId", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Student profile document owned exclusively by userId"
+    },
+    "/users/{userId}/daily_usage/{dateKey}": {
+      "schema": { "$ref": "#/entities/DailyUsage" },
+      "description": "Daily usage quota counters per student and calendar date"
+    },
+    "/users/{userId}/quota_windows/{windowDocId}": {
+      "schema": { "$ref": "#/entities/QuotaWindowState" },
+      "description": "5-hour rechargeable, daily, and weekly quota windows per student"
+    },
+    "/users/{userId}/study_stats/{dateKey}": {
+      "schema": { "$ref": "#/entities/StudyDayStats" },
+      "description": "Daily per-subject study seconds and activity counts for progress and achievements"
+    },
+    "/users/{userId}/study_sessions/{sessionId}": {
+      "schema": { "$ref": "#/entities/StudySession" },
+      "description": "Student's study sessions owned exclusively by userId"
+    },
+    "/users/{userId}/study_sessions/{sessionId}/messages/{messageId}": {
+      "schema": { "$ref": "#/entities/StudyMessage" },
+      "description": "Messages belonging to a student's study session"
+    },
+    "/users/{userId}/library_items/{itemId}": {
+      "schema": { "$ref": "#/entities/LibraryItem" },
+      "description": "Saved study resources and explanations bookmarked by the student"
+    }
+  }
+}
