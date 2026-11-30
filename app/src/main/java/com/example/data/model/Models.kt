@@ -79,6 +79,10 @@ enum class PedagogicalMode(
         label = "Revisa mi idea",
         instructionHint = "Evalúa con paciencia el razonamiento del estudiante, valida lo que hizo bien y señala con amabilidad dónde ajustar el paso."
     ),
+    GUIDED_LEARNING(
+        label = "Aprendizaje guiado",
+        instructionHint = "Descompón el tema en etapas socráticas cortas, confirma qué comprende el estudiante en cada paso y adapta tus pistas antes de avanzar."
+    ),
     VOICE_TURN(
         label = "Voz en vivo",
         instructionHint = "Responde como en una llamada de estudio natural en español claro, en 2 a 4 oraciones breves y sin formato markdown complejo ni símbolos difíciles de pronunciar."

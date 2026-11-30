@@ -96,9 +96,13 @@ import com.example.data.model.SavedStudyImage
 import com.example.data.model.SubjectArea
 import com.example.data.model.UiState
 import com.example.data.remote.WebDiagramResult
-import com.example.ui.components.GeminiAttributionPill
+import com.example.ui.components.ExpressiveFloatingPillBar
+import com.example.ui.components.GoogleBrandPill
+import com.example.ui.components.NoviqHighlightedTitle
+import com.example.ui.components.ProgressiveBlurScrim
 import com.example.ui.components.SoftReliefSurface
 import com.example.ui.components.StudyRichText
+import com.example.ui.components.progressiveEdgeMask
 import com.example.ui.viewmodel.ImageGenUiState
 import com.example.ui.viewmodel.ImagesViewModel
 import com.example.ui.viewmodel.TutorViewModel
@@ -155,46 +159,61 @@ fun LibraryAndImagesScreen(
 ) {
     val libraryState by tutorViewModel.libraryItemsState.collectAsStateWithLifecycle()
 
-    Column(
-        modifier = modifier
-            .fillMaxSize()
-            .padding(horizontal = 16.dp),
-        horizontalAlignment = Alignment.CenterHorizontally
+    Box(
+        modifier = modifier.fillMaxSize(),
+        contentAlignment = Alignment.TopCenter
     ) {
+        ProgressiveBlurScrim(
+            isTop = true,
+            height = 84.dp,
+            modifier = Modifier.align(Alignment.TopCenter)
+        )
+        ProgressiveBlurScrim(
+            isTop = false,
+            height = 42.dp,
+            modifier = Modifier.align(Alignment.BottomCenter)
+        )
+
         Column(
             modifier = Modifier
                 .widthIn(max = 760.dp)
                 .fillMaxSize()
+                .padding(horizontal = 16.dp)
         ) {
-            Row(
+            ExpressiveFloatingPillBar(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(top = 6.dp, bottom = 6.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
+                    .padding(top = 6.dp, bottom = 10.dp)
             ) {
                 Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 8.dp, vertical = 6.dp),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    horizontalArrangement = Arrangement.SpaceBetween
                 ) {
-                    IconButton(
-                        onClick = onOpenDrawer,
-                        modifier = Modifier
-                            .minimumInteractiveComponentSize()
-                            .testTag("library_open_drawer_button")
+                    Row(
+                        modifier = Modifier.weight(1f),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Menu,
-                            contentDescription = "Abrir menú lateral"
+                        IconButton(
+                            onClick = onOpenDrawer,
+                            modifier = Modifier
+                                .minimumInteractiveComponentSize()
+                                .testTag("library_open_drawer_button")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Menu,
+                                contentDescription = "Abrir menú lateral"
+                            )
+                        }
+                        NoviqHighlightedTitle(
+                            title = "Biblioteca y Esquemas"
                         )
                     }
-                    Text(
-                        text = "Biblioteca y Esquemas",
-                        style = MaterialTheme.typography.titleLarge,
-                        fontWeight = FontWeight.Bold
-                    )
+                    GoogleBrandPill()
                 }
-                GeminiAttributionPill()
             }
 
             SingleChoiceSegmentedButtonRow(
@@ -234,7 +253,9 @@ fun LibraryAndImagesScreen(
                     }
                 },
                 label = "study_hub_content",
-                modifier = Modifier.weight(1f)
+                modifier = Modifier
+                    .weight(1f)
+                    .progressiveEdgeMask(topFadeDp = 16.dp, bottomFadeDp = 24.dp)
             ) { section ->
                 when (section) {
                     StudyHubSection.LIBRARY -> LibrarySectionContent(
@@ -605,10 +626,10 @@ private fun ImagesSectionContent(
                         style = MaterialTheme.typography.headlineSmall,
                         fontWeight = FontWeight.Bold
                     )
-                    GeminiAttributionPill()
+                    GoogleBrandPill()
                 }
                 Text(
-                    text = "Busca esquemas gratuitos en la web con fuente verificada o usa el estudio con IA (Blaze).",
+                    text = "Conecta tus búsquedas con Google, Chrome, Google Imágenes y YouTube educativo, o usa el estudio IA (Blaze).",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -701,7 +722,38 @@ private fun ImagesSectionContent(
                         ) {
                             Icon(Icons.Rounded.Search, contentDescription = null, modifier = Modifier.size(18.dp))
                             Spacer(Modifier.width(6.dp))
-                            Text("Buscar esquema gratis")
+                            Text("Buscar en Google e imágenes")
+                        }
+
+                        if (webSearchQuery.isNotBlank()) {
+                            val enc = java.net.URLEncoder.encode(webSearchQuery.trim(), "UTF-8")
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                OutlinedButton(
+                                    onClick = {
+                                        runCatching {
+                                            uriHandler.openUri("https://www.google.com/search?q=$enc&tbm=isch")
+                                        }
+                                    },
+                                    shape = RoundedCornerShape(12.dp),
+                                    modifier = Modifier.weight(1f)
+                                ) {
+                                    Text("Google Imágenes", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                }
+                                OutlinedButton(
+                                    onClick = {
+                                        runCatching {
+                                            uriHandler.openUri("https://www.youtube.com/results?search_query=$enc+explicacion")
+                                        }
+                                    },
+                                    shape = RoundedCornerShape(12.dp),
+                                    modifier = Modifier.weight(1f)
+                                ) {
+                                    Text("YouTube", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                }
+                            }
                         }
                     }
                 }
@@ -748,7 +800,13 @@ private fun ImagesSectionContent(
                         items(res.data, key = { it.pageId }) { diagram ->
                             WebDiagramResultCard(
                                 item = diagram,
-                                onOpenSource = { runCatching { uriHandler.openUri(diagram.sourcePageUrl) } }
+                                onOpenSource = { runCatching { uriHandler.openUri(diagram.sourcePageUrl) } },
+                                onOpenGoogleImages = { runCatching { uriHandler.openUri(diagram.googleImagesUrl) } },
+                                onOpenYoutube = {
+                                    if (diagram.youtubeSearchUrl.isNotBlank()) {
+                                        runCatching { uriHandler.openUri(diagram.youtubeSearchUrl) }
+                                    }
+                                }
                             )
                         }
                     }
@@ -1214,7 +1272,9 @@ private fun ImagesSectionContent(
 @Composable
 private fun WebDiagramResultCard(
     item: WebDiagramResult,
-    onOpenSource: () -> Unit
+    onOpenSource: () -> Unit,
+    onOpenGoogleImages: () -> Unit = {},
+    onOpenYoutube: () -> Unit = {}
 ) {
     SoftReliefSurface(
         shape = RoundedCornerShape(20.dp),
@@ -1240,23 +1300,48 @@ private fun WebDiagramResultCard(
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis
             )
+            Text(
+                text = "${item.authorLabel} · ${item.licenseLabel}",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
             Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Text(
-                    text = "${item.authorLabel} · ${item.licenseLabel}",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f)
-                )
-                TextButton(onClick = onOpenSource) {
-                    Icon(Icons.Rounded.OpenInNew, contentDescription = null, modifier = Modifier.size(15.dp))
+                OutlinedButton(
+                    onClick = onOpenSource,
+                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                    shape = RoundedCornerShape(12.dp)
+                ) {
+                    Icon(Icons.Rounded.OpenInNew, contentDescription = null, modifier = Modifier.size(14.dp))
                     Spacer(Modifier.width(4.dp))
-                    Text("Ver fuente")
+                    Text("Google", style = MaterialTheme.typography.labelMedium)
+                }
+                OutlinedButton(
+                    onClick = onOpenGoogleImages,
+                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                    shape = RoundedCornerShape(12.dp)
+                ) {
+                    Icon(Icons.Rounded.Image, contentDescription = null, modifier = Modifier.size(14.dp))
+                    Spacer(Modifier.width(4.dp))
+                    Text("Imágenes", style = MaterialTheme.typography.labelMedium)
+                }
+                if (item.youtubeSearchUrl.isNotBlank()) {
+                    OutlinedButton(
+                        onClick = onOpenYoutube,
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                        shape = RoundedCornerShape(12.dp)
+                    ) {
+                        Icon(Icons.Rounded.PlayArrow, contentDescription = null, modifier = Modifier.size(14.dp))
+                        Spacer(Modifier.width(4.dp))
+                        Text("YouTube", style = MaterialTheme.typography.labelMedium)
+                    }
                 }
             }
         }

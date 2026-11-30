@@ -84,9 +84,11 @@ import com.example.data.model.DailyUsage
 import com.example.data.model.StudySession
 import com.example.data.model.SubjectArea
 import com.example.data.model.UiState
-import com.example.ui.components.GeminiAttributionPill
+import com.example.ui.components.ExpressiveFloatingPillBar
 import com.example.ui.components.NoviqHighlightedTitle
+import com.example.ui.components.ProgressiveBlurScrim
 import com.example.ui.components.SoftReliefSurface
+import com.example.ui.components.progressiveEdgeMask
 import com.example.ui.viewmodel.SettingsViewModel
 import com.example.voice.VoiceTutorController
 
@@ -196,8 +198,8 @@ fun CustomizationScreen(
     val interfaceEntries = listOf(
         SettingsEntrySpec(
             title = "Apariencia y fuentes",
-            subtitle = "Tema ${prefs.themeMode.label}, tipografías descargables, vibración háptica y Liquid Glass",
-            keywords = "tema oscuro claro fuente tipografia descargar vibracion haptica liquid glass fondos paisajes arte animales musica icono blanco negro",
+            subtitle = "Tema ${prefs.themeMode.label}, ícono ${prefs.iconStyle.label}, fuentes y 36 fondos",
+            keywords = "tema oscuro claro fuente tipografia descargar vibracion haptica relieve 3d fondos paisajes arte animales musica universo planetas saturno urano tierra luna jupiter via lactea icono blanco negro",
             icon = Icons.Rounded.Palette,
             testTag = "settings_appearance",
             onClick = {
@@ -207,8 +209,8 @@ fun CustomizationScreen(
         ),
         SettingsEntrySpec(
             title = "Asistente y voces",
-            subtitle = "Motor ${prefs.assistantEngineMode.label} · Voz ${prefs.voiceProfile.label}",
-            keywords = "lite automatico argon voz español onda gota sonido microfono",
+            subtitle = "Motor ${prefs.assistantEngineMode.label} · En vivo: ${prefs.liveVoicePreset.label}",
+            keywords = "lite automatico argon voz español vivo gemini kore zephyr puck charon aoede subtitulos notificaciones resumen hey noviq voice match",
             icon = Icons.Rounded.GraphicEq,
             testTag = "settings_voices",
             onClick = {
@@ -249,11 +251,11 @@ fun CustomizationScreen(
         SettingsEntrySpec(
             title = "Esquemas y fuentes",
             subtitle = if (prefs.aiBillingActive) {
-                "Búsqueda web gratis + IA Blaze activa · Enlaces en respuestas"
+                "Google Search, Imágenes y YouTube + IA Blaze activa"
             } else {
-                "Búsqueda web gratuita activa · Creación IA requiere Blaze"
+                "Google, Imágenes y YouTube activos · Creación IA requiere Blaze"
             },
-            keywords = "esquemas imagenes wikimedia fuentes enlaces facturacion blaze",
+            keywords = "esquemas imagenes google chrome youtube fuentes enlaces facturacion blaze",
             icon = Icons.Rounded.Link,
             testTag = "settings_sources_billing",
             onClick = { activeSheet = SettingsSheetType.SOURCES_BILLING }
@@ -302,7 +304,7 @@ fun CustomizationScreen(
         SettingsEntrySpec(
             title = "Actualizaciones",
             subtitle = "Noviq v${BuildConfig.VERSION_NAME} · Comprobar versión, web oficial y código QR",
-            keywords = "actualizacion version v14.5 apk qr web descargar",
+            keywords = "actualizacion version v16.1 apk qr web descargar",
             icon = Icons.Rounded.SystemUpdate,
             testTag = "settings_updates",
             onClick = { activeSheet = SettingsSheetType.UPDATES }
@@ -317,57 +319,27 @@ fun CustomizationScreen(
         ),
         SettingsEntrySpec(
             title = "Acerca de Noviq",
-            subtitle = "Powered by Google Gemini · Créditos del desarrollador y propósito",
-            keywords = "acerca creditos desarrollador gemini secundaria",
+            subtitle = "Google · Créditos del desarrollador y propósito",
+            keywords = "acerca creditos desarrollador google secundaria",
             icon = Icons.Rounded.Info,
             testTag = "settings_about",
             onClick = { activeSheet = SettingsSheetType.ABOUT }
         )
     ).filter(::matchesSearch)
 
-    Column(
-        modifier = modifier
-            .fillMaxSize()
-            .padding(horizontal = 16.dp),
-        horizontalAlignment = Alignment.CenterHorizontally
+    Box(
+        modifier = modifier.fillMaxSize(),
+        contentAlignment = Alignment.TopCenter
     ) {
         LazyColumn(
-            contentPadding = PaddingValues(top = 10.dp, bottom = 28.dp),
+            contentPadding = PaddingValues(top = 86.dp, bottom = 44.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp),
             modifier = Modifier
                 .widthIn(max = 760.dp)
                 .fillMaxSize()
+                .padding(horizontal = 16.dp)
+                .progressiveEdgeMask(topFadeDp = 34.dp, bottomFadeDp = 32.dp)
         ) {
-            item {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Row(
-                        modifier = Modifier.weight(1f),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        IconButton(
-                            onClick = {
-                                haptics.tap()
-                                onOpenDrawer()
-                            },
-                            modifier = Modifier
-                                .minimumInteractiveComponentSize()
-                                .testTag("settings_open_drawer_button")
-                        ) {
-                            Icon(Icons.Rounded.Menu, contentDescription = "Abrir menú lateral")
-                        }
-                        NoviqHighlightedTitle(
-                            title = "Configuración",
-                            subtitle = "Interfaz, fuentes, vibración y v${BuildConfig.VERSION_NAME}"
-                        )
-                    }
-                    GeminiAttributionPill()
-                }
-            }
 
             // Top Search Bar
             item {
@@ -485,7 +457,7 @@ fun CustomizationScreen(
                 item {
                     SettingsSectionCard(
                         title = "Interfaz",
-                        subtitle = "Apariencia Liquid Glass, 30 fondos, voces y cupos",
+                        subtitle = "Apariencia 3D limpia, 36 fondos animados, voces y cupos",
                         entries = interfaceEntries
                     )
                 }
@@ -495,7 +467,7 @@ fun CustomizationScreen(
                 item {
                     SettingsSectionCard(
                         title = "Estudio y contenido",
-                        subtitle = "Idioma, materias, esquemas web gratuitos y fuentes",
+                        subtitle = "Idioma, materias, Google e Imágenes, YouTube y fuentes",
                         entries = studyEntries
                     )
                 }
@@ -588,6 +560,52 @@ fun CustomizationScreen(
                 }
             }
         }
+
+        // Top & Bottom Progressive Blur Scrims + Floating M3 Expressive Header Pill
+        ProgressiveBlurScrim(
+            isTop = true,
+            height = 92.dp,
+            modifier = Modifier.align(Alignment.TopCenter)
+        )
+        ProgressiveBlurScrim(
+            isTop = false,
+            height = 48.dp,
+            modifier = Modifier.align(Alignment.BottomCenter)
+        )
+        ExpressiveFloatingPillBar(
+            modifier = Modifier
+                .align(Alignment.TopCenter)
+                .widthIn(max = 760.dp)
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 6.dp)
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 8.dp, vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                IconButton(
+                    onClick = {
+                        haptics.tap()
+                        onOpenDrawer()
+                    },
+                    modifier = Modifier
+                        .minimumInteractiveComponentSize()
+                        .testTag("settings_open_drawer_button")
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Menu,
+                        contentDescription = "Abrir menú lateral",
+                        tint = MaterialTheme.colorScheme.onSurface
+                    )
+                }
+                NoviqHighlightedTitle(
+                    title = "Configuración"
+                )
+            }
+        }
     }
 
     activeSheet?.let { sheet ->
@@ -598,11 +616,16 @@ fun CustomizationScreen(
         ) {
             when (sheet) {
                 SettingsSheetType.APPEARANCE -> SettingsAppearanceSheetContent(prefs = prefs, viewModel = viewModel)
-                SettingsSheetType.ASSISTANT_VOICES -> SettingsAssistantVoicesSheet(
-                    prefs = prefs,
-                    previewVoiceController = previewVoiceController,
-                    viewModel = viewModel
-                )
+                SettingsSheetType.ASSISTANT_VOICES -> {
+                    val sessionsList = (sessionsState as? UiState.Success)?.data.orEmpty()
+                    SettingsAssistantVoicesSheet(
+                        prefs = prefs,
+                        previewVoiceController = previewVoiceController,
+                        viewModel = viewModel,
+                        totalSessions = sessionsList.size,
+                        totalMessages = sessionsList.sumOf { it.messageCount }.toLong()
+                    )
+                }
                 SettingsSheetType.LIMITS -> SettingsLimitsSheet(todayUsage = todayUsage)
                 SettingsSheetType.ACTIVITY -> SettingsActivitySheet(
                     sessionsState = sessionsState,

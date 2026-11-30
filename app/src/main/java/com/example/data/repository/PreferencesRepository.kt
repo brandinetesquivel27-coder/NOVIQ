@@ -87,15 +87,16 @@ enum class StudyLanguage(val label: String, val promptHint: String) {
 }
 
 enum class WallpaperCategory(val label: String, val subtitle: String) {
-    NOVIQ("Noviq", "Fondos translúcidos y animados con sello N·Q"),
-    PAISAJES("Paisajes", "Escenarios serenos para estudiar sin fatiga"),
-    ARTE("Arte", "Composiciones abstractas y acuarela moderna"),
-    ANIMALES("Animales", "Siluetas armónicas inspiradas en la naturaleza"),
-    MUSICA("Música", "Ondas acústicas, vinilo y ritmo lo-fi");
+    NOVIQ("Noviq", "Fondos geométricos y animados con sello N·Q"),
+    PAISAJES("Paisajes", "Escenarios serenos con movimiento natural"),
+    ARTE("Arte", "Composiciones abstractas y geometría 3D"),
+    ANIMALES("Animales", "Figuras origami únicas en movimiento"),
+    MUSICA("Música", "Ondas acústicas, vinilo y ritmo lo-fi"),
+    UNIVERSO("Universo", "Planetas realistas y la Vía Láctea en órbita");
 }
 
 /**
- * 30 preloaded procedural wallpapers (6 per category across 5 categories).
+ * 36 preloaded procedural wallpapers (6 per category across 6 categories).
  */
 enum class WallpaperPreset(
     val category: WallpaperCategory,
@@ -142,7 +143,15 @@ enum class WallpaperPreset(
     MUSIC_WARM_ACOUSTIC(WallpaperCategory.MUSICA, "Acústica Cálida", 0xFFB45309, 0xFFFB923C, 0xFFFEF3C7),
     MUSIC_NEON_SYNTH(WallpaperCategory.MUSICA, "Sintetizador Neón", 0xFF06B6D4, 0xFFD946EF, 0xFF4F46E5),
     MUSIC_MINIMAL_PIANO(WallpaperCategory.MUSICA, "Piano Minimal", 0xFF334155, 0xFFCBD5E1, 0xFF0F172A),
-    MUSIC_AMBIENT_ECHO(WallpaperCategory.MUSICA, "Eco Ambiental", 0xFF0D9488, 0xFF38BDF8, 0xFFA7F3D0);
+    MUSIC_AMBIENT_ECHO(WallpaperCategory.MUSICA, "Eco Ambiental", 0xFF0D9488, 0xFF38BDF8, 0xFFA7F3D0),
+
+    // 6 Universo (Planetas realistas y Vía Láctea)
+    UNIVERSE_EARTH(WallpaperCategory.UNIVERSO, "Tierra", 0xFF0284C7, 0xFF10B981, 0xFFE0F2FE),
+    UNIVERSE_MOON(WallpaperCategory.UNIVERSO, "Luna", 0xFF94A3B8, 0xFF475569, 0xFFF8FAFC),
+    UNIVERSE_SATURN(WallpaperCategory.UNIVERSO, "Saturno", 0xFFEAB308, 0xFF92400E, 0xFFFEF08A),
+    UNIVERSE_JUPITER(WallpaperCategory.UNIVERSO, "Júpiter", 0xFFEA580C, 0xFF9A3412, 0xFFFED7AA),
+    UNIVERSE_URANUS(WallpaperCategory.UNIVERSO, "Urano", 0xFF22D3EE, 0xFF0E7490, 0xFFCFFAFE),
+    UNIVERSE_MILKY_WAY(WallpaperCategory.UNIVERSO, "Vía Láctea", 0xFF6366F1, 0xFFA855F7, 0xFF38BDF8);
 
     companion object {
         fun byCategory(category: WallpaperCategory): List<WallpaperPreset> =
@@ -155,7 +164,7 @@ enum class WallpaperPreset(
 
 enum class BackgroundStyle(val label: String, val description: String) {
     NOVIQ_NATIVE("Nativo Noviq", "Resplandor neón sutil y ondas propias de Noviq"),
-    PRELOADED_GALLERY("Galería Noviq", "30 fondos artísticos, paisajes, animales y música"),
+    PRELOADED_GALLERY("Galería Noviq", "36 fondos (Noviq, paisajes, arte, animales, música y universo)"),
     SYSTEM_ANDROID("Tema Android", "Armoniza con los colores del sistema"),
     UNIVERSE("Universo", "Nebulosa espacial y estrellas en movimiento suave"),
     MATHEMATICS("Matemáticas", "Coordenadas, ondas senoidales y geometría sutil"),
@@ -173,24 +182,33 @@ enum class BackgroundStyle(val label: String, val description: String) {
 }
 
 /**
- * 8 icon styles (4 classic B/W monochrome + 4 atmospheric luminous editions).
+ * 8 icon styles requested by the user.
  */
 enum class IconMonochromeStyle(
     val label: String,
     val subtitle: String
 ) {
-    BLACK("Negro B/N", "Fondo negro con trazo blanco"),
-    WHITE("Blanco B/N", "Fondo blanco con trazo negro"),
-    AUTO_CONTRAST("Auto B/N", "Cambia blanco/negro según el tema"),
-    CHARCOAL("Grafito B/N", "Negro suave con borde blanco"),
-    NEON_NQ("Neón N·Q", "Cian e índigo con halo luminoso"),
-    CRYSTAL_GLASS("Liquid Glass", "Marco translúcido con reflejo"),
-    ROYAL_INDIGO("Índigo Real", "Azul profundo académico"),
-    EMERALD_STEM("Esmeralda STEM", "Verde ciencia de alto contraste");
+    CLARO("Claro", "Fondo claro con icono nítido"),
+    OSCURO("Oscuro", "Fondo oscuro con icono blanco"),
+    AZUL_NOCHE("Azul Noche", "Azul académico nocturno"),
+    DEGRADADO("Degradado", "Degradado sutil M3"),
+    GRADIENTE("Gradiente", "Gradiente neón brillante"),
+    CRISTAL("Cristal", "Relieve 3D con brillo"),
+    ELEGANTE("Elegante", "Estilo tipográfico serif"),
+    SIMPLE("Simple", "Minimalista sin bordes");
 
     companion object {
-        fun fromRaw(raw: String?): IconMonochromeStyle =
-            entries.firstOrNull { it.name == raw } ?: AUTO_CONTRAST
+        fun fromRaw(raw: String?): IconMonochromeStyle = when (raw) {
+            "BLACK" -> OSCURO
+            "WHITE" -> CLARO
+            "AUTO_CONTRAST" -> CRISTAL
+            "CHARCOAL" -> AZUL_NOCHE
+            "NEON_NQ" -> GRADIENTE
+            "CRYSTAL_GLASS" -> CRISTAL
+            "ROYAL_INDIGO" -> AZUL_NOCHE
+            "EMERALD_STEM" -> DEGRADADO
+            else -> entries.firstOrNull { it.name == raw } ?: CRISTAL
+        }
     }
 }
 
@@ -231,6 +249,24 @@ enum class VoiceProfile(
     }
 }
 
+enum class GeminiLiveVoice(
+    val label: String,
+    val subtitle: String,
+    val pitch: Float,
+    val defaultRate: Float
+) {
+    KORE("Kore (Natural)", "Voz cálida, clara y equilibrada estilo Gemini Live", 1.02f, 1.0f),
+    ZEPHYR("Zephyr (Brillante)", "Entonación fresca y amigable para dialogar", 1.08f, 1.04f),
+    PUCK("Puck (Dinámica)", "Ágil y expresiva para repaso rápido", 1.05f, 1.10f),
+    CHARON("Charon (Profunda)", "Timbre grave y sereno para explicaciones largas", 0.85f, 0.96f),
+    AOEDE("Aoede (Melódica)", "Suave, didáctica y pausada en español", 1.00f, 0.94f);
+
+    companion object {
+        fun fromRaw(raw: String?): GeminiLiveVoice =
+            entries.firstOrNull { it.name == raw } ?: KORE
+    }
+}
+
 data class StorageUsageSummary(
     val imagesBytes: Long = 0L,
     val customBackgroundBytes: Long = 0L,
@@ -257,12 +293,12 @@ data class AppPreferences(
     val themeMode: ThemeMode = ThemeMode.SYSTEM,
     val useDynamicColor: Boolean = true,
     val visualVariant: VisualVariant = VisualVariant.SERENE_SKY,
-    val iconStyle: IconMonochromeStyle = IconMonochromeStyle.AUTO_CONTRAST,
+    val iconStyle: IconMonochromeStyle = IconMonochromeStyle.CRISTAL,
     val backgroundStyle: BackgroundStyle = BackgroundStyle.NOVIQ_NATIVE,
     val wallpaperPreset: WallpaperPreset = WallpaperPreset.NOVIQ_NEON_ORBIT,
     val customBackgroundPath: String = "",
-    val liquidGlassEnabled: Boolean = true,
-    val liquidGlassBlur: Float = 0.65f,
+    val liquidGlassEnabled: Boolean = false,
+    val liquidGlassBlur: Float = 0.0f,
     val motionLevel: MotionLevel = MotionLevel.FULL,
     val animationSpeed: AnimationSpeed = AnimationSpeed.FLUID,
     val assistantEngineMode: AssistantEngineMode = AssistantEngineMode.FAST_LITE,
@@ -279,6 +315,12 @@ data class AppPreferences(
     val voiceSpeechRate: Float = 1.0f,
     val voiceProfile: VoiceProfile = VoiceProfile.SERENA,
     val voiceName: String = "",
+    val liveVoicePreset: GeminiLiveVoice = GeminiLiveVoice.KORE,
+    val liveVoiceSpeechRate: Float = 1.0f,
+    val liveVoiceName: String = "",
+    val liveCaptionsEnabled: Boolean = true,
+    val weeklyNotificationsEnabled: Boolean = true,
+    val heyNoviqHotwordEnabled: Boolean = false,
     val externalWebUrl: String = DEFAULT_EXTERNAL_WEB_URL
 ) {
     val reduceMotion: Boolean
@@ -321,6 +363,13 @@ class PreferencesRepository(private val context: Context) {
         val VOICE_SPEECH_RATE = floatPreferencesKey("voice_speech_rate")
         val VOICE_PROFILE = stringPreferencesKey("voice_profile")
         val VOICE_NAME = stringPreferencesKey("voice_name")
+        val LIVE_VOICE_PRESET = stringPreferencesKey("live_voice_preset")
+        val LIVE_VOICE_SPEECH_RATE = floatPreferencesKey("live_voice_speech_rate")
+        val LIVE_VOICE_NAME = stringPreferencesKey("live_voice_name")
+        val LIVE_CAPTIONS_ENABLED = booleanPreferencesKey("live_captions_enabled")
+        val WEEKLY_NOTIFICATIONS = booleanPreferencesKey("weekly_notifications")
+        val HEY_NOVIQ_HOTWORD = booleanPreferencesKey("hey_noviq_hotword")
+        val LEGACY_HEY_NOVIC_HOTWORD = booleanPreferencesKey("hey_novic_hotword")
         val EXTERNAL_WEB_URL = stringPreferencesKey("external_web_url")
     }
 
@@ -371,6 +420,14 @@ class PreferencesRepository(private val context: Context) {
             voiceSpeechRate = (prefs[Keys.VOICE_SPEECH_RATE] ?: 1.0f).coerceIn(0.8f, 1.25f),
             voiceProfile = VoiceProfile.fromRaw(prefs[Keys.VOICE_PROFILE]),
             voiceName = prefs[Keys.VOICE_NAME].orEmpty(),
+            liveVoicePreset = GeminiLiveVoice.fromRaw(prefs[Keys.LIVE_VOICE_PRESET]),
+            liveVoiceSpeechRate = (prefs[Keys.LIVE_VOICE_SPEECH_RATE] ?: 1.0f).coerceIn(0.8f, 1.25f),
+            liveVoiceName = prefs[Keys.LIVE_VOICE_NAME].orEmpty(),
+            liveCaptionsEnabled = prefs[Keys.LIVE_CAPTIONS_ENABLED] ?: true,
+            weeklyNotificationsEnabled = prefs[Keys.WEEKLY_NOTIFICATIONS] ?: true,
+            heyNoviqHotwordEnabled = prefs[Keys.HEY_NOVIQ_HOTWORD]
+                ?: prefs[Keys.LEGACY_HEY_NOVIC_HOTWORD]
+                ?: false,
             externalWebUrl = prefs[Keys.EXTERNAL_WEB_URL]
                 ?.takeIf { it.isNotBlank() }
                 ?: AppPreferences.DEFAULT_EXTERNAL_WEB_URL
@@ -521,6 +578,44 @@ class PreferencesRepository(private val context: Context) {
         }
     }
 
+    suspend fun setLiveVoicePreset(preset: GeminiLiveVoice) {
+        context.noviqPreferencesDataStore.edit {
+            it[Keys.LIVE_VOICE_PRESET] = preset.name
+            it[Keys.LIVE_VOICE_SPEECH_RATE] = preset.defaultRate
+        }
+    }
+
+    suspend fun setLiveVoiceSpeechRate(rate: Float) {
+        context.noviqPreferencesDataStore.edit {
+            it[Keys.LIVE_VOICE_SPEECH_RATE] = rate.coerceIn(0.8f, 1.25f)
+        }
+    }
+
+    suspend fun setLiveVoiceName(name: String) {
+        context.noviqPreferencesDataStore.edit {
+            it[Keys.LIVE_VOICE_NAME] = name
+        }
+    }
+
+    suspend fun setLiveCaptionsEnabled(enabled: Boolean) {
+        context.noviqPreferencesDataStore.edit {
+            it[Keys.LIVE_CAPTIONS_ENABLED] = enabled
+        }
+    }
+
+    suspend fun setWeeklyNotificationsEnabled(enabled: Boolean) {
+        context.noviqPreferencesDataStore.edit {
+            it[Keys.WEEKLY_NOTIFICATIONS] = enabled
+        }
+    }
+
+    suspend fun setHeyNoviqHotwordEnabled(enabled: Boolean) {
+        context.noviqPreferencesDataStore.edit {
+            it[Keys.HEY_NOVIQ_HOTWORD] = enabled
+            it.remove(Keys.LEGACY_HEY_NOVIC_HOTWORD)
+        }
+    }
+
     suspend fun setExternalWebUrl(url: String) {
         val normalized = url.trim().ifBlank { AppPreferences.DEFAULT_EXTERNAL_WEB_URL }
         context.noviqPreferencesDataStore.edit { it[Keys.EXTERNAL_WEB_URL] = normalized }
@@ -569,6 +664,12 @@ class PreferencesRepository(private val context: Context) {
             put("voiceSpeechRate", p.voiceSpeechRate.toDouble())
             put("voiceProfile", p.voiceProfile.name)
             put("voiceName", p.voiceName)
+            put("liveVoicePreset", p.liveVoicePreset.name)
+            put("liveVoiceSpeechRate", p.liveVoiceSpeechRate.toDouble())
+            put("liveVoiceName", p.liveVoiceName)
+            put("liveCaptionsEnabled", p.liveCaptionsEnabled)
+            put("weeklyNotificationsEnabled", p.weeklyNotificationsEnabled)
+            put("heyNoviqHotwordEnabled", p.heyNoviqHotwordEnabled)
             put("externalWebUrl", p.externalWebUrl)
         }
     }
@@ -602,6 +703,16 @@ class PreferencesRepository(private val context: Context) {
             if (obj.has("voiceSpeechRate")) prefs[Keys.VOICE_SPEECH_RATE] = obj.optDouble("voiceSpeechRate", 1.0).toFloat().coerceIn(0.8f, 1.25f)
             obj.optString("voiceProfile").takeIf { it.isNotBlank() }?.let { prefs[Keys.VOICE_PROFILE] = VoiceProfile.fromRaw(it).name }
             if (obj.has("voiceName")) prefs[Keys.VOICE_NAME] = obj.optString("voiceName")
+            obj.optString("liveVoicePreset").takeIf { it.isNotBlank() }?.let { prefs[Keys.LIVE_VOICE_PRESET] = GeminiLiveVoice.fromRaw(it).name }
+            if (obj.has("liveVoiceSpeechRate")) prefs[Keys.LIVE_VOICE_SPEECH_RATE] = obj.optDouble("liveVoiceSpeechRate", 1.0).toFloat().coerceIn(0.8f, 1.25f)
+            if (obj.has("liveVoiceName")) prefs[Keys.LIVE_VOICE_NAME] = obj.optString("liveVoiceName")
+            if (obj.has("liveCaptionsEnabled")) prefs[Keys.LIVE_CAPTIONS_ENABLED] = obj.optBoolean("liveCaptionsEnabled", true)
+            if (obj.has("weeklyNotificationsEnabled")) prefs[Keys.WEEKLY_NOTIFICATIONS] = obj.optBoolean("weeklyNotificationsEnabled", true)
+            if (obj.has("heyNoviqHotwordEnabled")) {
+                prefs[Keys.HEY_NOVIQ_HOTWORD] = obj.optBoolean("heyNoviqHotwordEnabled", false)
+            } else if (obj.has("heyNovicHotwordEnabled")) {
+                prefs[Keys.HEY_NOVIQ_HOTWORD] = obj.optBoolean("heyNovicHotwordEnabled", false)
+            }
             obj.optString("externalWebUrl").takeIf { it.isNotBlank() }?.let { prefs[Keys.EXTERNAL_WEB_URL] = it }
         }
     }

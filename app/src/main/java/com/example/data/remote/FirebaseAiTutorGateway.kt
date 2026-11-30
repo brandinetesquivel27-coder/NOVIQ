@@ -444,11 +444,14 @@ class FirebaseAiTutorGateway : TutorGateway {
             append("Área: ${request.subject.displayName}\n")
             append("Idioma y estilo: ${request.studyLanguage.promptHint}\n")
             append("Estrategia pedagógica: ${request.pedagogicalMode.label} — ${request.pedagogicalMode.instructionHint}\n")
+            if (request.deepResearchEnabled && request.pedagogicalMode != PedagogicalMode.VOICE_TURN) {
+                append("MODO DEEP RESEARCH ACTIVO: Realiza un análisis profundo y estructurado en secciones: 1) Marco conceptual y fundamentos, 2) Demostración o desarrollo completo paso a paso, 3) Comparación de casos o errores frecuentes, y 4) Reto de comprobación.\n")
+            }
             if (request.includeSources && request.pedagogicalMode != PedagogicalMode.VOICE_TURN) {
-                append("Incluye términos clave interactivos como [nombre del concepto](noviq://concepto/nombre+del+concepto) y cierra con una sección breve `### Fuentes de consulta` con 1 a 3 enlaces confiables en Markdown (por ejemplo Wikipedia en español, Khan Academy o PhET).\n")
+                append("Incluye términos clave interactivos como [nombre del concepto](noviq://concepto/nombre+del+concepto) y cierra con una sección `### Recursos en Google y YouTube` con 3 enlaces Markdown específicos al tema consultado: 1) Búsqueda en Google (`https://www.google.com/search?q=tema+educativo`), 2) Google Imágenes para esquemas (`https://www.google.com/search?q=tema+esquema&tbm=isch`) y 3) Video en YouTube (`https://www.youtube.com/results?search_query=tema+explicacion`).\n")
             }
             if (scaledBitmap != null) {
-                append("El estudiante adjuntó una imagen de su cuaderno o ejercicio. Analízala con cuidado y guíalo paso a paso.\n")
+                append("El estudiante adjuntó una imagen de su cuaderno, pantalla o ejercicio. Analízala con cuidado y guíalo paso a paso.\n")
             }
             append("\nConsulta del estudiante:\n")
             append(request.userPrompt.ifBlank { "Por favor revisa la imagen de este ejercicio y guíame paso a paso." })
@@ -485,8 +488,8 @@ class FirebaseAiTutorGateway : TutorGateway {
         7. Formato visual para el chat escrito:
            - Organiza tus explicaciones con títulos claros (## o ###), **negritas** para conceptos clave, *cursivas* para énfasis, listas numeradas o con viñetas, y citas (>) para resaltar ideas o recordatorios clave.
            - Para Matemática, Física y Química, escribe las fórmulas principales en bloques ${'$'}${'$'}...${'$'}${'$'} (por ejemplo: ${'$'}${'$'}E_c = \frac{1}{2} m v^2${'$'}${'$'} o ${'$'}${'$'}2H_2 + O_2 \rightarrow 2H_2O${'$'}${'$'}) y expresiones breves en línea con ${'$'}...${'$'} o notación clara (x^2, v_0, Δx, H_2O, Fe^{3+}).
-           - Cuando el contexto lo pida, resalta 1 o 2 conceptos clave interactivos usando `[concepto](noviq://concepto/concepto)` y agrega al final `### Fuentes de consulta` con enlaces educativos verificables en formato `[Nombre de fuente](https://...)`.
-        8. Si el estudiante pide un esquema, mapa conceptual o diagrama visual, organiza una explicación visual clara y recuérdale que también puede buscar esquemas gratuitos o generar uno en la sección Imágenes.
+           - Cuando el contexto lo pida, resalta 1 o 2 conceptos clave interactivos usando `[concepto](noviq://concepto/concepto)` y agrega al final `### Recursos en Google y YouTube` con enlaces directos en formato `[Nombre del recurso](https://www.google.com/search?q=...)` y `[Ver en YouTube](https://www.youtube.com/results?search_query=...)`.
+        8. Si el estudiante pide un esquema, mapa conceptual, video o imágenes de referencia, conecta el tema con enlaces a Google Imágenes y YouTube y recuérdale que puede abrir la pestaña Imágenes de Noviq.
         9. Si es una conversación de voz en vivo (modo VOICE_TURN), sé breve, cálido y conversacional (2 a 4 oraciones claras, sin tablas ni enlaces ni asteriscos ni LaTeX ni símbolos complejos).
     """.trimIndent()
 }

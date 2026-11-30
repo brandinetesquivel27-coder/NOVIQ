@@ -28,7 +28,7 @@ data class BackupStats(
 )
 
 /**
- * Exports & restores full Noviq v14.5 student study backups (chats, library notes,
+ * Exports & restores full Noviq v15.1 student study backups (chats, library notes,
  * profile, and Liquid Glass / customization preferences) to/from:
  * 1) Student's Google Drive AppData folder (drive.appdata REST API v3)
  * 2) Local JSON document via Android Storage Access Framework

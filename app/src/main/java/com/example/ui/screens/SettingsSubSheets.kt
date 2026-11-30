@@ -1,10 +1,16 @@
 package com.example.ui.screens
 
+import android.Manifest
 import android.app.Activity
+import android.content.Intent
+import android.content.pm.PackageManager
 import android.net.Uri
+import android.os.Build
+import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.IntentSenderRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.core.content.ContextCompat
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -31,11 +37,15 @@ import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.DeleteForever
 import androidx.compose.material.icons.rounded.DeleteSweep
 import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.rounded.GraphicEq
+import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.QrCode2
+import androidx.compose.material.icons.rounded.RecordVoiceOver
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Save
+import androidx.compose.material.icons.rounded.Subtitles
 import androidx.compose.material.icons.rounded.UploadFile
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -55,6 +65,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -78,11 +89,12 @@ import com.example.data.model.UiState
 import com.example.data.repository.AppPreferences
 import com.example.data.repository.AssistantEngineMode
 import com.example.data.repository.BackupRepository
+import com.example.data.repository.GeminiLiveVoice
 import com.example.data.repository.StorageUsageSummary
 import com.example.data.repository.StudyLanguage
 import com.example.data.repository.UpdateCheckResult
 import com.example.data.repository.VoiceProfile
-import com.example.ui.components.GeminiAttributionPill
+import com.example.ui.components.GoogleBrandPill
 import com.example.ui.components.QrCodeCard
 import com.example.ui.components.SoftReliefSurface
 import com.example.ui.components.UnifiedQuotaPercentageBar
@@ -110,9 +122,68 @@ enum class SettingsSheetType {
 fun SettingsAssistantVoicesSheet(
     prefs: AppPreferences,
     previewVoiceController: VoiceTutorController,
-    viewModel: SettingsViewModel
+    viewModel: SettingsViewModel,
+    totalSessions: Int = 0,
+    totalMessages: Long = 0L
 ) {
+    val context = LocalContext.current
     val deviceVoices = remember { previewVoiceController.availableSpanishVoiceOptions().take(8) }
+    var voiceMatchStep by remember { mutableIntStateOf(if (prefs.heyNoviqHotwordEnabled) 3 else 0) }
+    var hasMicPermission by remember {
+        mutableStateOf(
+            ContextCompat.checkSelfPermission(
+                context,
+                Manifest.permission.RECORD_AUDIO
+            ) == PackageManager.PERMISSION_GRANTED
+        )
+    }
+    var hasNotifPermission by remember {
+        mutableStateOf(
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                ContextCompat.checkSelfPermission(
+                    context,
+                    Manifest.permission.POST_NOTIFICATIONS
+                ) == PackageManager.PERMISSION_GRANTED
+            } else {
+                true
+            }
+        )
+    }
+
+    val hotwordMicLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        hasMicPermission = granted
+        if (granted) {
+            viewModel.setHeyNoviqHotwordEnabled(true)
+            if (voiceMatchStep == 0) voiceMatchStep = 1
+        } else {
+            viewModel.setHeyNoviqHotwordEnabled(false)
+            viewModel.postNotice("Necesitamos acceso al micrófono para detectar \"Hey Noviq\" en segundo plano.")
+        }
+    }
+
+    val notificationPermLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        hasNotifPermission = granted
+        if (granted) {
+            viewModel.setWeeklyNotificationsEnabled(true)
+            viewModel.sendWeeklySummaryTestNotification(totalSessions, totalMessages)
+        } else {
+            viewModel.setWeeklyNotificationsEnabled(false)
+            viewModel.postNotice("Activa el permiso de notificaciones en Ajustes para recibir tu resumen semanal.")
+        }
+    }
+
+    val voiceMatchPhrases = remember {
+        listOf(
+            "\"Hey Noviq, explícame paso a paso\"",
+            "\"Hey Noviq, abre voz en vivo\"",
+            "\"Hey Noviq, resume mi progreso\""
+        )
+    }
+
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -120,7 +191,7 @@ fun SettingsAssistantVoicesSheet(
             .padding(horizontal = 20.dp, vertical = 12.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        Text("Asistente, motor y voces", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+        Text("Asistente, voces y control", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
 
         Text(
             text = "Modo de respuesta por defecto",
@@ -130,9 +201,11 @@ fun SettingsAssistantVoicesSheet(
         )
         AssistantEngineMode.entries.forEach { mode ->
             val selected = prefs.assistantEngineMode == mode
+            val fg = if (selected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface
             Surface(
                 shape = RoundedCornerShape(14.dp),
                 color = if (selected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
+                contentColor = fg,
                 modifier = Modifier
                     .fillMaxWidth()
                     .clickable { viewModel.setAssistantEngineMode(mode) }
@@ -144,8 +217,8 @@ fun SettingsAssistantVoicesSheet(
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
-                        Text(mode.label, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
-                        Text(mode.subtitle, style = MaterialTheme.typography.bodySmall)
+                        Text(mode.label, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, color = fg)
+                        Text(mode.subtitle, style = MaterialTheme.typography.bodySmall, color = fg.copy(alpha = 0.85f))
                     }
                     if (selected) {
                         Icon(Icons.Rounded.CheckCircle, contentDescription = "Activo", tint = MaterialTheme.colorScheme.primary)
@@ -176,18 +249,135 @@ fun SettingsAssistantVoicesSheet(
 
         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f))
 
-        Text("Voces en español", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
-        VoiceProfile.entries.forEach { profileOption ->
-            val selected = prefs.voiceProfile == profileOption
+        // Dedicated Live Voice Configuration (Google Gemini style)
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Icon(Icons.Rounded.GraphicEq, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+            Text(
+                text = "Voz en vivo (estilo Google Gemini)",
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.primary
+            )
+        }
+        Text(
+            text = "Elige la voz natural exclusiva para tus conversaciones de Voz en vivo.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+
+        GeminiLiveVoice.entries.forEach { preset ->
+            val selected = prefs.liveVoicePreset == preset
+            val fg = if (selected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface
             Surface(
                 shape = RoundedCornerShape(14.dp),
                 color = if (selected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
+                contentColor = fg,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable {
+                        viewModel.setLiveVoicePreset(preset)
+                        previewVoiceController.setVoiceConfig(preset.defaultRate, preset.pitch, prefs.liveVoiceName)
+                        previewVoiceController.speakSample("Hola, soy Noviq en modo vivo con la voz ${preset.label}. ¿Qué tema estudiamos hoy?")
+                    }
+                    .testTag("live_voice_preset_${preset.name.lowercase()}")
+            ) {
+                Row(
+                    modifier = Modifier.padding(12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(preset.label, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, color = fg)
+                        Text(preset.subtitle, style = MaterialTheme.typography.bodySmall, color = fg.copy(alpha = 0.85f))
+                    }
+                    Icon(
+                        imageVector = if (selected) Icons.Rounded.CheckCircle else Icons.Rounded.PlayArrow,
+                        contentDescription = "Probar voz en vivo",
+                        tint = if (selected) MaterialTheme.colorScheme.primary else fg
+                    )
+                }
+            }
+        }
+
+        Row(
+            modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            FilterChip(
+                selected = prefs.liveVoiceName.isBlank(),
+                onClick = {
+                    viewModel.setLiveVoiceName("")
+                    previewVoiceController.setVoiceConfig(prefs.liveVoiceSpeechRate, prefs.liveVoicePreset.pitch, "")
+                    previewVoiceController.speakSample("Voz en vivo automática lista en español.")
+                },
+                label = { Text("Voz viva automática") }
+            )
+            deviceVoices.forEach { option ->
+                FilterChip(
+                    selected = prefs.liveVoiceName == option.id,
+                    onClick = {
+                        viewModel.setLiveVoiceName(option.id)
+                        previewVoiceController.setVoiceConfig(prefs.liveVoiceSpeechRate, prefs.liveVoicePreset.pitch, option.id)
+                        previewVoiceController.speakSample("Hola, así suena la voz en vivo en español.")
+                    },
+                    label = { Text(option.displayLabel) }
+                )
+            }
+        }
+
+        Text("Velocidad de Voz en vivo: ${"%.2f".format(prefs.liveVoiceSpeechRate)}x", style = MaterialTheme.typography.labelLarge)
+        Slider(
+            value = prefs.liveVoiceSpeechRate,
+            onValueChange = { viewModel.setLiveVoiceSpeechRate(it) },
+            valueRange = 0.8f..1.25f
+        )
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Row(
+                modifier = Modifier.weight(1f),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Icon(Icons.Rounded.Subtitles, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                Column {
+                    Text("Subtítulos automáticos en vivo", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                    Text(
+                        text = "Muestra lo que dices y lo que responde Noviq en subtítulos limpios.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+            Switch(
+                checked = prefs.liveCaptionsEnabled,
+                onCheckedChange = { viewModel.setLiveCaptionsEnabled(it) },
+                modifier = Modifier.testTag("live_captions_switch")
+            )
+        }
+
+        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f))
+
+        Text("Voz del Chat (lectura en español)", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
+        VoiceProfile.entries.forEach { profileOption ->
+            val selected = prefs.voiceProfile == profileOption
+            val fg = if (selected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface
+            Surface(
+                shape = RoundedCornerShape(14.dp),
+                color = if (selected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
+                contentColor = fg,
                 modifier = Modifier
                     .fillMaxWidth()
                     .clickable {
                         viewModel.setVoiceProfile(profileOption)
                         previewVoiceController.setVoiceConfig(profileOption.defaultRate, profileOption.pitch, prefs.voiceName)
-                        previewVoiceController.speakSample("Hola, soy Noviq con voz ${profileOption.label}. Vamos a estudiar paso a paso.")
+                        previewVoiceController.speakSample("Hola, soy Noviq en chat con voz ${profileOption.label}. Vamos a estudiar paso a paso.")
                     }
             ) {
                 Row(
@@ -196,10 +386,10 @@ fun SettingsAssistantVoicesSheet(
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
-                        Text(profileOption.label, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
-                        Text(profileOption.subtitle, style = MaterialTheme.typography.bodySmall)
+                        Text(profileOption.label, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, color = fg)
+                        Text(profileOption.subtitle, style = MaterialTheme.typography.bodySmall, color = fg.copy(alpha = 0.85f))
                     }
-                    Icon(Icons.Rounded.PlayArrow, contentDescription = "Probar voz")
+                    Icon(Icons.Rounded.PlayArrow, contentDescription = "Probar voz", tint = fg)
                 }
             }
         }
@@ -230,7 +420,7 @@ fun SettingsAssistantVoicesSheet(
             }
         }
 
-        Text("Velocidad de lectura: ${"%.2f".format(prefs.voiceSpeechRate)}x", style = MaterialTheme.typography.labelLarge)
+        Text("Velocidad de lectura del chat: ${"%.2f".format(prefs.voiceSpeechRate)}x", style = MaterialTheme.typography.labelLarge)
         Slider(
             value = prefs.voiceSpeechRate,
             onValueChange = { viewModel.setVoiceSpeechRate(it) },
@@ -239,7 +429,162 @@ fun SettingsAssistantVoicesSheet(
         Button(onClick = { previewVoiceController.speakSample() }, modifier = Modifier.fillMaxWidth()) {
             Icon(Icons.Rounded.PlayArrow, contentDescription = null, modifier = Modifier.size(18.dp))
             Spacer(Modifier.width(6.dp))
-            Text("Probar voz en español")
+            Text("Probar voz del chat")
+        }
+
+        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f))
+
+        // Weekly Learning Notifications
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Icon(Icons.Rounded.NotificationsActive, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+            Text(
+                text = "Notificaciones de progreso semanal",
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.primary
+            )
+        }
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text("Resumen semanal de aprendizaje", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                Text(
+                    text = "Recibe tu resumen semanal de respuestas, sesiones y constancia.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+            Switch(
+                checked = prefs.weeklyNotificationsEnabled && hasNotifPermission,
+                onCheckedChange = { enabled ->
+                    if (!enabled) {
+                        viewModel.setWeeklyNotificationsEnabled(false)
+                    } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && !hasNotifPermission) {
+                        notificationPermLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                    } else {
+                        viewModel.setWeeklyNotificationsEnabled(true)
+                    }
+                },
+                modifier = Modifier.testTag("weekly_notifications_switch")
+            )
+        }
+        OutlinedButton(
+            onClick = {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && !hasNotifPermission) {
+                    notificationPermLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                } else {
+                    viewModel.sendWeeklySummaryTestNotification(totalSessions, totalMessages)
+                }
+            },
+            shape = RoundedCornerShape(14.dp),
+            modifier = Modifier.fillMaxWidth().testTag("send_weekly_summary_now_button")
+        ) {
+            Icon(Icons.Rounded.NotificationsActive, contentDescription = null, modifier = Modifier.size(18.dp))
+            Spacer(Modifier.width(8.dp))
+            Text("Enviar resumen semanal ahora")
+        }
+
+        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f))
+
+        // Device Control Mode ("Hey Noviq" & Voice Match)
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Icon(Icons.Rounded.RecordVoiceOver, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+            Text(
+                text = "Modo control \"Hey Noviq\" y Voice Match",
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.primary
+            )
+        }
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text("Voice Match «Hey Noviq» inteligente", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                Text(
+                    text = "Solo se activa cuando hablas con el comando «Hey Noviq». Si no detecta ninguna voz se apaga automáticamente y no se ejecuta continuamente en segundo plano.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+            Switch(
+                checked = prefs.heyNoviqHotwordEnabled,
+                onCheckedChange = { enabled ->
+                    if (!enabled) {
+                        viewModel.setHeyNoviqHotwordEnabled(false)
+                    } else if (!hasMicPermission) {
+                        hotwordMicLauncher.launch(Manifest.permission.RECORD_AUDIO)
+                    } else {
+                        viewModel.setHeyNoviqHotwordEnabled(true)
+                        if (voiceMatchStep == 0) voiceMatchStep = 1
+                    }
+                },
+                modifier = Modifier.testTag("hey_noviq_hotword_switch")
+            )
+        }
+
+        SoftReliefSurface(shape = RoundedCornerShape(16.dp), elevation = 2.dp, modifier = Modifier.fillMaxWidth()) {
+            Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(
+                    text = if (voiceMatchStep >= 3) {
+                        "Voice Match listo (3/3 frases calibradas)"
+                    } else {
+                        "Entrena tu voz (${voiceMatchStep}/3): ${voiceMatchPhrases[voiceMatchStep.coerceIn(0, 2)]}"
+                    },
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.primary
+                )
+                LinearProgressIndicator(
+                    progress = { (voiceMatchStep.coerceIn(0, 3) / 3f) },
+                    modifier = Modifier.fillMaxWidth()
+                )
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedButton(
+                        onClick = {
+                            voiceMatchStep = if (voiceMatchStep >= 3) 1 else voiceMatchStep + 1
+                            if (voiceMatchStep >= 3) {
+                                if (!hasMicPermission) {
+                                    hotwordMicLauncher.launch(Manifest.permission.RECORD_AUDIO)
+                                } else {
+                                    viewModel.setHeyNoviqHotwordEnabled(true)
+                                    viewModel.postNotice("Voice Match de \"Hey Noviq\" calibrado correctamente.")
+                                }
+                            }
+                        },
+                        modifier = Modifier.weight(1f).testTag("voice_match_train_button")
+                    ) {
+                        Text(if (voiceMatchStep >= 3) "Recalibrar" else "Registrar frase")
+                    }
+                    Button(
+                        onClick = {
+                            val opened = runCatching {
+                                context.startActivity(
+                                    Intent(Settings.ACTION_VOICE_INPUT_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                )
+                                true
+                            }.getOrElse { false }
+                            if (!opened) {
+                                viewModel.postNotice("Abre Ajustes del sistema -> Asistente digital para activar Voice Match.")
+                            }
+                        },
+                        modifier = Modifier.weight(1f).testTag("open_google_voice_settings_button")
+                    ) {
+                        Text("Asistente Google")
+                    }
+                }
+            }
         }
         Spacer(Modifier.height(16.dp))
     }
@@ -435,9 +780,9 @@ fun SettingsSourcesBillingSheet(
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
             Column(modifier = Modifier.weight(1f)) {
-                Text("Fuentes y conceptos interactivos", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                Text("Fuentes Google, Chrome y YouTube", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
                 Text(
-                    text = "Incluye enlaces tocables en conceptos clave y sección de fuentes al final.",
+                    text = "Incluye conceptos interactivos y enlaces directos a Google Search, Google Imágenes y YouTube.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -857,7 +1202,7 @@ fun SettingsAboutSheet(
             verticalAlignment = Alignment.CenterVertically
         ) {
             Text("Acerca de Noviq", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-            GeminiAttributionPill()
+            GoogleBrandPill()
         }
         SoftReliefSurface(shape = RoundedCornerShape(18.dp), elevation = 2.dp, modifier = Modifier.fillMaxWidth()) {
             Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -872,7 +1217,7 @@ fun SettingsAboutSheet(
                     style = MaterialTheme.typography.bodySmall
                 )
                 Text(
-                    text = "Motor de IA: Powered by Google Gemini · Esquemas web con fuentes abiertas verificadas.",
+                    text = "Tecnología de Google · Búsqueda visual en Google / Chrome y videos de estudio en YouTube.",
                     style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.tertiary
                 )
@@ -968,7 +1313,12 @@ fun SettingsMenuRow(
             }
         }
         Column(modifier = Modifier.weight(1f)) {
-            Text(text = title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+            Text(
+                text = title,
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.SemiBold,
+                color = MaterialTheme.colorScheme.onSurface
+            )
             Text(
                 text = subtitle,
                 style = MaterialTheme.typography.bodySmall,

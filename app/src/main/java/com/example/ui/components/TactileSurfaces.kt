@@ -21,25 +21,26 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.AutoAwesome
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.contentColorFor
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.graphics.takeOrElse
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
@@ -52,8 +53,8 @@ import com.example.ui.theme.LocalIsDarkTheme
 import com.example.ui.theme.LocalLiquidGlassConfig
 
 /**
- * Tactile Material 3 Liquid Glass surface with translucent frosted depth,
- * specular highlight rim, and subtle micro-dot study texture.
+ * Clean, GPU-optimized Material 3 3D elevated surface with soft drop shadow,
+ * subtle beveled rim light, and guaranteed adaptive text/icon contrast.
  */
 @Composable
 fun SoftReliefSurface(
@@ -61,104 +62,60 @@ fun SoftReliefSurface(
     shape: Shape = RoundedCornerShape(26.dp),
     containerColor: Color = MaterialTheme.colorScheme.surface,
     elevation: Dp = 6.dp,
-    showTexture: Boolean = true,
+    @Suppress("UNUSED_PARAMETER") showTexture: Boolean = false,
     content: @Composable BoxScope.() -> Unit
 ) {
     val isDark = LocalIsDarkTheme.current
-    val glass = LocalLiquidGlassConfig.current
-
-    val resolvedAlpha = if (glass.enabled) {
-        val base = if (isDark) 0.64f else 0.76f
-        (base - glass.blurIntensity * 0.14f).coerceIn(0.46f, 0.90f)
-    } else {
-        0.96f
-    }
-
     val effectiveColor = if (containerColor.alpha < 0.99f) {
         containerColor
     } else {
-        containerColor.copy(alpha = resolvedAlpha)
+        containerColor.copy(alpha = 0.97f)
     }
 
-    val highlightTop = if (glass.enabled) {
-        if (isDark) Color.White.copy(alpha = 0.24f) else Color.White.copy(alpha = 0.96f)
-    } else {
-        if (isDark) Color.White.copy(alpha = 0.08f) else Color.White.copy(alpha = 0.85f)
+    val resolvedContentColor = MaterialTheme.colorScheme.contentColorFor(containerColor).takeOrElse {
+        if (effectiveColor.alpha >= 0.72f) {
+            if (effectiveColor.luminance() > 0.45f) Color.Black else Color.White
+        } else {
+            if (isDark) Color.White else Color.Black
+        }
     }
-    val highlightMid = if (glass.enabled) {
-        MaterialTheme.colorScheme.primary.copy(alpha = if (isDark) 0.18f else 0.12f)
+
+    val bevelTop = if (isDark) {
+        Color.White.copy(alpha = 0.14f)
     } else {
-        Color.Transparent
+        Color.White.copy(alpha = 0.94f)
     }
-    val rimBottomColor = if (isDark) {
-        Color.Black.copy(alpha = 0.28f)
+    val bevelBottom = if (isDark) {
+        Color.Black.copy(alpha = 0.48f)
     } else {
-        MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.42f)
+        MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)
     }
-    val dotColor = if (isDark) {
-        Color.White.copy(alpha = 0.025f)
+    val topLightSheen = if (isDark) {
+        Color.White.copy(alpha = 0.04f)
     } else {
-        MaterialTheme.colorScheme.onSurface.copy(alpha = 0.022f)
-    }
-    val innerSheenTop = if (glass.enabled) {
-        Color.White.copy(alpha = if (isDark) 0.06f else 0.24f)
-    } else {
-        Color.Transparent
+        Color.White.copy(alpha = 0.35f)
     }
 
     Surface(
         shape = shape,
         color = effectiveColor,
-        tonalElevation = if (glass.enabled) 1.dp else 2.dp,
+        contentColor = resolvedContentColor,
+        tonalElevation = 2.dp,
         border = BorderStroke(
-            width = if (glass.enabled) 1.15.dp else 1.dp,
-            brush = Brush.linearGradient(
-                colors = if (glass.enabled) {
-                    listOf(highlightTop, highlightMid, rimBottomColor)
-                } else {
-                    listOf(highlightTop, rimBottomColor)
-                }
-            )
+            width = 1.dp,
+            brush = Brush.verticalGradient(listOf(bevelTop, bevelBottom))
         ),
         modifier = modifier.shadow(
             elevation = elevation,
             shape = shape,
-            ambientColor = MaterialTheme.colorScheme.primary.copy(alpha = if (glass.enabled) 0.20f else 0.12f),
-            spotColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.12f)
+            ambientColor = if (isDark) Color.Black.copy(alpha = 0.55f) else MaterialTheme.colorScheme.primary.copy(alpha = 0.14f),
+            spotColor = if (isDark) Color.Black.copy(alpha = 0.65f) else Color.Black.copy(alpha = 0.16f)
         )
     ) {
         Box(
-            modifier = Modifier
-                .background(
-                    Brush.verticalGradient(
-                        colors = listOf(innerSheenTop, Color.Transparent)
-                    )
-                )
-                .then(
-                    if (showTexture) {
-                        Modifier.drawBehind {
-                            val step = 18.dp.toPx()
-                            val radius = 0.85.dp.toPx()
-                            var x = step * 0.5f
-                            var row = 0
-                            while (x < size.width) {
-                                var y = if (row % 2 == 0) step * 0.5f else step
-                                while (y < size.height) {
-                                    drawCircle(
-                                        color = dotColor,
-                                        radius = radius,
-                                        center = Offset(x, y)
-                                    )
-                                    y += step
-                                }
-                                x += step
-                                row++
-                            }
-                        }
-                    } else {
-                        Modifier
-                    }
-                )
+            modifier = Modifier.background(
+                Brush.verticalGradient(listOf(topLightSheen, Color.Transparent))
+            )
         ) {
             content()
         }
@@ -166,7 +123,7 @@ fun SoftReliefSurface(
 }
 
 /**
- * Animated Noviq emblem featuring a luminous soft neon halo/glow around the badge
+ * Animated Noviq emblem featuring a luminous soft halo/glow around the badge
  * that gently breathes and intensifies while Noviq is thinking, respecting MotionLevel.
  */
 @Composable
@@ -223,7 +180,7 @@ fun BreathingNoviqLogo(
     )
 
     Box(
-        modifier = modifier.size(size + 34.dp),
+        modifier = modifier.size(size + 30.dp),
         contentAlignment = Alignment.Center
     ) {
         Canvas(modifier = Modifier.fillMaxSize()) {
@@ -235,7 +192,6 @@ fun BreathingNoviqLogo(
             }
             val haloRadius = (this.size.minDimension / 2f) * (0.86f + breath * 0.14f)
 
-            // Outer soft neon bloom
             drawCircle(
                 brush = Brush.radialGradient(
                     colors = listOf(
@@ -249,7 +205,6 @@ fun BreathingNoviqLogo(
                 radius = haloRadius
             )
 
-            // Crisp neon rim aura right around the badge silhouette
             val badgePx = size.toPx() + 8.dp.toPx()
             val offset = (this.size.minDimension - badgePx) / 2f
             val cornerPx = (cornerRadius + 4.dp).toPx()
@@ -262,9 +217,9 @@ fun BreathingNoviqLogo(
                     )
                 ),
                 topLeft = Offset(offset, offset),
-                size = androidx.compose.ui.geometry.Size(badgePx, badgePx),
+                size = Size(badgePx, badgePx),
                 cornerRadius = CornerRadius(cornerPx, cornerPx),
-                style = Stroke(width = 3.dp.toPx())
+                style = Stroke(width = 2.6.dp.toPx())
             )
         }
         NoviqLogoBadge(
@@ -274,10 +229,17 @@ fun BreathingNoviqLogo(
             reduceMotion = effectiveReduce,
             size = size,
             cornerRadius = cornerRadius,
-            modifier = Modifier.graphicsLayer {
-                scaleX = smoothScale
-                scaleY = smoothScale
-            }
+            modifier = Modifier
+                .shadow(
+                    elevation = 10.dp,
+                    shape = RoundedCornerShape(cornerRadius),
+                    ambientColor = primary.copy(alpha = 0.28f),
+                    spotColor = Color.Black.copy(alpha = 0.35f)
+                )
+                .graphicsLayer {
+                    scaleX = smoothScale
+                    scaleY = smoothScale
+                }
         )
     }
 }
@@ -312,44 +274,116 @@ fun NoviqHighlightedTitle(
                 text = title,
                 style = MaterialTheme.typography.titleLarge,
                 fontWeight = FontWeight.ExtraBold,
-                color = MaterialTheme.colorScheme.onBackground
+                color = MaterialTheme.colorScheme.onBackground,
+                maxLines = 1,
+                softWrap = false
             )
             if (!subtitle.isNullOrBlank()) {
                 Text(
                     text = subtitle,
                     style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1
                 )
             }
         }
     }
 }
 
+/**
+ * Clean Google 4-color "G" mark drawn with vector arcs.
+ */
 @Composable
-fun GeminiAttributionPill(modifier: Modifier = Modifier) {
+fun GoogleLogoMark(
+    size: Dp = 16.dp,
+    modifier: Modifier = Modifier
+) {
+    Canvas(modifier = modifier.size(size)) {
+        val strokePx = this.size.minDimension * 0.22f
+        val inset = strokePx * 0.6f
+        val arcSize = Size(this.size.width - inset * 2f, this.size.height - inset * 2f)
+        val topLeft = Offset(inset, inset)
+        val stroke = Stroke(width = strokePx, cap = StrokeCap.Butt)
+
+        // Red (top-left to top-right)
+        drawArc(
+            color = Color(0xFFEA4335),
+            startAngle = 212f,
+            sweepAngle = 104f,
+            useCenter = false,
+            topLeft = topLeft,
+            size = arcSize,
+            style = stroke
+        )
+        // Yellow (left)
+        drawArc(
+            color = Color(0xFFFBBC05),
+            startAngle = 148f,
+            sweepAngle = 68f,
+            useCenter = false,
+            topLeft = topLeft,
+            size = arcSize,
+            style = stroke
+        )
+        // Green (bottom)
+        drawArc(
+            color = Color(0xFF34A853),
+            startAngle = 42f,
+            sweepAngle = 108f,
+            useCenter = false,
+            topLeft = topLeft,
+            size = arcSize,
+            style = stroke
+        )
+        // Blue (bottom-right + horizontal bar)
+        drawArc(
+            color = Color(0xFF4285F4),
+            startAngle = -5f,
+            sweepAngle = 52f,
+            useCenter = false,
+            topLeft = topLeft,
+            size = arcSize,
+            style = stroke
+        )
+        drawLine(
+            color = Color(0xFF4285F4),
+            start = Offset(this.size.width * 0.50f, this.size.height * 0.50f),
+            end = Offset(this.size.width - inset * 0.5f, this.size.height * 0.50f),
+            strokeWidth = strokePx,
+            cap = StrokeCap.Butt
+        )
+    }
+}
+
+/**
+ * Clean brand pill displaying only the Google logo and "Google" name.
+ */
+@Composable
+fun GoogleBrandPill(modifier: Modifier = Modifier) {
     Surface(
         shape = RoundedCornerShape(50),
-        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.65f),
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)),
+        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.85f),
+        contentColor = MaterialTheme.colorScheme.onSurface,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)),
         modifier = modifier
     ) {
         Row(
-            modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp),
+            modifier = Modifier.padding(horizontal = 11.dp, vertical = 5.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(6.dp)
         ) {
-            Icon(
-                imageVector = Icons.Rounded.AutoAwesome,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.primary,
-                modifier = Modifier.size(14.dp)
-            )
+            GoogleLogoMark(size = 15.dp)
             Text(
-                text = stringResource(R.string.powered_by_gemini),
-                style = MaterialTheme.typography.labelSmall,
-                fontWeight = FontWeight.Medium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
+                text = stringResource(R.string.powered_by_google),
+                style = MaterialTheme.typography.labelMedium,
+                fontWeight = FontWeight.SemiBold,
+                color = MaterialTheme.colorScheme.onSurface
             )
         }
     }
+}
+
+@Composable
+fun GeminiAttributionPill(modifier: Modifier = Modifier) {
+    GoogleBrandPill(modifier = modifier)
 }

@@ -6,6 +6,7 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ColorScheme
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Shapes
 import androidx.compose.material3.dynamicDarkColorScheme
@@ -29,8 +30,8 @@ import com.example.data.repository.ThemeMode
 import com.example.data.repository.VisualVariant
 
 data class LiquidGlassConfig(
-    val enabled: Boolean = true,
-    val blurIntensity: Float = 0.65f,
+    val enabled: Boolean = false,
+    val blurIntensity: Float = 0.0f,
     val motionLevel: MotionLevel = MotionLevel.FULL,
     val animationSpeed: AnimationSpeed = AnimationSpeed.FLUID
 )
@@ -114,16 +115,22 @@ fun NoviqTheme(
         MaterialTheme(
             colorScheme = animatedScheme,
             typography = activeTypography,
-            shapes = NoviqShapes,
-            content = content
-        )
+            shapes = NoviqShapes
+        ) {
+            CompositionLocalProvider(LocalContentColor provides animatedScheme.onBackground) {
+                content()
+            }
+        }
     }
 }
 
 private fun enforceAdaptiveTypographyContrast(scheme: ColorScheme, useDark: Boolean): ColorScheme {
     return if (useDark) {
         val safePrimary = if (scheme.primary.luminance() < 0.35f) Color(0xFF93C5FD) else scheme.primary
-        val safeOnPrimary = if (safePrimary.luminance() > 0.45f) Color(0xFF0A0D14) else Color.White
+        val safeOnPrimary = if (safePrimary.luminance() > 0.45f) Color.Black else Color.White
+        val safeOnSecondary = if (scheme.secondary.luminance() > 0.45f) Color.Black else Color.White
+        val safeOnTertiary = if (scheme.tertiary.luminance() > 0.45f) Color.Black else Color.White
+        val safeOnError = if (scheme.error.luminance() > 0.45f) Color.Black else Color.White
         val safePrimaryContainer = if (scheme.primaryContainer.luminance() > 0.25f) Color(0xFF1E293B) else scheme.primaryContainer
         val safeSecondaryContainer = if (scheme.secondaryContainer.luminance() > 0.25f) Color(0xFF1E2430) else scheme.secondaryContainer
         val safeTertiaryContainer = if (scheme.tertiaryContainer.luminance() > 0.25f) Color(0xFF172534) else scheme.tertiaryContainer
@@ -131,6 +138,9 @@ private fun enforceAdaptiveTypographyContrast(scheme: ColorScheme, useDark: Bool
         scheme.copy(
             primary = safePrimary,
             onPrimary = safeOnPrimary,
+            onSecondary = safeOnSecondary,
+            onTertiary = safeOnTertiary,
+            onError = safeOnError,
             primaryContainer = safePrimaryContainer,
             onPrimaryContainer = Color.White,
             secondaryContainer = safeSecondaryContainer,
@@ -144,22 +154,30 @@ private fun enforceAdaptiveTypographyContrast(scheme: ColorScheme, useDark: Bool
             onSurfaceVariant = Color(0xFFF3F6FC)
         )
     } else {
-        val safeOnPrimary = if (scheme.primary.luminance() > 0.55f) Color(0xFF0A0D14) else Color.White
+        val safeOnPrimary = if (scheme.primary.luminance() > 0.45f) Color.Black else Color.White
+        val safeOnSecondary = if (scheme.secondary.luminance() > 0.45f) Color.Black else Color.White
+        val safeOnTertiary = if (scheme.tertiary.luminance() > 0.45f) Color.Black else Color.White
+        val safeOnError = if (scheme.error.luminance() > 0.45f) Color.Black else Color.White
         val safePrimaryContainer = if (scheme.primaryContainer.luminance() < 0.55f) Color(0xFFE0ECFF) else scheme.primaryContainer
         val safeSecondaryContainer = if (scheme.secondaryContainer.luminance() < 0.55f) Color(0xFFE9EEF7) else scheme.secondaryContainer
         val safeTertiaryContainer = if (scheme.tertiaryContainer.luminance() < 0.55f) Color(0xFFE0F2FE) else scheme.tertiaryContainer
+        val safeErrorContainer = if (scheme.errorContainer.luminance() < 0.55f) Color(0xFFFEE2E2) else scheme.errorContainer
         scheme.copy(
             onPrimary = safeOnPrimary,
+            onSecondary = safeOnSecondary,
+            onTertiary = safeOnTertiary,
+            onError = safeOnError,
             primaryContainer = safePrimaryContainer,
-            onPrimaryContainer = Color(0xFF0A0D12),
+            onPrimaryContainer = Color.Black,
             secondaryContainer = safeSecondaryContainer,
-            onSecondaryContainer = Color(0xFF0A0D12),
+            onSecondaryContainer = Color.Black,
             tertiaryContainer = safeTertiaryContainer,
-            onTertiaryContainer = Color(0xFF0A0D12),
-            onErrorContainer = Color(0xFF28050A),
-            onBackground = Color(0xFF0A0D12),
-            onSurface = Color(0xFF0A0D12),
-            onSurfaceVariant = Color(0xFF181D26)
+            onTertiaryContainer = Color.Black,
+            errorContainer = safeErrorContainer,
+            onErrorContainer = Color.Black,
+            onBackground = Color.Black,
+            onSurface = Color.Black,
+            onSurfaceVariant = Color(0xFF14171D)
         )
     }
 }

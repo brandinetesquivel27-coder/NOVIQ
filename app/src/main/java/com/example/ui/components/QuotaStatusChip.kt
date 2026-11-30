@@ -1,52 +1,77 @@
 package com.example.ui.components
 
-import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Bolt
+import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.HourglassTop
+import androidx.compose.material.icons.rounded.Psychology
 import androidx.compose.material.icons.rounded.Schedule
+import androidx.compose.material.icons.rounded.Speed
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.example.core.haptics.LocalNoviqHaptics
 import com.example.data.model.DailyUsage
 import com.example.data.model.QuotaUsageMode
+import kotlinx.coroutines.delay
 
 @Composable
 fun QuotaStatusPill(
     label: String,
     usedPercent: Int,
     isWarning: Boolean,
+    onClick: (() -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
+    val haptics = LocalNoviqHaptics.current
     val containerColor = if (isWarning) {
         MaterialTheme.colorScheme.errorContainer
     } else {
-        MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.78f)
+        MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.85f)
     }
     val contentColor = if (isWarning) {
         MaterialTheme.colorScheme.onErrorContainer
@@ -55,19 +80,31 @@ fun QuotaStatusPill(
     }
 
     Surface(
-        modifier = modifier,
+        modifier = modifier
+            .clip(RoundedCornerShape(50))
+            .then(
+                if (onClick != null) {
+                    Modifier.clickable {
+                        haptics.tap()
+                        onClick()
+                    }
+                } else {
+                    Modifier
+                }
+            )
+            .testTag("quota_status_pill"),
         shape = RoundedCornerShape(50),
         color = containerColor,
         contentColor = contentColor
     ) {
         Row(
-            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(5.dp)
         ) {
             Icon(
-                imageVector = Icons.Rounded.Bolt,
-                contentDescription = null,
+                imageVector = if (isWarning) Icons.Rounded.HourglassTop else Icons.Rounded.Bolt,
+                contentDescription = "Estadísticas de uso",
                 modifier = Modifier.size(14.dp)
             )
             Text(
@@ -80,56 +117,49 @@ fun QuotaStatusPill(
 }
 
 /**
- * Unified general 1%–100% percentage bar representing total Noviq energy across all features
- * (chat, voice, AI diagrams) over a max 6-hour active cycle with mode-specific recharge timers.
+ * Central 'Usage Statistics' component displaying an expressive dynamic wavy progress bar
+ * tracking the combined 6-hour daily quota (1%–100%), with live cooldown timers and
+ * availability indicators for Lite, Automatic, and Deep reasoning modes.
  */
 @Composable
-fun UnifiedQuotaPercentageBar(
+fun UsageStatisticsCard(
     todayUsage: DailyUsage,
     activeMode: QuotaUsageMode = QuotaUsageMode.FAST,
     compact: Boolean = false,
+    reduceMotion: Boolean = false,
+    showDailyWeeklyTotals: Boolean = false,
     modifier: Modifier = Modifier
 ) {
-    val usedPct = todayUsage.displayedUsedPercent()
-    val remainingPct = todayUsage.displayedRemainingPercent()
-    val animatedRatio by animateFloatAsState(
-        targetValue = (usedPct / 100f).coerceIn(0f, 1f),
-        animationSpec = tween(durationMillis = 360, easing = FastOutSlowInEasing),
-        label = "unified_quota_bar_ratio"
-    )
-    val isWarning = usedPct >= 85 || !todayUsage.isModeAvailable(activeMode)
-    val barBrush = if (isWarning) {
-        Brush.horizontalGradient(
-            listOf(MaterialTheme.colorScheme.error, MaterialTheme.colorScheme.tertiary)
-        )
-    } else {
-        Brush.horizontalGradient(
-            listOf(MaterialTheme.colorScheme.primary, MaterialTheme.colorScheme.tertiary)
-        )
+    var nowMillis by remember(todayUsage) { mutableLongStateOf(System.currentTimeMillis()) }
+
+    LaunchedEffect(todayUsage) {
+        while (true) {
+            delay(15_000L)
+            nowMillis = System.currentTimeMillis()
+        }
     }
 
-    Surface(
+    val usedPct = todayUsage.displayedUsedPercent(nowMillis)
+    val remainingPct = todayUsage.displayedRemainingPercent(nowMillis)
+    val isWarning = usedPct >= 85 || !todayUsage.isModeAvailable(activeMode, nowMillis)
+    val inRecharge = todayUsage.isInRechargePhase(nowMillis)
+
+    SoftReliefSurface(
+        shape = RoundedCornerShape(if (compact) 18.dp else 24.dp),
+        elevation = if (compact) 3.dp else 5.dp,
+        showTexture = !compact,
         modifier = modifier
             .fillMaxWidth()
-            .testTag("unified_quota_percentage_bar"),
-        shape = RoundedCornerShape(if (compact) 16.dp else 20.dp),
-        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
-        border = BorderStroke(
-            width = 1.dp,
-            color = if (isWarning) {
-                MaterialTheme.colorScheme.error.copy(alpha = 0.35f)
-            } else {
-                MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)
-            }
-        )
+            .testTag("usage_statistics_card")
     ) {
         Column(
             modifier = Modifier.padding(
-                horizontal = if (compact) 12.dp else 14.dp,
-                vertical = if (compact) 9.dp else 12.dp
+                horizontal = if (compact) 14.dp else 18.dp,
+                vertical = if (compact) 12.dp else 16.dp
             ),
-            verticalArrangement = Arrangement.spacedBy(if (compact) 6.dp else 8.dp)
+            verticalArrangement = Arrangement.spacedBy(if (compact) 8.dp else 12.dp)
         ) {
+            // Header row: Title + animated percentage pill
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -137,48 +167,93 @@ fun UnifiedQuotaPercentageBar(
             ) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.weight(1f)
                 ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Bolt,
-                        contentDescription = null,
-                        tint = if (isWarning) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.size(16.dp)
-                    )
-                    Text(
-                        text = if (compact) "Uso general (1–100%)" else "Uso general · Ventana máx. 6 h",
-                        style = MaterialTheme.typography.labelLarge,
-                        fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.onSurface
-                    )
+                    Surface(
+                        shape = CircleShape,
+                        color = if (isWarning) {
+                            MaterialTheme.colorScheme.errorContainer
+                        } else {
+                            MaterialTheme.colorScheme.primaryContainer
+                        },
+                        modifier = Modifier.size(if (compact) 28.dp else 34.dp)
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                imageVector = if (inRecharge) Icons.Rounded.HourglassTop else Icons.Rounded.Bolt,
+                                contentDescription = null,
+                                tint = if (isWarning) {
+                                    MaterialTheme.colorScheme.onErrorContainer
+                                } else {
+                                    MaterialTheme.colorScheme.onPrimaryContainer
+                                },
+                                modifier = Modifier.size(if (compact) 16.dp else 18.dp)
+                            )
+                        }
+                    }
+                    Column {
+                        Text(
+                            text = "Estadísticas de uso",
+                            style = if (compact) MaterialTheme.typography.titleSmall else MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.ExtraBold,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        Text(
+                            text = "Cuota combinada · Ventana de 6 horas",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
                 }
-                Text(
-                    text = "$usedPct% usado · $remainingPct% libre",
-                    style = MaterialTheme.typography.labelMedium,
-                    fontWeight = FontWeight.ExtraBold,
-                    color = if (isWarning) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary
-                )
+
+                Surface(
+                    shape = RoundedCornerShape(50),
+                    color = if (isWarning) {
+                        MaterialTheme.colorScheme.errorContainer
+                    } else {
+                        MaterialTheme.colorScheme.primaryContainer
+                    }
+                ) {
+                    AnimatedContent(
+                        targetState = usedPct,
+                        transitionSpec = {
+                            if (reduceMotion) {
+                                fadeIn(tween(0)) togetherWith fadeOut(tween(0))
+                            } else {
+                                fadeIn(tween(200)) togetherWith fadeOut(tween(150))
+                            }
+                        },
+                        label = "usage_percent_badge"
+                    ) { pct ->
+                        Text(
+                            text = "$pct%",
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.ExtraBold,
+                            color = if (isWarning) {
+                                MaterialTheme.colorScheme.onErrorContainer
+                            } else {
+                                MaterialTheme.colorScheme.onPrimaryContainer
+                            },
+                            modifier = Modifier
+                                .padding(horizontal = 12.dp, vertical = 5.dp)
+                                .testTag("usage_statistics_percent_badge")
+                        )
+                    }
+                }
             }
 
-            // 1% - 100% track
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(if (compact) 8.dp else 11.dp)
-                    .clip(RoundedCornerShape(50))
-                    .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.85f))
-            ) {
-                if (animatedRatio > 0f) {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth(animatedRatio.coerceAtLeast(0.02f))
-                            .height(if (compact) 8.dp else 11.dp)
-                            .clip(RoundedCornerShape(50))
-                            .background(barBrush)
-                    )
-                }
-            }
+            // Dynamic M3 Expressive Wavy Progress Bar (1% - 100%)
+            ExpressiveWavyLinearProgressBar(
+                progress = (usedPct / 100f).coerceIn(0f, 1f),
+                isWarning = isWarning,
+                animateWave = !reduceMotion && usedPct in 1..99,
+                reduceMotion = reduceMotion,
+                height = if (compact) 12.dp else 16.dp,
+                modifier = Modifier.testTag("unified_quota_progress_bar")
+            )
 
+            // Combined 6h countdown + remaining capacity
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -186,57 +261,92 @@ fun UnifiedQuotaPercentageBar(
             ) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    horizontalArrangement = Arrangement.spacedBy(5.dp)
                 ) {
                     Icon(
                         imageVector = Icons.Rounded.Schedule,
                         contentDescription = null,
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.size(13.dp)
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(14.dp)
                     )
                     Text(
-                        text = todayUsage.formatWindowCountdown(),
+                        text = todayUsage.formatWindowCountdown(nowMillis),
                         style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.SemiBold,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
-                if (!compact) {
+                Text(
+                    text = "$remainingPct% disponible",
+                    style = MaterialTheme.typography.labelSmall,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.primary
+                )
+            }
+
+            if (!compact) {
+                // Specific cooldown logic cards for Lite, Automatic, and Deep reasoning modes
+                Column(
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
                     Text(
-                        text = "Modo ${activeMode.label}: -${activeMode.costPercent}%",
-                        style = MaterialTheme.typography.labelSmall,
-                        fontWeight = FontWeight.SemiBold,
-                        color = MaterialTheme.colorScheme.primary
+                        text = "Disponibilidad y enfriamiento por modo",
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                    ReasoningModeCooldownRow(
+                        title = "Lite (Rápido / Voz)",
+                        subtitle = "Respuesta inmediata · -${QuotaUsageMode.FAST.costPercent}% por turno",
+                        rechargeLabel = "1 h 15 min",
+                        icon = Icons.Rounded.Speed,
+                        mode = QuotaUsageMode.FAST,
+                        isSelectedMode = activeMode == QuotaUsageMode.FAST || activeMode == QuotaUsageMode.VOICE,
+                        todayUsage = todayUsage,
+                        nowMillis = nowMillis,
+                        reduceMotion = reduceMotion
+                    )
+                    ReasoningModeCooldownRow(
+                        title = "Automático",
+                        subtitle = "Balance inteligente Flash · -${QuotaUsageMode.AUTO.costPercent}% por turno",
+                        rechargeLabel = "1 h 40 min",
+                        icon = Icons.Rounded.AutoAwesome,
+                        mode = QuotaUsageMode.AUTO,
+                        isSelectedMode = activeMode == QuotaUsageMode.AUTO,
+                        todayUsage = todayUsage,
+                        nowMillis = nowMillis,
+                        reduceMotion = reduceMotion
+                    )
+                    ReasoningModeCooldownRow(
+                        title = "Profundo (Argon / IA)",
+                        subtitle = "Análisis avanzado STEM · -${QuotaUsageMode.DEEP.costPercent}% por turno",
+                        rechargeLabel = "2 h 45 min",
+                        icon = Icons.Rounded.Psychology,
+                        mode = QuotaUsageMode.DEEP,
+                        isSelectedMode = activeMode == QuotaUsageMode.DEEP,
+                        todayUsage = todayUsage,
+                        nowMillis = nowMillis,
+                        reduceMotion = reduceMotion
                     )
                 }
             }
 
-            if (!compact) {
+            if (showDailyWeeklyTotals) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    ModeRechargeBadge(
-                        title = "Rápido",
-                        waitText = "1 h 15 min",
-                        available = todayUsage.isModeAvailable(QuotaUsageMode.FAST),
-                        remainingMs = todayUsage.remainingRechargeMillisFor(QuotaUsageMode.FAST),
-                        todayUsage = todayUsage,
+                    CompactEnergySummaryTile(
+                        label = "Energía diaria",
+                        used = todayUsage.dailyUsedPercent.toInt(),
+                        limit = todayUsage.dailyLimitPercent.toInt(),
                         modifier = Modifier.weight(1f)
                     )
-                    ModeRechargeBadge(
-                        title = "Auto",
-                        waitText = "1 h 40 min",
-                        available = todayUsage.isModeAvailable(QuotaUsageMode.AUTO),
-                        remainingMs = todayUsage.remainingRechargeMillisFor(QuotaUsageMode.AUTO),
-                        todayUsage = todayUsage,
-                        modifier = Modifier.weight(1f)
-                    )
-                    ModeRechargeBadge(
-                        title = "Profundo",
-                        waitText = "2 h 45 min",
-                        available = todayUsage.isModeAvailable(QuotaUsageMode.DEEP),
-                        remainingMs = todayUsage.remainingRechargeMillisFor(QuotaUsageMode.DEEP),
-                        todayUsage = todayUsage,
+                    CompactEnergySummaryTile(
+                        label = "Energía semanal",
+                        used = todayUsage.weeklyUsedPercent.toInt(),
+                        limit = todayUsage.weeklyLimitPercent.toInt(),
                         modifier = Modifier.weight(1f)
                     )
                 }
@@ -246,50 +356,226 @@ fun UnifiedQuotaPercentageBar(
 }
 
 @Composable
-private fun ModeRechargeBadge(
+private fun ReasoningModeCooldownRow(
     title: String,
-    waitText: String,
-    available: Boolean,
-    remainingMs: Long,
+    subtitle: String,
+    rechargeLabel: String,
+    icon: ImageVector,
+    mode: QuotaUsageMode,
+    isSelectedMode: Boolean,
     todayUsage: DailyUsage,
-    modifier: Modifier = Modifier
+    nowMillis: Long,
+    reduceMotion: Boolean
 ) {
+    val available = todayUsage.isModeAvailable(mode, nowMillis)
+    val remainingMs = todayUsage.remainingRechargeMillisFor(mode, nowMillis)
+    val cooldownProgress = if (available || remainingMs <= 0L) {
+        1f
+    } else {
+        (1f - remainingMs.toFloat() / mode.rechargeMillis.toFloat()).coerceIn(0.05f, 1f)
+    }
+    val animatedCooldown by animateFloatAsState(
+        targetValue = cooldownProgress,
+        animationSpec = if (reduceMotion) tween(0) else ExpressiveMotion.spatialDefault(),
+        label = "cooldown_progress_${mode.name}"
+    )
+
+    val containerColor = when {
+        !available -> MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.72f)
+        isSelectedMode -> MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.82f)
+        else -> MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.60f)
+    }
+    val contentColor = when {
+        !available -> MaterialTheme.colorScheme.onErrorContainer
+        isSelectedMode -> MaterialTheme.colorScheme.onPrimaryContainer
+        else -> MaterialTheme.colorScheme.onSurface
+    }
+
     Surface(
-        modifier = modifier,
-        shape = RoundedCornerShape(12.dp),
-        color = if (available) {
-            MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f)
+        shape = RoundedCornerShape(16.dp),
+        color = containerColor,
+        border = if (isSelectedMode && available) {
+            BorderStroke(1.5.dp, MaterialTheme.colorScheme.primary)
         } else {
-            MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.65f)
-        }
+            null
+        },
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("usage_mode_row_${mode.name.lowercase()}")
     ) {
         Column(
-            modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
-            verticalArrangement = Arrangement.spacedBy(2.dp)
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Icon(
+                    imageVector = icon,
+                    contentDescription = null,
+                    tint = if (available) MaterialTheme.colorScheme.primary else contentColor,
+                    modifier = Modifier.size(18.dp)
+                )
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = title,
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.Bold,
+                        color = contentColor,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Text(
+                        text = subtitle,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = contentColor.copy(alpha = 0.85f),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+
+                Surface(
+                    shape = RoundedCornerShape(50),
+                    color = if (available) {
+                        MaterialTheme.colorScheme.surface.copy(alpha = 0.85f)
+                    } else {
+                        MaterialTheme.colorScheme.error.copy(alpha = 0.16f)
+                    }
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        Icon(
+                            imageVector = if (available) Icons.Rounded.CheckCircle else Icons.Rounded.HourglassTop,
+                            contentDescription = null,
+                            tint = if (available) MaterialTheme.colorScheme.primary else contentColor,
+                            modifier = Modifier.size(12.dp)
+                        )
+                        Text(
+                            text = if (available) {
+                                "Recarga $rechargeLabel"
+                            } else {
+                                todayUsage.formatDurationShort(remainingMs)
+                            },
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = contentColor
+                        )
+                    }
+                }
+            }
+
+            if (!available && remainingMs > 0L) {
+                LinearProgressIndicator(
+                    progress = { animatedCooldown },
+                    strokeCap = StrokeCap.Round,
+                    color = MaterialTheme.colorScheme.error,
+                    trackColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.55f),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(5.dp)
+                        .clip(RoundedCornerShape(50))
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun CompactEnergySummaryTile(
+    label: String,
+    used: Int,
+    limit: Int,
+    modifier: Modifier = Modifier
+) {
+    val safeLimit = limit.coerceAtLeast(1)
+    val ratio = (used.toFloat() / safeLimit.toFloat()).coerceIn(0f, 1f)
+    Surface(
+        shape = RoundedCornerShape(14.dp),
+        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
+        modifier = modifier
+    ) {
+        Column(
+            modifier = Modifier.padding(10.dp),
+            verticalArrangement = Arrangement.spacedBy(5.dp)
         ) {
             Text(
-                text = title,
+                text = label,
                 style = MaterialTheme.typography.labelSmall,
-                fontWeight = FontWeight.Bold,
-                color = if (available) {
-                    MaterialTheme.colorScheme.onPrimaryContainer
-                } else {
-                    MaterialTheme.colorScheme.onErrorContainer
-                }
+                color = MaterialTheme.colorScheme.onSurfaceVariant
             )
             Text(
-                text = if (!available && remainingMs > 0L) {
-                    todayUsage.formatDurationShort(remainingMs)
-                } else {
-                    "Recarga $waitText"
-                },
-                style = MaterialTheme.typography.labelSmall,
-                color = if (available) {
-                    MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.85f)
-                } else {
-                    MaterialTheme.colorScheme.onErrorContainer
-                }
+                text = "$used% / $limit%",
+                style = MaterialTheme.typography.labelLarge,
+                fontWeight = FontWeight.ExtraBold,
+                color = MaterialTheme.colorScheme.onSurface
             )
+            LinearProgressIndicator(
+                progress = { ratio },
+                strokeCap = StrokeCap.Round,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(5.dp)
+                    .clip(RoundedCornerShape(50))
+            )
+        }
+    }
+}
+
+/**
+ * Compatibility wrapper preserving existing call sites and Robolectric tags while
+ * delegating directly to the central M3 Expressive [UsageStatisticsCard].
+ */
+@Composable
+fun UnifiedQuotaPercentageBar(
+    todayUsage: DailyUsage,
+    activeMode: QuotaUsageMode = QuotaUsageMode.FAST,
+    compact: Boolean = false,
+    modifier: Modifier = Modifier
+) {
+    UsageStatisticsCard(
+        todayUsage = todayUsage,
+        activeMode = activeMode,
+        compact = compact,
+        modifier = modifier
+    )
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun UsageStatisticsSheet(
+    todayUsage: DailyUsage,
+    activeMode: QuotaUsageMode,
+    reduceMotion: Boolean,
+    onDismiss: () -> Unit
+) {
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = sheetState
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 20.dp, vertical = 10.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            NoviqHighlightedTitle(
+                title = "Centro de Uso Noviq",
+                subtitle = "Ciclo combinado de 6 horas y tiempos de recarga."
+            )
+            UsageStatisticsCard(
+                todayUsage = todayUsage,
+                activeMode = activeMode,
+                compact = false,
+                reduceMotion = reduceMotion,
+                showDailyWeeklyTotals = true
+            )
+            Spacer(modifier = Modifier.height(14.dp))
         }
     }
 }
@@ -303,7 +589,7 @@ fun QuotaLimitBanner(
         modifier = modifier.fillMaxWidth(),
         shape = RoundedCornerShape(18.dp),
         colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.88f)
+            containerColor = MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.90f)
         )
     ) {
         Row(

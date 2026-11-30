@@ -20,6 +20,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.Spring
@@ -65,15 +66,18 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Send
+import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.AddComment
 import androidx.compose.material.icons.rounded.AddPhotoAlternate
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.BookmarkAdd
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.ContentCopy
+import androidx.compose.material.icons.rounded.DataUsage
 import androidx.compose.material.icons.rounded.Image
 import androidx.compose.material.icons.rounded.Lightbulb
 import androidx.compose.material.icons.rounded.Menu
+import androidx.compose.material.icons.rounded.MenuBook
 import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.PhotoCamera
 import androidx.compose.material.icons.rounded.PhotoLibrary
@@ -82,6 +86,7 @@ import androidx.compose.material.icons.rounded.RecordVoiceOver
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.School
 import androidx.compose.material.icons.rounded.Stop
+import androidx.compose.material.icons.rounded.TravelExplore
 import androidx.compose.material.icons.rounded.VolumeUp
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -103,7 +108,9 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import kotlinx.coroutines.launch
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -140,14 +147,19 @@ import com.example.data.repository.IconMonochromeStyle
 import com.example.data.repository.VisualVariant
 import com.example.data.repository.VoiceProfile
 import com.example.ui.components.BreathingNoviqLogo
-import com.example.ui.components.GeminiAttributionPill
+import com.example.ui.components.ExpressiveFloatingPillBar
+import com.example.ui.components.GoogleBrandPill
 import com.example.ui.components.NoviqLogoBadge
+import com.example.ui.components.ProgressiveBlurScrim
 import com.example.ui.components.QuotaLimitBanner
 import com.example.ui.components.QuotaStatusPill
 import com.example.ui.components.SoftReliefSurface
 import com.example.ui.components.StudyRichText
+import com.example.ui.components.UsageStatisticsSheet
 import com.example.ui.components.WaterDropRippleIndicator
+import com.example.ui.components.progressiveEdgeMask
 import com.example.ui.viewmodel.TutorViewModel
+import com.example.voice.HeyNoviqWakeState
 import java.io.File
 import java.util.Locale
 
@@ -171,6 +183,7 @@ fun ChatTutorScreen(
     val context = LocalContext.current
     val clipboard = LocalClipboardManager.current
     val haptics = LocalNoviqHaptics.current
+    val uiScope = rememberCoroutineScope()
 
     val selectedSubject by viewModel.selectedSubject.collectAsStateWithLifecycle()
     val selectedMode by viewModel.selectedPedagogicalMode.collectAsStateWithLifecycle()
@@ -195,6 +208,7 @@ fun ChatTutorScreen(
     var isDictating by remember { mutableStateOf(false) }
     var micAmplitude by remember { mutableFloatStateOf(0f) }
     var selectedConceptTerm by remember { mutableStateOf<String?>(null) }
+    var showUsageSheet by remember { mutableStateOf(false) }
 
     LaunchedEffect(copiedNotice) {
         if (copiedNotice) {
@@ -270,8 +284,13 @@ fun ChatTutorScreen(
         }
     }
 
+    LaunchedEffect(isDictating) {
+        HeyNoviqWakeState.setInAppMicBusy(isDictating)
+    }
+
     DisposableEffect(tts, speechRecognizer) {
         onDispose {
+            HeyNoviqWakeState.setInAppMicBusy(false)
             tts.stop()
             tts.shutdown()
             runCatching { speechRecognizer?.destroy() }
@@ -285,6 +304,7 @@ fun ChatTutorScreen(
             override fun onReadyForSpeech(params: Bundle?) {
                 isDictating = true
                 micAmplitude = 0.2f
+                uiScope.launch { NoviqAudioFeedback.playDictationCue(starting = true) }
             }
 
             override fun onBeginningOfSpeech() {}
@@ -298,6 +318,7 @@ fun ChatTutorScreen(
             override fun onEndOfSpeech() {
                 isDictating = false
                 micAmplitude = 0f
+                uiScope.launch { NoviqAudioFeedback.playDictationCue(starting = false) }
             }
 
             override fun onError(error: Int) {
@@ -424,182 +445,113 @@ fun ChatTutorScreen(
         viewModel.sendMessage(textToSend)
     }
 
-    Column(
-        modifier = modifier
-            .fillMaxSize()
-            .padding(horizontal = 16.dp),
-        horizontalAlignment = Alignment.CenterHorizontally
+    Box(
+        modifier = modifier.fillMaxSize(),
+        contentAlignment = Alignment.TopCenter
     ) {
         Column(
             modifier = Modifier
                 .widthIn(max = 760.dp)
                 .fillMaxSize()
+                .padding(horizontal = 16.dp)
         ) {
-            // Gemini-inspired Clean Header: 3-line Hamburger Drawer, Brand & Subject, Quota & New Chat
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(top = 6.dp, bottom = 6.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(4.dp)
-                ) {
-                    IconButton(
-                        onClick = {
-                            haptics.tap()
-                            onOpenDrawer()
-                        },
-                        modifier = Modifier
-                            .minimumInteractiveComponentSize()
-                            .testTag("open_drawer_button")
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Menu,
-                            contentDescription = "Abrir menú lateral e historial"
-                        )
-                    }
-                    NoviqLogoBadge(
-                        variant = visualVariant,
-                        iconStyle = iconStyle,
-                        isSelected = isSending,
-                        reduceMotion = reduceMotion,
-                        size = 34.dp,
-                        cornerRadius = 10.dp
-                    )
-                    Column(modifier = Modifier.padding(start = 6.dp)) {
-                        Text(
-                            text = "Noviq",
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.Bold
-                        )
-                        val engineBadge = when {
-                            deepReasoningEnabled || assistantEngineMode == AssistantEngineMode.DEEP_ARGON -> "Argon"
-                            assistantEngineMode == AssistantEngineMode.FAST_LITE -> "Lite · Rápido"
-                            else -> "Automático"
-                        }
-                        Text(
-                            text = "${selectedSubject.shortName} · $engineBadge",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.primary
-                        )
-                    }
-                }
-
-                val activeQuotaMode = DailyUsage.modeFromEngine(assistantEngineMode.name, deepReasoningEnabled)
-                val usedPct = todayUsage.displayedUsedPercent()
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(2.dp)
-                ) {
-                    QuotaStatusPill(
-                        label = "Uso",
-                        usedPercent = usedPct,
-                        isWarning = usedPct >= 85 || !todayUsage.isModeAvailable(activeQuotaMode)
-                    )
-                    IconButton(
-                        onClick = {
-                            haptics.tap()
-                            viewModel.startNewSession()
-                        },
-                        modifier = Modifier
-                            .minimumInteractiveComponentSize()
-                            .testTag("new_session_button")
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.AddComment,
-                            contentDescription = "Nuevo chat"
-                        )
-                    }
-                }
-            }
-
-            // Notices
-            val activeQuotaMode = DailyUsage.modeFromEngine(assistantEngineMode.name, deepReasoningEnabled)
-            AnimatedVisibility(
-                visible = limitNotice != null || !todayUsage.isModeAvailable(activeQuotaMode),
-                enter = fadeIn() + expandVertically(),
-                exit = fadeOut() + shrinkVertically()
-            ) {
-                Column {
-                    Spacer(modifier = Modifier.height(4.dp))
-                    QuotaLimitBanner(
-                        message = limitNotice ?: todayUsage.friendlyLimitMessageFor(activeQuotaMode)
-                    )
-                }
-            }
-
-            AnimatedVisibility(
-                visible = bannerError != null,
-                enter = fadeIn() + expandVertically(),
-                exit = fadeOut() + shrinkVertically()
-            ) {
-                Column {
-                    Spacer(modifier = Modifier.height(4.dp))
-                    Surface(
-                        shape = RoundedCornerShape(16.dp),
-                        color = MaterialTheme.colorScheme.errorContainer,
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            Text(
-                                text = bannerError.orEmpty(),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onErrorContainer,
-                                modifier = Modifier.weight(1f)
-                            )
-                            if (canRetryLastMessage) {
-                                TextButton(onClick = { viewModel.retryLastMessage() }) {
-                                    Text(
-                                        text = "Reintentar",
-                                        fontWeight = FontWeight.Bold,
-                                        color = MaterialTheme.colorScheme.onErrorContainer
-                                    )
-                                }
-                            }
-                            IconButton(onClick = { viewModel.dismissError() }) {
-                                Icon(
-                                    imageVector = Icons.Rounded.Close,
-                                    contentDescription = "Cerrar aviso",
-                                    tint = MaterialTheme.colorScheme.onErrorContainer
-                                )
-                            }
-                        }
-                    }
-                }
-            }
-
-            AnimatedVisibility(
-                visible = copiedNotice || libraryNotice != null,
-                enter = fadeIn() + expandVertically(),
-                exit = fadeOut() + shrinkVertically(),
-                modifier = Modifier.align(Alignment.CenterHorizontally)
-            ) {
-                Surface(
-                    shape = RoundedCornerShape(50),
-                    color = MaterialTheme.colorScheme.secondaryContainer,
-                    modifier = Modifier.padding(top = 6.dp)
-                ) {
-                    Text(
-                        text = libraryNotice ?: "Explicación copiada al portapapeles",
-                        style = MaterialTheme.typography.labelSmall,
-                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp)
-                    )
-                }
-            }
-
-            // Main Conversation Thread or Dynamic Generative Neon Welcome
+            // Notices + Main Conversation Thread framed by top/bottom progressive blur
             Box(
                 modifier = Modifier
                     .weight(1f)
                     .fillMaxWidth()
             ) {
+                Column(modifier = Modifier.fillMaxSize()) {
+                    // Reserve space beneath floating M3 Expressive header while letting thread scroll smoothly under blur
+                    val activeQuotaMode = DailyUsage.modeFromEngine(assistantEngineMode.name, deepReasoningEnabled)
+                    AnimatedVisibility(
+                        visible = limitNotice != null || !todayUsage.isModeAvailable(activeQuotaMode),
+                        enter = fadeIn() + expandVertically(),
+                        exit = fadeOut() + shrinkVertically(),
+                        modifier = Modifier.padding(top = 74.dp)
+                    ) {
+                        Column {
+                            Spacer(modifier = Modifier.height(4.dp))
+                            QuotaLimitBanner(
+                                message = limitNotice ?: todayUsage.friendlyLimitMessageFor(activeQuotaMode)
+                            )
+                        }
+                    }
+
+                    AnimatedVisibility(
+                        visible = bannerError != null,
+                        enter = fadeIn() + expandVertically(),
+                        exit = fadeOut() + shrinkVertically(),
+                        modifier = Modifier.padding(
+                            top = if (limitNotice != null || !todayUsage.isModeAvailable(activeQuotaMode)) 4.dp else 74.dp
+                        )
+                    ) {
+                        Column {
+                            Spacer(modifier = Modifier.height(4.dp))
+                            Surface(
+                                shape = RoundedCornerShape(16.dp),
+                                color = MaterialTheme.colorScheme.errorContainer,
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    Text(
+                                        text = bannerError.orEmpty(),
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onErrorContainer,
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                    if (canRetryLastMessage) {
+                                        TextButton(onClick = { viewModel.retryLastMessage() }) {
+                                            Text(
+                                                text = "Reintentar",
+                                                fontWeight = FontWeight.Bold,
+                                                color = MaterialTheme.colorScheme.onErrorContainer
+                                            )
+                                        }
+                                    }
+                                    IconButton(onClick = { viewModel.dismissError() }) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.Close,
+                                            contentDescription = "Cerrar aviso",
+                                            tint = MaterialTheme.colorScheme.onErrorContainer
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    AnimatedVisibility(
+                        visible = copiedNotice || libraryNotice != null,
+                        enter = fadeIn() + expandVertically(),
+                        exit = fadeOut() + shrinkVertically(),
+                        modifier = Modifier
+                            .align(Alignment.CenterHorizontally)
+                            .padding(top = 74.dp)
+                    ) {
+                        Surface(
+                            shape = RoundedCornerShape(50),
+                            color = MaterialTheme.colorScheme.secondaryContainer,
+                            modifier = Modifier.padding(top = 6.dp)
+                        ) {
+                            Text(
+                                text = libraryNotice ?: "Explicación copiada al portapapeles",
+                                style = MaterialTheme.typography.labelSmall,
+                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp)
+                            )
+                        }
+                    }
+
+                    // Main Conversation Thread or Dynamic Generative Neon Welcome
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxWidth()
+                    ) {
                 val showEmpty = messages.isEmpty() && pendingUserMessage == null && streamingReply == null && !isSending
                 AnimatedContent(
                     targetState = showEmpty,
@@ -633,10 +585,11 @@ fun ChatTutorScreen(
                     } else {
                         LazyColumn(
                             state = listState,
-                            contentPadding = PaddingValues(vertical = 12.dp),
+                            contentPadding = PaddingValues(top = 82.dp, bottom = 22.dp),
                             verticalArrangement = Arrangement.spacedBy(12.dp),
                             modifier = Modifier
                                 .fillMaxSize()
+                                .progressiveEdgeMask(topFadeDp = 36.dp, bottomFadeDp = 24.dp)
                                 .testTag("chat_messages_list")
                         ) {
                             items(messages, key = { it.id.ifBlank { it.hashCode().toString() } }) { message ->
@@ -710,6 +663,112 @@ fun ChatTutorScreen(
                         }
                     }
                 }
+                }
+                }
+
+                // Top & Bottom Progressive Soft Edge Blur behind floating chrome
+                ProgressiveBlurScrim(
+                    isTop = true,
+                    height = 86.dp,
+                    modifier = Modifier.align(Alignment.TopCenter)
+                )
+                ProgressiveBlurScrim(
+                    isTop = false,
+                    height = 42.dp,
+                    modifier = Modifier.align(Alignment.BottomCenter)
+                )
+
+                // Floating M3 Expressive Pill Header
+                ExpressiveFloatingPillBar(
+                    modifier = Modifier
+                        .align(Alignment.TopCenter)
+                        .fillMaxWidth()
+                        .padding(top = 6.dp)
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 6.dp, vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            IconButton(
+                                onClick = {
+                                    haptics.tap()
+                                    onOpenDrawer()
+                                },
+                                modifier = Modifier
+                                    .minimumInteractiveComponentSize()
+                                    .testTag("open_drawer_button")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Menu,
+                                    contentDescription = "Abrir menú lateral e historial",
+                                    tint = MaterialTheme.colorScheme.onSurface
+                                )
+                            }
+                            NoviqLogoBadge(
+                                variant = visualVariant,
+                                iconStyle = iconStyle,
+                                isSelected = isSending,
+                                reduceMotion = reduceMotion,
+                                size = 34.dp,
+                                cornerRadius = 10.dp
+                            )
+                            Column(modifier = Modifier.padding(start = 6.dp)) {
+                                Text(
+                                    text = "Noviq",
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                                val engineBadge = when {
+                                    deepReasoningEnabled || assistantEngineMode == AssistantEngineMode.DEEP_ARGON -> "Profundo"
+                                    assistantEngineMode == AssistantEngineMode.FAST_LITE -> "Lite · Rápido"
+                                    else -> "Automático"
+                                }
+                                Text(
+                                    text = "${selectedSubject.shortName} · $engineBadge",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.primary
+                                )
+                            }
+                        }
+
+                        val activeQuotaMode = DailyUsage.modeFromEngine(assistantEngineMode.name, deepReasoningEnabled)
+                        val usedPct = todayUsage.displayedUsedPercent()
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(2.dp)
+                        ) {
+                            QuotaStatusPill(
+                                label = "Uso",
+                                usedPercent = usedPct,
+                                isWarning = usedPct >= 85 || !todayUsage.isModeAvailable(activeQuotaMode),
+                                onClick = { showUsageSheet = true }
+                            )
+                            IconButton(
+                                onClick = {
+                                    haptics.tap()
+                                    viewModel.startNewSession()
+                                },
+                                modifier = Modifier
+                                    .minimumInteractiveComponentSize()
+                                    .testTag("new_session_button")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.AddComment,
+                                    contentDescription = "Nuevo chat",
+                                    tint = MaterialTheme.colorScheme.onSurface
+                                )
+                            }
+                        }
+                    }
+                }
             }
 
             // Discrete Pedagogical Quick Access Chips
@@ -722,11 +781,13 @@ fun ChatTutorScreen(
             ) {
                 listOf(
                     PedagogicalMode.STEP_BY_STEP,
+                    PedagogicalMode.GUIDED_LEARNING,
                     PedagogicalMode.HINT,
                     PedagogicalMode.REASONING_CHECK
                 ).forEach { mode ->
                     val icon = when (mode) {
                         PedagogicalMode.STEP_BY_STEP -> Icons.Rounded.School
+                        PedagogicalMode.GUIDED_LEARNING -> Icons.Rounded.MenuBook
                         PedagogicalMode.HINT -> Icons.Rounded.Lightbulb
                         else -> Icons.Rounded.Psychology
                     }
@@ -765,13 +826,13 @@ fun ChatTutorScreen(
                     },
                     leadingIcon = {
                         Icon(
-                            imageVector = Icons.Rounded.AutoAwesome,
+                            imageVector = Icons.Rounded.TravelExplore,
                             contentDescription = null,
                             modifier = Modifier.size(16.dp)
                         )
                     },
                     label = {
-                        Text("Profundo", style = MaterialTheme.typography.labelMedium)
+                        Text("Deep Research", style = MaterialTheme.typography.labelMedium)
                     },
                     modifier = Modifier.testTag("deep_reasoning_chip")
                 )
@@ -828,7 +889,7 @@ fun ChatTutorScreen(
                 }
             }
 
-            // Material 3 Liquid Glass Composer: Camera, Animated Mic & Animated Send
+            // Clean 3D Composer: Tools (+), Camera, Animated Mic & Animated Send
             val canSend = !isSending && !todayUsage.isTextLimitReached && (inputText.isNotBlank() || attachedImage != null)
             val sendButtonState = when {
                 isSending -> SendButtonVisualState.SENDING
@@ -852,10 +913,11 @@ fun ChatTutorScreen(
 
             SoftReliefSurface(
                 shape = RoundedCornerShape(28.dp),
-                elevation = 5.dp,
+                elevation = 8.dp,
                 showTexture = false,
                 modifier = Modifier
                     .fillMaxWidth()
+                    .animateContentSize()
                     .padding(bottom = 10.dp)
             ) {
                 Row(
@@ -874,8 +936,9 @@ fun ChatTutorScreen(
                             .testTag("attach_image_button")
                     ) {
                         Icon(
-                            imageVector = Icons.Rounded.PhotoCamera,
-                            contentDescription = "Tomar foto o adjuntar ejercicio"
+                            imageVector = Icons.Rounded.Add,
+                            contentDescription = "Herramientas, cámara o adjuntar ejercicio",
+                            tint = MaterialTheme.colorScheme.onSurface
                         )
                     }
 
@@ -892,6 +955,7 @@ fun ChatTutorScreen(
                                 speechRecognizer.stopListening()
                                 isDictating = false
                                 micAmplitude = 0f
+                                uiScope.launch { NoviqAudioFeedback.playDictationCue(starting = false) }
                             } else {
                                 val granted = ContextCompat.checkSelfPermission(
                                     context,
@@ -994,81 +1058,233 @@ fun ChatTutorScreen(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 20.dp, vertical = 12.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
+                verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                Text(
-                    text = "Adjuntar imagen de estudio",
-                    style = MaterialTheme.typography.titleLarge,
-                    fontWeight = FontWeight.Bold
-                )
-                Text(
-                    text = "Toma una foto de tu cuaderno o elige una imagen para resolverla paso a paso.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-                Surface(
-                    shape = RoundedCornerShape(18.dp),
-                    color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.6f),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clickable {
-                            showMediaSheet = false
-                            val granted = ContextCompat.checkSelfPermission(
-                                context,
-                                Manifest.permission.CAMERA
-                            ) == PackageManager.PERMISSION_GRANTED
-                            if (granted) {
-                                launchCameraCapture()
-                            } else {
-                                cameraPermissionLauncher.launch(Manifest.permission.CAMERA)
-                            }
-                        }
+                // Top quick tiles inspired by reference sheet (Fotos, Cámara, Voz)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    Row(
-                        modifier = Modifier.padding(16.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    Surface(
+                        shape = RoundedCornerShape(18.dp),
+                        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.72f),
+                        contentColor = MaterialTheme.colorScheme.onSurface,
+                        modifier = Modifier
+                            .weight(1f)
+                            .clickable {
+                                haptics.tap()
+                                showMediaSheet = false
+                                photoPickerLauncher.launch(
+                                    PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                                )
+                            }
                     ) {
-                        Icon(
-                            imageVector = Icons.Rounded.PhotoCamera,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.primary
-                        )
-                        Column {
-                            Text("Tomar foto con cámara", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
-                            Text("Captura ejercicios, apuntes o gráficos en vivo", style = MaterialTheme.typography.bodySmall)
-                        }
-                    }
-                }
-                Surface(
-                    shape = RoundedCornerShape(18.dp),
-                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.65f),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clickable {
-                            showMediaSheet = false
-                            photoPickerLauncher.launch(
-                                PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                        Column(
+                            modifier = Modifier.padding(vertical = 16.dp, horizontal = 8.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.PhotoLibrary,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onSurface
+                            )
+                            Text(
+                                text = "Fotos",
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = FontWeight.SemiBold,
+                                color = MaterialTheme.colorScheme.onSurface
                             )
                         }
-                ) {
-                    Row(
-                        modifier = Modifier.padding(16.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    }
+                    Surface(
+                        shape = RoundedCornerShape(18.dp),
+                        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.72f),
+                        contentColor = MaterialTheme.colorScheme.onSurface,
+                        modifier = Modifier
+                            .weight(1f)
+                            .clickable {
+                                haptics.tap()
+                                showMediaSheet = false
+                                val granted = ContextCompat.checkSelfPermission(
+                                    context,
+                                    Manifest.permission.CAMERA
+                                ) == PackageManager.PERMISSION_GRANTED
+                                if (granted) {
+                                    launchCameraCapture()
+                                } else {
+                                    cameraPermissionLauncher.launch(Manifest.permission.CAMERA)
+                                }
+                            }
                     ) {
-                        Icon(
-                            imageVector = Icons.Rounded.PhotoLibrary,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.primary
-                        )
-                        Column {
-                            Text("Elegir desde galería", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
-                            Text("Selector seguro sin permisos amplios", style = MaterialTheme.typography.bodySmall)
+                        Column(
+                            modifier = Modifier.padding(vertical = 16.dp, horizontal = 8.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.PhotoCamera,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onSurface
+                            )
+                            Text(
+                                text = "Cámara",
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = FontWeight.SemiBold,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                        }
+                    }
+                    Surface(
+                        shape = RoundedCornerShape(18.dp),
+                        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.72f),
+                        contentColor = MaterialTheme.colorScheme.onSurface,
+                        modifier = Modifier
+                            .weight(1f)
+                            .clickable {
+                                haptics.tap()
+                                showMediaSheet = false
+                                onOpenVoiceMode()
+                            }
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(vertical = 16.dp, horizontal = 8.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.RecordVoiceOver,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onSurface
+                            )
+                            Text(
+                                text = "Voz",
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = FontWeight.SemiBold,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
                         }
                     }
                 }
-                Spacer(modifier = Modifier.height(16.dp))
+
+                // Clean tool rows matching reference bottom sheet
+                Surface(
+                    shape = RoundedCornerShape(16.dp),
+                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
+                    contentColor = MaterialTheme.colorScheme.onSurface,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable {
+                            haptics.tap()
+                            showMediaSheet = false
+                            val seed = inputText.ifBlank {
+                                dynamicWelcome.suggestions.firstOrNull() ?: selectedSubject.displayName
+                            }
+                            onCreateDiagramFromChat("Esquema educativo claro sobre: $seed")
+                        }
+                ) {
+                    Row(
+                        modifier = Modifier.padding(14.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        Icon(Icons.Rounded.Image, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("Esquemas e imágenes", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                            Text("Buscar en la web o crear recurso visual", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                    }
+                }
+
+                Surface(
+                    shape = RoundedCornerShape(16.dp),
+                    color = if (selectedMode == PedagogicalMode.GUIDED_LEARNING) {
+                        MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.78f)
+                    } else {
+                        MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f)
+                    },
+                    contentColor = if (selectedMode == PedagogicalMode.GUIDED_LEARNING) {
+                        MaterialTheme.colorScheme.onPrimaryContainer
+                    } else {
+                        MaterialTheme.colorScheme.onSurface
+                    },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable {
+                            haptics.tap()
+                            viewModel.selectPedagogicalMode(PedagogicalMode.GUIDED_LEARNING)
+                            showMediaSheet = false
+                        }
+                        .testTag("sheet_guided_learning_button")
+                ) {
+                    Row(
+                        modifier = Modifier.padding(14.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        Icon(Icons.Rounded.MenuBook, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("Aprendizaje guiado", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                            Text("Preguntas socráticas paso a paso para dominar el tema", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                    }
+                }
+
+                Surface(
+                    shape = RoundedCornerShape(16.dp),
+                    color = if (deepReasoningEnabled) {
+                        MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.78f)
+                    } else {
+                        MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f)
+                    },
+                    contentColor = if (deepReasoningEnabled) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable {
+                            haptics.tap()
+                            viewModel.toggleDeepReasoning()
+                            showMediaSheet = false
+                        }
+                        .testTag("sheet_deep_research_button")
+                ) {
+                    Row(
+                        modifier = Modifier.padding(14.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        Icon(Icons.Rounded.TravelExplore, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("Deep Research", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                            Text("Investigación profunda con síntesis, fórmulas, fuentes Google y YouTube", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                    }
+                }
+
+                Surface(
+                    shape = RoundedCornerShape(16.dp),
+                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
+                    contentColor = MaterialTheme.colorScheme.onSurface,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable {
+                            haptics.tap()
+                            showMediaSheet = false
+                            showUsageSheet = true
+                        }
+                ) {
+                    Row(
+                        modifier = Modifier.padding(14.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        Icon(Icons.Rounded.DataUsage, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("Estadísticas de uso", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                            Text("Ciclo 6 h · Lite 1h 15m · Auto 1h 40m · Profundo 2h 45m", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                    }
+                }
+                Spacer(modifier = Modifier.height(14.dp))
             }
         }
     }
@@ -1130,6 +1346,16 @@ fun ChatTutorScreen(
                 Spacer(modifier = Modifier.height(16.dp))
             }
         }
+    }
+
+    if (showUsageSheet) {
+        val activeQuotaMode = DailyUsage.modeFromEngine(assistantEngineMode.name, deepReasoningEnabled)
+        UsageStatisticsSheet(
+            todayUsage = todayUsage,
+            activeMode = activeQuotaMode,
+            reduceMotion = reduceMotion,
+            onDismiss = { showUsageSheet = false }
+        )
     }
 }
 
@@ -1236,11 +1462,13 @@ private fun StudyWelcomeZone(
     onCreateDiagram: () -> Unit,
     onOpenVoiceMode: () -> Unit
 ) {
+    val haptics = LocalNoviqHaptics.current
     Column(
         modifier = Modifier
             .fillMaxSize()
+            .progressiveEdgeMask(topFadeDp = 28.dp, bottomFadeDp = 18.dp)
             .verticalScroll(rememberScrollState())
-            .padding(vertical = 12.dp),
+            .padding(top = 84.dp, bottom = 18.dp),
         verticalArrangement = Arrangement.Center,
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
@@ -1248,11 +1476,11 @@ private fun StudyWelcomeZone(
             variant = visualVariant,
             iconStyle = iconStyle,
             reduceMotion = reduceMotion,
-            size = 76.dp,
-            cornerRadius = 22.dp
+            size = 64.dp,
+            cornerRadius = 18.dp
         )
 
-        Spacer(modifier = Modifier.height(6.dp))
+        Spacer(modifier = Modifier.height(10.dp))
 
         AnimatedContent(
             targetState = dynamicWelcome,
@@ -1265,11 +1493,15 @@ private fun StudyWelcomeZone(
             },
             label = "dynamic_welcome_text"
         ) { welcome ->
-            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                modifier = Modifier.padding(horizontal = 12.dp)
+            ) {
                 Text(
                     text = welcome.greeting,
                     style = MaterialTheme.typography.headlineMedium,
-                    fontWeight = FontWeight.Bold,
+                    fontWeight = FontWeight.ExtraBold,
+                    color = MaterialTheme.colorScheme.onBackground,
                     textAlign = TextAlign.Center
                 )
                 Spacer(modifier = Modifier.height(4.dp))
@@ -1288,9 +1520,12 @@ private fun StudyWelcomeZone(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(6.dp)
         ) {
-            GeminiAttributionPill()
+            GoogleBrandPill()
             IconButton(
-                onClick = onRefreshWelcome,
+                onClick = {
+                    haptics.tap()
+                    onRefreshWelcome()
+                },
                 modifier = Modifier.size(34.dp)
             ) {
                 Icon(
@@ -1314,7 +1549,10 @@ private fun StudyWelcomeZone(
                 val selected = selectedSubject == subject
                 FilterChip(
                     selected = selected,
-                    onClick = { onSelectSubject(subject) },
+                    onClick = {
+                        haptics.tap()
+                        onSelectSubject(subject)
+                    },
                     label = { Text(subject.displayName, style = MaterialTheme.typography.labelMedium) },
                     modifier = Modifier.testTag("subject_chip_${subject.name.lowercase()}")
                 )
@@ -1323,64 +1561,99 @@ private fun StudyWelcomeZone(
 
         Spacer(modifier = Modifier.height(14.dp))
 
-        SoftReliefSurface(
-            shape = RoundedCornerShape(24.dp),
-            elevation = 4.dp,
-            modifier = Modifier.fillMaxWidth()
+        // Clean floating 3D suggestion pills letting the animated origami background shine behind
+        Column(
+            modifier = Modifier.fillMaxWidth(),
+            verticalArrangement = Arrangement.spacedBy(9.dp)
         ) {
-            Column(
-                modifier = Modifier.padding(18.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                Text(
-                    text = "Ideas dinámicas en ${selectedSubject.displayName}",
-                    style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.primary
-                )
-
-                dynamicWelcome.suggestions.take(3).forEach { topic ->
-                    Surface(
-                        shape = RoundedCornerShape(14.dp),
-                        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.62f),
-                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clickable {
-                                onTopicSelected("Hola Noviq, ayúdame a comprender paso a paso: $topic")
-                            }
+            dynamicWelcome.suggestions.take(3).forEach { topic ->
+                SoftReliefSurface(
+                    shape = RoundedCornerShape(18.dp),
+                    elevation = 4.dp,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable {
+                            haptics.tap()
+                            onTopicSelected("Hola Noviq, ayúdame a comprender paso a paso: $topic")
+                        }
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 13.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
+                        Icon(
+                            imageVector = Icons.Rounded.AutoAwesome,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(16.dp)
+                        )
                         Text(
                             text = topic,
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurface,
-                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 11.dp)
+                            modifier = Modifier.weight(1f)
                         )
                     }
                 }
+            }
 
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 4.dp),
+                horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterHorizontally)
+            ) {
+                SoftReliefSurface(
+                    shape = RoundedCornerShape(50),
+                    elevation = 3.dp,
+                    modifier = Modifier.clickable {
+                        haptics.tap()
+                        onCreateDiagram()
+                    }
                 ) {
-                    TextButton(onClick = onCreateDiagram) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 9.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
                         Icon(
                             imageVector = Icons.Rounded.Image,
                             contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary,
                             modifier = Modifier.size(16.dp)
                         )
-                        Spacer(Modifier.size(6.dp))
-                        Text("Crear esquema")
+                        Text(
+                            text = "Crear esquema",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
                     }
-                    TextButton(onClick = onOpenVoiceMode) {
+                }
+                SoftReliefSurface(
+                    shape = RoundedCornerShape(50),
+                    elevation = 3.dp,
+                    modifier = Modifier.clickable {
+                        haptics.tap()
+                        onOpenVoiceMode()
+                    }
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 9.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
                         Icon(
                             imageVector = Icons.Rounded.RecordVoiceOver,
                             contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary,
                             modifier = Modifier.size(16.dp)
                         )
-                        Spacer(Modifier.size(6.dp))
-                        Text("Voz en vivo")
+                        Text(
+                            text = "Voz en vivo",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
                     }
                 }
             }

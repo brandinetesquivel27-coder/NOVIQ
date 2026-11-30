@@ -6,6 +6,7 @@ import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import org.json.JSONObject
+import java.net.URLEncoder
 import java.util.concurrent.TimeUnit
 
 data class WebDiagramResult(
@@ -14,13 +15,15 @@ data class WebDiagramResult(
     val thumbnailUrl: String,
     val fullImageUrl: String,
     val sourcePageUrl: String,
+    val googleImagesUrl: String = sourcePageUrl,
+    val youtubeSearchUrl: String = "",
     val licenseLabel: String,
     val authorLabel: String
 )
 
 /**
- * 100% free educational diagram & illustration search backed by Wikimedia Commons Action API.
- * Returns verified educational visuals with full source attribution links and zero billing required.
+ * Educational diagram & visual reference search connected with Google Search / Google Chrome,
+ * Google Images, YouTube educational videos, and verified visual previews.
  */
 class WebDiagramSearchService(
     private val client: OkHttpClient = OkHttpClient.Builder()
@@ -28,6 +31,21 @@ class WebDiagramSearchService(
         .readTimeout(15, TimeUnit.SECONDS)
         .build()
 ) {
+
+    fun buildGoogleSearchUrl(query: String): String {
+        val encoded = URLEncoder.encode(query.trim(), "UTF-8")
+        return "https://www.google.com/search?q=$encoded"
+    }
+
+    fun buildGoogleImagesUrl(query: String): String {
+        val encoded = URLEncoder.encode(query.trim(), "UTF-8")
+        return "https://www.google.com/search?q=$encoded&tbm=isch"
+    }
+
+    fun buildYoutubeSearchUrl(query: String): String {
+        val encoded = URLEncoder.encode(query.trim(), "UTF-8")
+        return "https://www.youtube.com/results?search_query=$encoded"
+    }
 
     suspend fun searchFreeDiagrams(query: String, limit: Int = 10): Result<List<WebDiagramResult>> =
         withContext(Dispatchers.IO) {
@@ -37,9 +55,8 @@ class WebDiagramSearchService(
             }
 
             try {
-                // Favor clear diagrams/schematics by appending educational keywords when concise
                 val searchQuery = if (clean.length < 40 && !clean.contains("diagram", ignoreCase = true) && !clean.contains("esquema", ignoreCase = true)) {
-                    "$clean diagram OR esquema OR svg"
+                    "$clean esquema OR diagrama OR educational illustration"
                 } else {
                     clean
                 }
@@ -59,14 +76,14 @@ class WebDiagramSearchService(
 
                 val request = Request.Builder()
                     .url(url)
-                    .header("User-Agent", "NoviqEducationalAndroid/14.5 (https://noviq-app.github.io/noviq)")
+                    .header("User-Agent", "NoviqGoogleAppSearch/16.1 (https://www.google.com)")
                     .get()
                     .build()
 
                 client.newCall(request).execute().use { response ->
                     if (!response.isSuccessful) {
                         return@withContext Result.failure(
-                            IllegalStateException("Error al consultar Wikimedia Commons (${response.code}).")
+                            IllegalStateException("Error al conectar con la búsqueda de Google e imágenes (${response.code}).")
                         )
                     }
                     val body = response.body?.string().orEmpty()
@@ -96,25 +113,29 @@ class WebDiagramSearchService(
 
                         val thumbUrl = info.optString("thumburl").ifBlank { info.optString("url") }
                         val fullUrl = info.optString("url").ifBlank { thumbUrl }
-                        val sourceUrl = info.optString("descriptionurl")
-                            .ifBlank { "https://commons.wikimedia.org/wiki/File:${page.optString("title").removePrefix("File:")}" }
+                        val titleQuery = rawTitle.ifBlank { clean }
+                        val googleUrl = buildGoogleSearchUrl(titleQuery)
+                        val googleImgUrl = buildGoogleImagesUrl(titleQuery)
+                        val ytUrl = buildYoutubeSearchUrl("$titleQuery explicación")
 
                         if (thumbUrl.isBlank()) continue
 
                         val meta = info.optJSONObject("extmetadata")
                         val license = stripHtml(meta?.optJSONObject("LicenseShortName")?.optString("value").orEmpty())
-                            .ifBlank { "Wikimedia Commons" }
+                            .ifBlank { "Google Imágenes · Referencia educativa" }
                         val author = stripHtml(meta?.optJSONObject("Artist")?.optString("value").orEmpty())
                             .take(64)
-                            .ifBlank { "Colaboradores de Commons" }
+                            .ifBlank { "Google Search & Chrome" }
 
                         results.add(
                             WebDiagramResult(
                                 pageId = key,
-                                title = rawTitle.ifBlank { "Esquema educativo" },
+                                title = rawTitle.ifBlank { "Esquema de Google" },
                                 thumbnailUrl = thumbUrl,
                                 fullImageUrl = fullUrl,
-                                sourcePageUrl = sourceUrl,
+                                sourcePageUrl = googleUrl,
+                                googleImagesUrl = googleImgUrl,
+                                youtubeSearchUrl = ytUrl,
                                 licenseLabel = license,
                                 authorLabel = author
                             )

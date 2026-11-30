@@ -1,30 +1,63 @@
 package com.example
 
+import android.Manifest
+import android.content.Intent
+import android.content.pm.PackageManager
 import android.os.Bundle
+import android.speech.RecognitionListener
+import android.speech.RecognizerIntent
+import android.speech.SpeechRecognizer
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material3.DrawerValue
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalNavigationDrawer
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
 import androidx.compose.material3.rememberDrawerState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -33,9 +66,18 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.ViewModelProvider.AndroidViewModelFactory.Companion.APPLICATION_KEY
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -44,6 +86,7 @@ import androidx.lifecycle.repeatOnLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
+import com.example.core.audio.NoviqAudioFeedback
 import com.example.core.firebase.configureAppCheck
 import com.example.data.auth.authStateFlow
 import com.example.data.model.DailyUsage
@@ -81,6 +124,9 @@ import com.example.ui.viewmodel.ProgressViewModel
 import com.example.ui.viewmodel.SettingsViewModel
 import com.example.ui.viewmodel.TutorViewModel
 import com.example.ui.viewmodel.VoiceViewModel
+import com.example.voice.HeyNoviqHotwordMatcher
+import com.example.voice.HeyNoviqWakeService
+import com.example.voice.HeyNoviqWakeState
 import com.google.firebase.Firebase
 import com.google.firebase.auth.auth
 import com.google.firebase.firestore.FirebaseFirestore
@@ -110,10 +156,32 @@ class MainActivity : ComponentActivity() {
 
         // Configure Firebase App Check with launch Intent before any UI or ViewModels.
         configureAppCheck(this, intent)
+        handleWakeIntent(intent)
 
         enableEdgeToEdge()
         setContent {
             NoviqRootApp()
+        }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        handleWakeIntent(intent)
+    }
+
+    private fun handleWakeIntent(intent: Intent?) {
+        val isVoiceWake = intent?.getBooleanExtra(HeyNoviqWakeState.EXTRA_OPEN_VOICE_WAKE, false) == true ||
+            intent?.action == Intent.ACTION_VOICE_COMMAND ||
+            intent?.action == "android.speech.action.VOICE_SEARCH_HANDS_FREE"
+
+        if (isVoiceWake) {
+            val wakeTs = intent?.getLongExtra(
+                HeyNoviqWakeState.EXTRA_WAKE_TIMESTAMP,
+                System.currentTimeMillis()
+            ) ?: System.currentTimeMillis()
+            intent?.removeExtra(HeyNoviqWakeState.EXTRA_OPEN_VOICE_WAKE)
+            HeyNoviqWakeState.emitWakeSignal(wakeTs)
         }
     }
 }
@@ -150,6 +218,25 @@ private fun NoviqRootApp() {
 
     val showStudyShell = currentUser != null && hasEnteredStudySpace
     val rootScope = rememberCoroutineScope()
+    var wakeGlowActive by remember { mutableStateOf(false) }
+
+    LaunchedEffect(preferences.heyNoviqHotwordEnabled) {
+        if (!preferences.heyNoviqHotwordEnabled) {
+            HeyNoviqWakeService.stop(context.applicationContext)
+        }
+    }
+
+    LaunchedEffect(currentUser?.uid) {
+        HeyNoviqWakeState.wakeTriggerFlow.collect {
+            if (currentUser != null) {
+                hasEnteredStudySpace = true
+                showLaunchSplash = false
+            }
+            wakeGlowActive = true
+            delay(2600L)
+            wakeGlowActive = false
+        }
+    }
 
     NoviqTheme(
         themeMode = preferences.themeMode,
@@ -274,6 +361,11 @@ private fun NoviqRootApp() {
                     reduceMotion = preferences.reduceMotion,
                     onSplashFinished = { showLaunchSplash = false }
                 )
+
+                HeyNoviqLuminousWakeHalo(
+                    visible = wakeGlowActive,
+                    reduceMotion = preferences.reduceMotion
+                )
             }
         }
     }
@@ -345,6 +437,7 @@ private fun AuthenticatedNoviqShell(
                 val db = FirebaseFirestore.getInstance(databaseId)
                 val sessionRepo = StudySessionRepository(db)
                 SettingsViewModel(
+                    appContext = app.applicationContext,
                     preferencesRepository = preferencesRepository,
                     sessionRepository = sessionRepo,
                     backupRepository = BackupRepository(
@@ -406,6 +499,14 @@ private fun AuthenticatedNoviqShell(
     var selectedTab by rememberSaveable { mutableStateOf(NoviqDestination.TUTOR) }
     var selectedHubSection by rememberSaveable { mutableStateOf(StudyHubSection.LIBRARY) }
     var pendingSettingsSheet by rememberSaveable { mutableStateOf<SettingsSheetType?>(null) }
+    var autoListenOnWake by rememberSaveable { mutableStateOf(false) }
+
+    LaunchedEffect(Unit) {
+        HeyNoviqWakeState.wakeTriggerFlow.collect {
+            autoListenOnWake = true
+            selectedTab = NoviqDestination.VOICE
+        }
+    }
 
     LaunchedEffect(initialQuickEntry) {
         when (initialQuickEntry) {
@@ -537,6 +638,7 @@ private fun AuthenticatedNoviqShell(
     ) {
         Scaffold(
             containerColor = Color.Transparent,
+            contentColor = MaterialTheme.colorScheme.onBackground,
             contentWindowInsets = WindowInsets.safeDrawing
         ) { innerPadding ->
             Box(
@@ -548,6 +650,8 @@ private fun AuthenticatedNoviqShell(
                     selectedTab = selectedTab,
                     selectedHubSection = selectedHubSection,
                     pendingSettingsSheet = pendingSettingsSheet,
+                    autoListenOnWake = autoListenOnWake,
+                    onConsumeAutoListen = { autoListenOnWake = false },
                     onConsumeSettingsSheet = { pendingSettingsSheet = null },
                     onOpenBillingSettings = {
                         pendingSettingsSheet = SettingsSheetType.SOURCES_BILLING
@@ -570,6 +674,17 @@ private fun AuthenticatedNoviqShell(
                     onSelectHubSection = { selectedHubSection = it },
                     onSignedOut = onSignedOut
                 )
+
+                HeyNoviqWakeOverlay(
+                    visible = preferences.heyNoviqHotwordEnabled && selectedTab != NoviqDestination.VOICE,
+                    reduceMotion = preferences.reduceMotion,
+                    onActivateNoviqVoice = {
+                        HeyNoviqWakeState.emitWakeSignal()
+                        autoListenOnWake = true
+                        selectedTab = NoviqDestination.VOICE
+                    },
+                    modifier = Modifier.align(Alignment.BottomCenter)
+                )
             }
         }
     }
@@ -580,6 +695,8 @@ private fun DestinationContent(
     selectedTab: NoviqDestination,
     selectedHubSection: StudyHubSection,
     pendingSettingsSheet: SettingsSheetType?,
+    autoListenOnWake: Boolean,
+    onConsumeAutoListen: () -> Unit,
     onConsumeSettingsSheet: () -> Unit,
     onOpenBillingSettings: () -> Unit,
     tutorViewModel: TutorViewModel,
@@ -648,9 +765,17 @@ private fun DestinationContent(
                 voiceSpeechRate = preferences.voiceSpeechRate,
                 voiceProfile = preferences.voiceProfile,
                 voiceName = preferences.voiceName,
+                liveVoicePreset = preferences.liveVoicePreset,
+                liveVoiceSpeechRate = preferences.liveVoiceSpeechRate,
+                liveVoiceName = preferences.liveVoiceName,
+                liveCaptionsEnabled = preferences.liveCaptionsEnabled,
+                onToggleCaptions = { settingsViewModel.setLiveCaptionsEnabled(it) },
                 reduceMotion = preferences.reduceMotion,
                 responseRippleSoundEnabled = preferences.responseRippleSoundEnabled,
-                onOpenDrawer = onOpenDrawer
+                autoListenOnWake = autoListenOnWake,
+                onConsumeAutoListen = onConsumeAutoListen,
+                onOpenDrawer = onOpenDrawer,
+                onEndVoiceSession = { onSelectTab(NoviqDestination.TUTOR) }
             )
 
             NoviqDestination.LIBRARY -> LibraryAndImagesScreen(
@@ -716,6 +841,282 @@ private fun DestinationContent(
                 },
                 onSignedOut = onSignedOut
             )
+        }
+    }
+}
+
+@Composable
+fun HeyNoviqLuminousWakeHalo(
+    visible: Boolean,
+    reduceMotion: Boolean,
+    modifier: Modifier = Modifier
+) {
+    AnimatedVisibility(
+        visible = visible,
+        enter = fadeIn(tween(220)),
+        exit = fadeOut(tween(520)),
+        modifier = modifier.fillMaxSize()
+    ) {
+        val phase = if (reduceMotion) {
+            0.35f
+        } else {
+            val transition = rememberInfiniteTransition(label = "hey_noviq_wake_halo")
+            val anim by transition.animateFloat(
+                initialValue = 0f,
+                targetValue = 1f,
+                animationSpec = infiniteRepeatable(
+                    animation = tween(1600, easing = LinearEasing),
+                    repeatMode = RepeatMode.Restart
+                ),
+                label = "halo_sweep"
+            )
+            anim
+        }
+
+        Canvas(
+            modifier = Modifier
+                .fillMaxSize()
+                .testTag("hey_noviq_luminous_halo")
+        ) {
+            val shift = phase * size.width
+            val neonBrush = Brush.linearGradient(
+                colors = listOf(
+                    Color(0xFF4285F4),
+                    Color(0xFF38BDF8),
+                    Color(0xFFA855F7),
+                    Color(0xFF34A853),
+                    Color(0xFFFBBC05),
+                    Color(0xFF4285F4)
+                ),
+                start = Offset(-size.width + shift, 0f),
+                end = Offset(size.width + shift, size.height)
+            )
+            val corner = 28.dp.toPx()
+            drawRoundRect(
+                brush = neonBrush,
+                cornerRadius = CornerRadius(corner, corner),
+                alpha = 0.28f,
+                style = Stroke(width = 18.dp.toPx())
+            )
+            drawRoundRect(
+                brush = neonBrush,
+                cornerRadius = CornerRadius(corner, corner),
+                alpha = 0.92f,
+                style = Stroke(width = 5.dp.toPx())
+            )
+            drawCircle(
+                brush = Brush.radialGradient(
+                    colors = listOf(
+                        Color(0xFF38BDF8).copy(alpha = 0.24f),
+                        Color(0xFFA855F7).copy(alpha = 0.14f),
+                        Color.Transparent
+                    ),
+                    center = Offset(size.width * 0.5f, size.height * 0.96f),
+                    radius = size.width * 0.72f
+                ),
+                center = Offset(size.width * 0.5f, size.height * 0.96f),
+                radius = size.width * 0.72f
+            )
+        }
+    }
+}
+
+@Composable
+private fun HeyNoviqWakeOverlay(
+    visible: Boolean,
+    reduceMotion: Boolean,
+    onActivateNoviqVoice: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val serviceRunning by HeyNoviqWakeState.isServiceRunning.collectAsStateWithLifecycle()
+    var isHotwordListening by remember { mutableStateOf(false) }
+
+    val micPermLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        if (granted) {
+            HeyNoviqWakeService.startIfPermitted(context.applicationContext)
+            isHotwordListening = true
+        }
+    }
+
+    val hotwordRecognizer = remember(context) {
+        if (SpeechRecognizer.isRecognitionAvailable(context)) {
+            SpeechRecognizer.createSpeechRecognizer(context)
+        } else {
+            null
+        }
+    }
+
+    LaunchedEffect(isHotwordListening) {
+        HeyNoviqWakeState.setInAppMicBusy(isHotwordListening)
+    }
+
+    DisposableEffect(hotwordRecognizer, visible, isHotwordListening) {
+        if (!visible || !isHotwordListening || hotwordRecognizer == null) {
+            onDispose { }
+        } else {
+            val granted = ContextCompat.checkSelfPermission(
+                context,
+                Manifest.permission.RECORD_AUDIO
+            ) == PackageManager.PERMISSION_GRANTED
+            if (granted) {
+                hotwordRecognizer.setRecognitionListener(object : RecognitionListener {
+                    override fun onReadyForSpeech(params: Bundle?) {}
+                    override fun onBeginningOfSpeech() {}
+                    override fun onRmsChanged(rmsdB: Float) {}
+                    override fun onBufferReceived(buffer: ByteArray?) {}
+                    override fun onEndOfSpeech() {}
+                    override fun onError(error: Int) {
+                        isHotwordListening = false
+                    }
+                    override fun onPartialResults(partialResults: Bundle?) {
+                        val matches = partialResults
+                            ?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
+                            .orEmpty()
+                        if (matches.any { HeyNoviqHotwordMatcher.matches(it) }) {
+                            isHotwordListening = false
+                            runCatching { hotwordRecognizer.stopListening() }
+                            scope.launch { NoviqAudioFeedback.playDictationCue(starting = true) }
+                            onActivateNoviqVoice()
+                        }
+                    }
+                    override fun onResults(results: Bundle?) {
+                        isHotwordListening = false
+                        val matches = results
+                            ?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
+                            .orEmpty()
+                        if (matches.any { HeyNoviqHotwordMatcher.matches(it) }) {
+                            scope.launch { NoviqAudioFeedback.playDictationCue(starting = true) }
+                            onActivateNoviqVoice()
+                        }
+                    }
+                    override fun onEvent(eventType: Int, params: Bundle?) {}
+                })
+                val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+                    putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+                    putExtra(RecognizerIntent.EXTRA_LANGUAGE, "es-419")
+                    putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
+                }
+                runCatching { hotwordRecognizer.startListening(intent) }
+            } else {
+                isHotwordListening = false
+            }
+            onDispose {
+                runCatching { hotwordRecognizer.stopListening() }
+            }
+        }
+    }
+
+    DisposableEffect(hotwordRecognizer) {
+        onDispose {
+            HeyNoviqWakeState.setInAppMicBusy(false)
+            runCatching { hotwordRecognizer?.destroy() }
+        }
+    }
+
+    AnimatedVisibility(
+        visible = visible,
+        enter = fadeIn() + slideInVertically { it / 2 },
+        exit = fadeOut() + slideOutVertically { it / 2 },
+        modifier = modifier
+    ) {
+        val phase = if (reduceMotion) {
+            0.3f
+        } else {
+            val transition = rememberInfiniteTransition(label = "hey_noviq_glow")
+            val anim by transition.animateFloat(
+                initialValue = 0f,
+                targetValue = 1f,
+                animationSpec = infiniteRepeatable(
+                    animation = tween(2200, easing = LinearEasing),
+                    repeatMode = RepeatMode.Restart
+                ),
+                label = "glow_sweep"
+            )
+            anim
+        }
+
+        Column(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            Surface(
+                shape = RoundedCornerShape(50),
+                color = MaterialTheme.colorScheme.surface.copy(alpha = 0.92f),
+                shadowElevation = 6.dp,
+                modifier = Modifier
+                    .padding(bottom = 4.dp)
+                    .clickable {
+                        val hasMic = ContextCompat.checkSelfPermission(
+                            context,
+                            Manifest.permission.RECORD_AUDIO
+                        ) == PackageManager.PERMISSION_GRANTED
+                        if (isHotwordListening || serviceRunning) {
+                            isHotwordListening = false
+                            scope.launch { NoviqAudioFeedback.playDictationCue(starting = true) }
+                            onActivateNoviqVoice()
+                        } else if (!hasMic) {
+                            micPermLauncher.launch(Manifest.permission.RECORD_AUDIO)
+                        } else if (hotwordRecognizer != null) {
+                            isHotwordListening = true
+                        } else {
+                            scope.launch { NoviqAudioFeedback.playDictationCue(starting = true) }
+                            onActivateNoviqVoice()
+                        }
+                    }
+                    .testTag("hey_noviq_wake_pill")
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Icon(
+                        imageVector = if (isHotwordListening || serviceRunning) Icons.Rounded.GraphicEq else Icons.Rounded.AutoAwesome,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Text(
+                        text = when {
+                            isHotwordListening -> "Escuchando «Hey Noviq» (se apaga en silencio)…"
+                            serviceRunning -> "Hey Noviq activo · Detectando voz"
+                            else -> "Hey Noviq · Toca para hablar o di el comando"
+                        },
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                }
+            }
+
+            // Luminous Google Pixel / Gemini style bottom edge glow bar
+            Canvas(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(6.dp)
+            ) {
+                val shift = phase * size.width
+                drawRect(
+                    brush = Brush.horizontalGradient(
+                        colors = listOf(
+                            Color(0xFF4285F4),
+                            Color(0xFF38BDF8),
+                            Color(0xFFA855F7),
+                            Color(0xFF34A853),
+                            Color(0xFFFBBC05),
+                            Color(0xFF4285F4)
+                        ),
+                        startX = -size.width + shift,
+                        endX = size.width + shift
+                    ),
+                    topLeft = Offset.Zero,
+                    size = size
+                )
+            }
         }
     }
 }

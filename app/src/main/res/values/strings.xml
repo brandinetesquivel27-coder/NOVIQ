@@ -25,8 +25,8 @@
     <string name="subject_communication">Comunicación</string>
 
     <!-- Tutor & Voice -->
-    <string name="chat_input_hint">Escribe tu duda o lo que intentaste… o pregúntame</string>
-    <string name="powered_by_gemini">Powered by Google Gemini</string>
+    <string name="chat_input_hint">Pregúntale a Noviq o atajos automáticos</string>
+    <string name="powered_by_google">Google</string>
     <string name="voice_state_idle">Listo para conversar</string>
     <string name="voice_state_listening">Escuchando…</string>
     <string name="voice_state_thinking">Pensando…</string>
