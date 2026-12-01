@@ -139,6 +139,7 @@ fun AuthScreen(
     activeAccount: ActiveStudentAccount?,
     onAuthSuccess: () -> Unit,
     onEnterStudySpace: () -> Unit,
+    onEnterAsGuest: () -> Unit = onEnterStudySpace,
     onSelectStudyLanguage: (StudyLanguage) -> Unit = {},
     onSelectThemeMode: (ThemeMode) -> Unit = {},
     onToggleHapticFeedback: (Boolean) -> Unit = {},
@@ -744,7 +745,26 @@ fun AuthScreen(
                         )
                     }
                 } else {
-                    GoogleBrandPill(modifier = Modifier.padding(start = 2.dp))
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        GoogleBrandPill(modifier = Modifier.padding(start = 2.dp))
+                        TextButton(
+                            onClick = {
+                                haptics.tap()
+                                onEnterAsGuest()
+                            },
+                            modifier = Modifier.testTag("enter_as_guest_button")
+                        ) {
+                            Text(
+                                text = "Modo invitado",
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.SemiBold,
+                                color = primaryColor
+                            )
+                        }
+                    }
                 }
 
                 if (activeAccount != null) {

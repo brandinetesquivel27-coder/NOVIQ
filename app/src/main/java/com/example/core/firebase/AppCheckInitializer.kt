@@ -19,7 +19,11 @@ private const val DEBUG_SECRET_KEY = "com.google.firebase.appcheck.debug.DEBUG_S
 fun configureAppCheck(context: Context, intent: Intent?) {
     try {
         if (FirebaseApp.getApps(context).isEmpty()) {
-            FirebaseApp.initializeApp(context)
+            runCatching { FirebaseApp.initializeApp(context) }
+        }
+        if (FirebaseApp.getApps(context).isEmpty()) {
+            Log.w(TAG, "FirebaseApp is not initialized yet, skipping App Check.")
+            return
         }
 
         if (BuildConfig.DEBUG) {

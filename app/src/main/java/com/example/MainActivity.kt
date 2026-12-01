@@ -196,27 +196,37 @@ private fun NoviqRootApp() {
         initialValue = AppPreferences()
     )
 
-    val auth = Firebase.auth
+    val auth = remember { runCatching { Firebase.auth }.getOrNull() }
     val currentUser by auth.authStateFlow().collectAsStateWithLifecycle(
-        initialValue = auth.currentUser
+        initialValue = auth?.currentUser
     )
 
     var showLaunchSplash by rememberSaveable { mutableStateOf(true) }
+    var isGuestMode by rememberSaveable { mutableStateOf(false) }
     var hasEnteredStudySpace by rememberSaveable {
-        mutableStateOf(auth.currentUser != null)
+        mutableStateOf(auth?.currentUser != null)
     }
     var pendingQuickEntry by rememberSaveable { mutableStateOf<AuthQuickEntry?>(null) }
 
-    val activeAccount = currentUser?.let { user ->
+    val activeAccount = if (isGuestMode) {
         ActiveStudentAccount(
-            uid = user.uid,
-            displayName = user.displayName?.takeIf { it.isNotBlank() } ?: "Estudiante",
-            email = user.email,
-            photoUrl = user.photoUrl?.toString()
+            uid = "guest_local_user",
+            displayName = "Estudiante Invitado",
+            email = null,
+            photoUrl = null
         )
+    } else {
+        currentUser?.let { user ->
+            ActiveStudentAccount(
+                uid = user.uid,
+                displayName = user.displayName?.takeIf { it.isNotBlank() } ?: "Estudiante",
+                email = user.email,
+                photoUrl = user.photoUrl?.toString()
+            )
+        }
     }
 
-    val showStudyShell = currentUser != null && hasEnteredStudySpace
+    val showStudyShell = (currentUser != null || isGuestMode) && hasEnteredStudySpace
     val rootScope = rememberCoroutineScope()
     var wakeGlowActive by remember { mutableStateOf(false) }
 
@@ -271,7 +281,7 @@ private fun NoviqRootApp() {
                     label = "auth_root_transition"
                 ) { inStudySpace ->
                     val user = currentUser
-                    if (!inStudySpace || user == null) {
+                    if (!inStudySpace || (user == null && !isGuestMode)) {
                         AuthScreen(
                             visualVariant = preferences.visualVariant,
                             iconStyle = preferences.iconStyle,
@@ -281,11 +291,17 @@ private fun NoviqRootApp() {
                             hapticFeedbackEnabled = preferences.hapticFeedbackEnabled,
                             activeAccount = activeAccount,
                             onAuthSuccess = {
-                                if (auth.currentUser != null) {
+                                isGuestMode = false
+                                if (auth?.currentUser != null) {
                                     hasEnteredStudySpace = false
                                 }
                             },
                             onEnterStudySpace = {
+                                pendingQuickEntry = null
+                                hasEnteredStudySpace = true
+                            },
+                            onEnterAsGuest = {
+                                isGuestMode = true
                                 pendingQuickEntry = null
                                 hasEnteredStudySpace = true
                             },
@@ -330,22 +346,25 @@ private fun NoviqRootApp() {
                                 hasEnteredStudySpace = true
                             },
                             onSignedOut = {
+                                isGuestMode = false
                                 pendingQuickEntry = null
                                 hasEnteredStudySpace = false
                             }
                         )
                     } else {
-                        key(user.uid) {
+                        val effectiveUid = user?.uid ?: "guest_local_user"
+                        key(effectiveUid) {
                             AuthenticatedNoviqShell(
-                                currentUserId = user.uid,
-                                userDisplayName = user.displayName ?: "Estudiante",
-                                userEmail = user.email,
-                                userPhotoUrl = user.photoUrl?.toString(),
+                                currentUserId = effectiveUid,
+                                userDisplayName = user?.displayName?.takeIf { it.isNotBlank() } ?: "Estudiante",
+                                userEmail = user?.email,
+                                userPhotoUrl = user?.photoUrl?.toString(),
                                 preferences = preferences,
                                 preferencesRepository = preferencesRepository,
                                 initialQuickEntry = pendingQuickEntry,
                                 onConsumeQuickEntry = { pendingQuickEntry = null },
                                 onSignedOut = {
+                                    isGuestMode = false
                                     pendingQuickEntry = null
                                     hasEnteredStudySpace = false
                                 }
@@ -371,6 +390,23 @@ private fun NoviqRootApp() {
     }
 }
 
+private fun obtainFirestoreSafely(app: android.content.Context): FirebaseFirestore {
+    val databaseId = try {
+        app.getString(R.string.firestore_database_id).trim()
+    } catch (_: Exception) {
+        ""
+    }
+    return try {
+        if (databaseId.isNotEmpty() && databaseId != "(default)") {
+            FirebaseFirestore.getInstance(databaseId)
+        } else {
+            FirebaseFirestore.getInstance()
+        }
+    } catch (_: Throwable) {
+        FirebaseFirestore.getInstance()
+    }
+}
+
 @Composable
 private fun AuthenticatedNoviqShell(
     currentUserId: String,
@@ -391,8 +427,7 @@ private fun AuthenticatedNoviqShell(
         factory = viewModelFactory {
             initializer {
                 val app = checkNotNull(this[APPLICATION_KEY])
-                val databaseId = app.getString(R.string.firestore_database_id)
-                val db = FirebaseFirestore.getInstance(databaseId)
+                val db = obtainFirestoreSafely(app)
                 TutorViewModel(
                     sessionRepository = StudySessionRepository(db),
                     quotaRepository = QuotaRepository(db),
@@ -414,8 +449,7 @@ private fun AuthenticatedNoviqShell(
         factory = viewModelFactory {
             initializer {
                 val app = checkNotNull(this[APPLICATION_KEY])
-                val databaseId = app.getString(R.string.firestore_database_id)
-                val db = FirebaseFirestore.getInstance(databaseId)
+                val db = obtainFirestoreSafely(app)
                 VoiceViewModel(
                     sessionRepository = StudySessionRepository(db),
                     quotaRepository = QuotaRepository(db),
@@ -433,8 +467,7 @@ private fun AuthenticatedNoviqShell(
         factory = viewModelFactory {
             initializer {
                 val app = checkNotNull(this[APPLICATION_KEY])
-                val databaseId = app.getString(R.string.firestore_database_id)
-                val db = FirebaseFirestore.getInstance(databaseId)
+                val db = obtainFirestoreSafely(app)
                 val sessionRepo = StudySessionRepository(db)
                 SettingsViewModel(
                     appContext = app.applicationContext,
@@ -459,8 +492,7 @@ private fun AuthenticatedNoviqShell(
         factory = viewModelFactory {
             initializer {
                 val app = checkNotNull(this[APPLICATION_KEY])
-                val databaseId = app.getString(R.string.firestore_database_id)
-                val db = FirebaseFirestore.getInstance(databaseId)
+                val db = obtainFirestoreSafely(app)
                 ImagesViewModel(
                     imageGenerator = imageGenerator,
                     imageStorage = StudyImageStorage(app.applicationContext),
@@ -477,8 +509,7 @@ private fun AuthenticatedNoviqShell(
         factory = viewModelFactory {
             initializer {
                 val app = checkNotNull(this[APPLICATION_KEY])
-                val databaseId = app.getString(R.string.firestore_database_id)
-                val db = FirebaseFirestore.getInstance(databaseId)
+                val db = obtainFirestoreSafely(app)
                 ProgressViewModel(
                     progressRepository = ProgressRepository(db),
                     currentUserId = currentUserId
