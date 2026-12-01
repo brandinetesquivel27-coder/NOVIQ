@@ -33,7 +33,9 @@ android {
       keyPassword = System.getenv("KEY_PASSWORD")
     }
     create("debugConfig") {
-      storeFile = file("${rootDir}/debug.keystore")
+      val customDebugKey = file("${rootDir}/debug.keystore")
+      val defaultDebugKey = file(System.getProperty("user.home") + "/.android/debug.keystore")
+      storeFile = if (customDebugKey.exists()) customDebugKey else defaultDebugKey
       storePassword = "android"
       keyAlias = "androiddebugkey"
       keyPassword = "android"
