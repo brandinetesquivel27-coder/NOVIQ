@@ -21,6 +21,13 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.ScrollState
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -29,12 +36,12 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -43,6 +50,7 @@ import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.takeOrElse
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.example.R
@@ -59,9 +67,9 @@ import com.example.ui.theme.LocalLiquidGlassConfig
 @Composable
 fun SoftReliefSurface(
     modifier: Modifier = Modifier,
-    shape: Shape = RoundedCornerShape(26.dp),
-    containerColor: Color = MaterialTheme.colorScheme.surface,
-    elevation: Dp = 6.dp,
+    shape: Shape = RoundedCornerShape(24.dp),
+    containerColor: Color = MaterialTheme.colorScheme.surfaceContainerLow,
+    @Suppress("UNUSED_PARAMETER") elevation: Dp = 0.dp,
     @Suppress("UNUSED_PARAMETER") showTexture: Boolean = false,
     content: @Composable BoxScope.() -> Unit
 ) {
@@ -69,7 +77,7 @@ fun SoftReliefSurface(
     val effectiveColor = if (containerColor.alpha < 0.99f) {
         containerColor
     } else {
-        containerColor.copy(alpha = 0.97f)
+        containerColor.copy(alpha = 0.95f)
     }
 
     val resolvedContentColor = MaterialTheme.colorScheme.contentColorFor(containerColor).takeOrElse {
@@ -80,43 +88,19 @@ fun SoftReliefSurface(
         }
     }
 
-    val bevelTop = if (isDark) {
-        Color.White.copy(alpha = 0.14f)
-    } else {
-        Color.White.copy(alpha = 0.94f)
-    }
-    val bevelBottom = if (isDark) {
-        Color.Black.copy(alpha = 0.48f)
-    } else {
-        MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)
-    }
-    val topLightSheen = if (isDark) {
-        Color.White.copy(alpha = 0.04f)
-    } else {
-        Color.White.copy(alpha = 0.35f)
-    }
-
     Surface(
         shape = shape,
         color = effectiveColor,
         contentColor = resolvedContentColor,
-        tonalElevation = 2.dp,
+        tonalElevation = 0.dp,
+        shadowElevation = 0.dp,
         border = BorderStroke(
             width = 1.dp,
-            brush = Brush.verticalGradient(listOf(bevelTop, bevelBottom))
+            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = if (isDark) 0.34f else 0.50f)
         ),
-        modifier = modifier.shadow(
-            elevation = elevation,
-            shape = shape,
-            ambientColor = if (isDark) Color.Black.copy(alpha = 0.55f) else MaterialTheme.colorScheme.primary.copy(alpha = 0.14f),
-            spotColor = if (isDark) Color.Black.copy(alpha = 0.65f) else Color.Black.copy(alpha = 0.16f)
-        )
+        modifier = modifier
     ) {
-        Box(
-            modifier = Modifier.background(
-                Brush.verticalGradient(listOf(topLightSheen, Color.Transparent))
-            )
-        ) {
+        Box {
             content()
         }
     }
@@ -230,12 +214,6 @@ fun BreathingNoviqLogo(
             size = size,
             cornerRadius = cornerRadius,
             modifier = Modifier
-                .shadow(
-                    elevation = 10.dp,
-                    shape = RoundedCornerShape(cornerRadius),
-                    ambientColor = primary.copy(alpha = 0.28f),
-                    spotColor = Color.Black.copy(alpha = 0.35f)
-                )
                 .graphicsLayer {
                     scaleX = smoothScale
                     scaleY = smoothScale
@@ -269,21 +247,27 @@ fun NoviqHighlightedTitle(
                     shape = RoundedCornerShape(50)
                 )
         )
-        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        Column(
+            modifier = Modifier.weight(1f, fill = false),
+            verticalArrangement = Arrangement.spacedBy(2.dp)
+        ) {
             Text(
                 text = title,
                 style = MaterialTheme.typography.titleLarge,
                 fontWeight = FontWeight.ExtraBold,
                 color = MaterialTheme.colorScheme.onBackground,
-                maxLines = 1,
-                softWrap = false
+                maxLines = 2,
+                softWrap = true,
+                overflow = TextOverflow.Ellipsis
             )
             if (!subtitle.isNullOrBlank()) {
                 Text(
                     text = subtitle,
                     style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1
+                    maxLines = 2,
+                    softWrap = true,
+                    overflow = TextOverflow.Ellipsis
                 )
             }
         }
@@ -386,4 +370,99 @@ fun GoogleBrandPill(modifier: Modifier = Modifier) {
 @Composable
 fun GeminiAttributionPill(modifier: Modifier = Modifier) {
     GoogleBrandPill(modifier = modifier)
+}
+
+/**
+ * Clean vector GitHub Octocat-inspired mark for attribution cards.
+ */
+@Composable
+fun GitHubLogoMark(
+    size: Dp = 18.dp,
+    tint: Color = MaterialTheme.colorScheme.onSurface,
+    modifier: Modifier = Modifier
+) {
+    Canvas(modifier = modifier.size(size)) {
+        val w = this.size.width
+        val h = this.size.height
+        val cx = w * 0.5f
+        val cy = h * 0.54f
+        val headR = w * 0.34f
+
+        // Head dome
+        drawCircle(
+            color = tint,
+            radius = headR,
+            center = Offset(cx, cy)
+        )
+        // Left & right cat ears
+        val earPath = Path().apply {
+            moveTo(cx - headR * 0.85f, cy - headR * 0.25f)
+            lineTo(cx - headR * 0.92f, cy - headR * 1.10f)
+            lineTo(cx - headR * 0.25f, cy - headR * 0.72f)
+            close()
+            moveTo(cx + headR * 0.85f, cy - headR * 0.25f)
+            lineTo(cx + headR * 0.92f, cy - headR * 1.10f)
+            lineTo(cx + headR * 0.25f, cy - headR * 0.72f)
+            close()
+        }
+        drawPath(path = earPath, color = tint)
+
+        // Subtle inner neck/tail base
+        drawRoundRect(
+            color = tint,
+            topLeft = Offset(cx - headR * 0.42f, cy + headR * 0.55f),
+            size = Size(headR * 0.84f, headR * 0.62f),
+            cornerRadius = CornerRadius(w * 0.14f, w * 0.14f)
+        )
+    }
+}
+
+/**
+ * Horizontal carousel wrapper displaying a subtle trailing fade and forward chevron cue
+ * whenever more horizontal pills or cards can be scrolled.
+ */
+@Composable
+fun HorizontalScrollFadeRow(
+    scrollState: ScrollState,
+    modifier: Modifier = Modifier,
+    fadeColor: Color = MaterialTheme.colorScheme.background,
+    content: @Composable BoxScope.() -> Unit
+) {
+    Box(modifier = modifier.fillMaxWidth()) {
+        content()
+        if (scrollState.canScrollForward) {
+            Box(
+                modifier = Modifier
+                    .align(Alignment.CenterEnd)
+                    .width(30.dp)
+                    .height(38.dp)
+                    .background(
+                        Brush.horizontalGradient(
+                            listOf(
+                                Color.Transparent,
+                                fadeColor.copy(alpha = 0.86f)
+                            )
+                        )
+                    ),
+                contentAlignment = Alignment.CenterEnd
+            ) {
+                Surface(
+                    shape = CircleShape,
+                    color = MaterialTheme.colorScheme.surface.copy(alpha = 0.92f),
+                    shadowElevation = 0.dp,
+                    border = BorderStroke(0.75.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)),
+                    modifier = Modifier.size(20.dp)
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+                            contentDescription = "Desliza para ver más opciones",
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(14.dp)
+                        )
+                    }
+                }
+            }
+        }
+    }
 }

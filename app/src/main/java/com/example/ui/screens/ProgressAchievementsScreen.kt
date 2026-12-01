@@ -51,7 +51,6 @@ import com.example.data.model.DailyUsage
 import com.example.data.model.StudyProgressSummary
 import com.example.data.model.UiState
 import com.example.ui.components.ExpressiveFloatingPillBar
-import com.example.ui.components.GoogleBrandPill
 import com.example.ui.components.NoviqHighlightedTitle
 import com.example.ui.components.ProgressiveBlurScrim
 import com.example.ui.components.SoftReliefSurface
@@ -345,7 +344,6 @@ fun ProgressAchievementsScreen(
                         subtitle = "Constancia por materia y estadísticas de uso."
                     )
                 }
-                GoogleBrandPill()
             }
         }
     }

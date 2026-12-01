@@ -74,6 +74,7 @@ import androidx.compose.material.icons.rounded.BookmarkAdd
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.DataUsage
+import androidx.compose.material.icons.rounded.Draw
 import androidx.compose.material.icons.rounded.Image
 import androidx.compose.material.icons.rounded.Lightbulb
 import androidx.compose.material.icons.rounded.Menu
@@ -86,6 +87,7 @@ import androidx.compose.material.icons.rounded.RecordVoiceOver
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.School
 import androidx.compose.material.icons.rounded.Stop
+import androidx.compose.material.icons.rounded.TrackChanges
 import androidx.compose.material.icons.rounded.TravelExplore
 import androidx.compose.material.icons.rounded.VolumeUp
 import androidx.compose.material3.CircularProgressIndicator
@@ -111,10 +113,15 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import kotlinx.coroutines.launch
+import androidx.compose.foundation.border
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.scale
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -148,7 +155,8 @@ import com.example.data.repository.VisualVariant
 import com.example.data.repository.VoiceProfile
 import com.example.ui.components.BreathingNoviqLogo
 import com.example.ui.components.ExpressiveFloatingPillBar
-import com.example.ui.components.GoogleBrandPill
+import com.example.ui.components.HorizontalScrollFadeRow
+import com.example.ui.components.InteractiveSubjectBoardSheet
 import com.example.ui.components.NoviqLogoBadge
 import com.example.ui.components.ProgressiveBlurScrim
 import com.example.ui.components.QuotaLimitBanner
@@ -178,6 +186,7 @@ fun ChatTutorScreen(
     onOpenDrawer: () -> Unit,
     onOpenVoiceMode: () -> Unit,
     onCreateDiagramFromChat: (String) -> Unit = {},
+    onOpenReinforcement: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -199,6 +208,7 @@ fun ChatTutorScreen(
     val limitNotice by viewModel.limitReachedNotice.collectAsStateWithLifecycle()
     val libraryNotice by viewModel.libraryNotice.collectAsStateWithLifecycle()
     val dynamicWelcome by viewModel.dynamicWelcome.collectAsStateWithLifecycle()
+    val userProfile by viewModel.userProfile.collectAsStateWithLifecycle()
 
     var inputText by remember { mutableStateOf("") }
     var baseInputBeforeDictation by remember { mutableStateOf("") }
@@ -209,6 +219,7 @@ fun ChatTutorScreen(
     var micAmplitude by remember { mutableFloatStateOf(0f) }
     var selectedConceptTerm by remember { mutableStateOf<String?>(null) }
     var showUsageSheet by remember { mutableStateOf(false) }
+    var showSubjectBoardSheet by remember { mutableStateOf(false) }
 
     LaunchedEffect(copiedNotice) {
         if (copiedNotice) {
@@ -234,54 +245,62 @@ fun ChatTutorScreen(
     var ttsReady by remember { mutableStateOf(false) }
     val tts = remember(context) {
         var instance: TextToSpeech? = null
-        instance = TextToSpeech(context.applicationContext) { status ->
-            if (status == TextToSpeech.SUCCESS) {
-                val locales = listOf(
-                    Locale("es", "PE"),
-                    Locale("es", "419"),
-                    Locale("es", "MX"),
-                    Locale("es", "ES"),
-                    Locale("es")
-                )
-                for (loc in locales) {
-                    val res = instance?.setLanguage(loc)
-                    if (res != TextToSpeech.LANG_MISSING_DATA && res != TextToSpeech.LANG_NOT_SUPPORTED) {
-                        break
+        runCatching {
+            instance = TextToSpeech(context.applicationContext) { status ->
+                if (status == TextToSpeech.SUCCESS) {
+                    runCatching {
+                        val locales = listOf(
+                            Locale("es", "PE"),
+                            Locale("es", "419"),
+                            Locale("es", "MX"),
+                            Locale("es", "ES"),
+                            Locale("es")
+                        )
+                        for (loc in locales) {
+                            val res = instance?.setLanguage(loc)
+                            if (res != TextToSpeech.LANG_MISSING_DATA && res != TextToSpeech.LANG_NOT_SUPPORTED) {
+                                break
+                            }
+                        }
+                        ttsReady = true
                     }
                 }
-                ttsReady = true
             }
         }
         instance
     }
 
     LaunchedEffect(ttsReady, voiceProfile, voiceSpeechRate, voiceName) {
-        if (ttsReady) {
-            tts.setSpeechRate(voiceSpeechRate)
-            tts.setPitch(voiceProfile.pitch)
-            val voices = runCatching { tts.voices }.getOrNull().orEmpty()
-            val selectedVoice = if (voiceName.isNotBlank()) {
-                voices.firstOrNull { it.name == voiceName }
-            } else {
-                voices.filter { it.locale?.language?.equals("es", ignoreCase = true) == true }
-                    .sortedWith(
-                        compareByDescending<android.speech.tts.Voice> { !it.isNetworkConnectionRequired }
-                            .thenByDescending { it.quality }
-                    )
-                    .firstOrNull()
-            }
-            if (selectedVoice != null) {
-                runCatching { tts.voice = selectedVoice }
+        if (ttsReady && tts != null) {
+            runCatching {
+                tts.setSpeechRate(voiceSpeechRate)
+                tts.setPitch(voiceProfile.pitch)
+                val voices = runCatching { tts.voices }.getOrNull().orEmpty()
+                val selectedVoice = if (voiceName.isNotBlank()) {
+                    voices.firstOrNull { it.name == voiceName }
+                } else {
+                    voices.filter { it.locale?.language?.equals("es", ignoreCase = true) == true }
+                        .sortedWith(
+                            compareByDescending<android.speech.tts.Voice> { !it.isNetworkConnectionRequired }
+                                .thenByDescending { it.quality }
+                        )
+                        .firstOrNull()
+                }
+                if (selectedVoice != null) {
+                    runCatching { tts.voice = selectedVoice }
+                }
             }
         }
     }
 
     val speechRecognizer = remember(context) {
-        if (SpeechRecognizer.isRecognitionAvailable(context)) {
-            SpeechRecognizer.createSpeechRecognizer(context)
-        } else {
-            null
-        }
+        runCatching {
+            if (SpeechRecognizer.isRecognitionAvailable(context)) {
+                SpeechRecognizer.createSpeechRecognizer(context)
+            } else {
+                null
+            }
+        }.getOrNull()
     }
 
     LaunchedEffect(isDictating) {
@@ -291,8 +310,8 @@ fun ChatTutorScreen(
     DisposableEffect(tts, speechRecognizer) {
         onDispose {
             HeyNoviqWakeState.setInAppMicBusy(false)
-            tts.stop()
-            tts.shutdown()
+            runCatching { tts?.stop() }
+            runCatching { tts?.shutdown() }
             runCatching { speechRecognizer?.destroy() }
         }
     }
@@ -580,7 +599,9 @@ fun ChatTutorScreen(
                                     ?: selectedSubject.displayName
                                 onCreateDiagramFromChat("Esquema educativo claro para secundaria sobre: $seedTopic")
                             },
-                            onOpenVoiceMode = onOpenVoiceMode
+                            onOpenVoiceMode = onOpenVoiceMode,
+                            onOpenSubjectBoard = { showSubjectBoardSheet = true },
+                            onOpenReinforcement = onOpenReinforcement
                         )
                     } else {
                         LazyColumn(
@@ -601,13 +622,15 @@ fun ChatTutorScreen(
                                             copiedNotice = true
                                         },
                                         onSpeak = {
-                                            if (ttsReady) {
-                                                tts.speak(
-                                                    message.content.replace("*", ""),
-                                                    TextToSpeech.QUEUE_FLUSH,
-                                                    null,
-                                                    "chat_msg_${message.id}"
-                                                )
+                                            if (ttsReady && tts != null) {
+                                                runCatching {
+                                                    tts.speak(
+                                                        message.content.replace("*", ""),
+                                                        TextToSpeech.QUEUE_FLUSH,
+                                                        null,
+                                                        "chat_msg_${message.id}"
+                                                    )
+                                                }
                                             }
                                         },
                                         onSaveToLibrary = {
@@ -772,70 +795,113 @@ fun ChatTutorScreen(
             }
 
             // Discrete Pedagogical Quick Access Chips
-            Row(
+            val modeChipsScroll = rememberScrollState()
+            HorizontalScrollFadeRow(
+                scrollState = modeChipsScroll,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .horizontalScroll(rememberScrollState())
-                    .padding(bottom = 6.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    .padding(bottom = 6.dp)
             ) {
-                listOf(
-                    PedagogicalMode.STEP_BY_STEP,
-                    PedagogicalMode.GUIDED_LEARNING,
-                    PedagogicalMode.HINT,
-                    PedagogicalMode.REASONING_CHECK
-                ).forEach { mode ->
-                    val icon = when (mode) {
-                        PedagogicalMode.STEP_BY_STEP -> Icons.Rounded.School
-                        PedagogicalMode.GUIDED_LEARNING -> Icons.Rounded.MenuBook
-                        PedagogicalMode.HINT -> Icons.Rounded.Lightbulb
-                        else -> Icons.Rounded.Psychology
-                    }
-                    val isSelected = selectedMode == mode
-                    val chipScale by animateFloatAsState(
-                        targetValue = if (isSelected && !reduceMotion) 1.04f else 1f,
-                        animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy),
-                        label = "mode_chip_scale"
-                    )
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(modeChipsScroll),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
                     FilterChip(
-                        selected = isSelected,
+                        selected = showSubjectBoardSheet,
                         onClick = {
                             haptics.tap()
-                            viewModel.selectPedagogicalMode(mode)
+                            showSubjectBoardSheet = true
                         },
                         leadingIcon = {
                             Icon(
-                                imageVector = icon,
+                                imageVector = Icons.Rounded.Draw,
                                 contentDescription = null,
                                 modifier = Modifier.size(16.dp)
                             )
                         },
                         label = {
-                            Text(mode.label, style = MaterialTheme.typography.labelMedium)
+                            Text("Pizarra", style = MaterialTheme.typography.labelMedium, maxLines = 1, softWrap = false)
                         },
-                        modifier = Modifier
-                            .scale(chipScale)
-                            .testTag("mode_chip_${mode.name.lowercase()}")
+                        modifier = Modifier.testTag("open_subject_board_chip")
+                    )
+                    FilterChip(
+                        selected = false,
+                        onClick = {
+                            haptics.tap()
+                            onOpenReinforcement()
+                        },
+                        leadingIcon = {
+                            Icon(
+                                imageVector = Icons.Rounded.TrackChanges,
+                                contentDescription = null,
+                                modifier = Modifier.size(16.dp)
+                            )
+                        },
+                        label = {
+                            Text("Refuerzo", style = MaterialTheme.typography.labelMedium, maxLines = 1, softWrap = false)
+                        },
+                        modifier = Modifier.testTag("open_reinforcement_chip")
+                    )
+                    listOf(
+                        PedagogicalMode.STEP_BY_STEP,
+                        PedagogicalMode.GUIDED_LEARNING,
+                        PedagogicalMode.HINT,
+                        PedagogicalMode.REASONING_CHECK
+                    ).forEach { mode ->
+                        val icon = when (mode) {
+                            PedagogicalMode.STEP_BY_STEP -> Icons.Rounded.School
+                            PedagogicalMode.GUIDED_LEARNING -> Icons.Rounded.MenuBook
+                            PedagogicalMode.HINT -> Icons.Rounded.Lightbulb
+                            else -> Icons.Rounded.Psychology
+                        }
+                        val isSelected = selectedMode == mode
+                        val chipScale by animateFloatAsState(
+                            targetValue = if (isSelected && !reduceMotion) 1.04f else 1f,
+                            animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy),
+                            label = "mode_chip_scale"
+                        )
+                        FilterChip(
+                            selected = isSelected,
+                            onClick = {
+                                haptics.tap()
+                                viewModel.selectPedagogicalMode(mode)
+                            },
+                            leadingIcon = {
+                                Icon(
+                                    imageVector = icon,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                            },
+                            label = {
+                                Text(mode.label, style = MaterialTheme.typography.labelMedium, maxLines = 1, softWrap = false)
+                            },
+                            modifier = Modifier
+                                .scale(chipScale)
+                                .testTag("mode_chip_${mode.name.lowercase()}")
+                        )
+                    }
+                    FilterChip(
+                        selected = deepReasoningEnabled,
+                        onClick = {
+                            haptics.tap()
+                            viewModel.toggleDeepReasoning()
+                        },
+                        leadingIcon = {
+                            Icon(
+                                imageVector = Icons.Rounded.TravelExplore,
+                                contentDescription = null,
+                                modifier = Modifier.size(16.dp)
+                            )
+                        },
+                        label = {
+                            Text("Deep Research", style = MaterialTheme.typography.labelMedium, maxLines = 1, softWrap = false)
+                        },
+                        modifier = Modifier.testTag("deep_reasoning_chip")
                     )
                 }
-                FilterChip(
-                    selected = deepReasoningEnabled,
-                    onClick = {
-                        haptics.tap()
-                        viewModel.toggleDeepReasoning()
-                    },
-                    leadingIcon = {
-                        Icon(
-                            imageVector = Icons.Rounded.TravelExplore,
-                            contentDescription = null,
-                            modifier = Modifier.size(16.dp)
-                        )
-                    },
-                    label = {
-                        Text("Deep Research", style = MaterialTheme.typography.labelMedium)
-                    },
-                    modifier = Modifier.testTag("deep_reasoning_chip")
-                )
             }
 
             // Attached Image Preview
@@ -911,15 +977,67 @@ fun ChatTutorScreen(
                 label = "send_scale"
             )
 
-            SoftReliefSurface(
-                shape = RoundedCornerShape(28.dp),
-                elevation = 8.dp,
-                showTexture = false,
+            val glowPhase = if (reduceMotion) {
+                0.35f
+            } else {
+                val glowTransition = rememberInfiniteTransition(label = "composer_glow")
+                val anim by glowTransition.animateFloat(
+                    initialValue = 0f,
+                    targetValue = 1f,
+                    animationSpec = infiniteRepeatable(
+                        animation = tween(3200, easing = androidx.compose.animation.core.LinearEasing),
+                        repeatMode = RepeatMode.Restart
+                    ),
+                    label = "composer_glow_sweep"
+                )
+                anim
+            }
+            val glowColors = listOf(
+                MaterialTheme.colorScheme.primary,
+                Color(0xFF38BDF8),
+                MaterialTheme.colorScheme.tertiary,
+                Color(0xFFA855F7),
+                MaterialTheme.colorScheme.primary
+            )
+            val isComposerActive = inputText.isNotBlank() || isDictating || attachedImage != null
+
+            Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .animateContentSize()
                     .padding(bottom = 10.dp)
+                    .drawBehind {
+                        val shift = glowPhase * size.width
+                        val haloBrush = Brush.linearGradient(
+                            colors = glowColors,
+                            start = Offset(-size.width * 0.5f + shift, 0f),
+                            end = Offset(size.width * 1.2f + shift, size.height)
+                        )
+                        val r = 28.dp.toPx()
+                        drawRoundRect(
+                            brush = haloBrush,
+                            cornerRadius = CornerRadius(r, r),
+                            alpha = if (isComposerActive) 0.24f else 0.12f,
+                            style = Stroke(width = if (isComposerActive) 8.dp.toPx() else 5.dp.toPx())
+                        )
+                    }
+                    .border(
+                        width = if (isComposerActive) 1.7.dp else 1.15.dp,
+                        brush = Brush.linearGradient(
+                            colors = glowColors.map { it.copy(alpha = if (isComposerActive) 0.92f else 0.58f) },
+                            start = Offset(-200f + glowPhase * 600f, 0f),
+                            end = Offset(500f + glowPhase * 600f, 180f)
+                        ),
+                        shape = RoundedCornerShape(28.dp)
+                    )
             ) {
+                SoftReliefSurface(
+                    shape = RoundedCornerShape(28.dp),
+                    elevation = 0.dp,
+                    showTexture = false,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .animateContentSize()
+                ) {
                 Row(
                     modifier = Modifier.padding(horizontal = 6.dp, vertical = 6.dp),
                     verticalAlignment = Alignment.Bottom,
@@ -1049,6 +1167,7 @@ fun ChatTutorScreen(
                     }
                 }
             }
+            }
         }
     }
 
@@ -1177,6 +1296,32 @@ fun ChatTutorScreen(
                         .clickable {
                             haptics.tap()
                             showMediaSheet = false
+                            showSubjectBoardSheet = true
+                        }
+                        .testTag("sheet_subject_board_button")
+                ) {
+                    Row(
+                        modifier = Modifier.padding(14.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        Icon(Icons.Rounded.Draw, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("Pizarra interactiva (${selectedSubject.shortName})", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                            Text("Gráficas, pirámides 3D, célula, vectores y organizadores visuales", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                    }
+                }
+
+                Surface(
+                    shape = RoundedCornerShape(16.dp),
+                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
+                    contentColor = MaterialTheme.colorScheme.onSurface,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable {
+                            haptics.tap()
+                            showMediaSheet = false
                             val seed = inputText.ifBlank {
                                 dynamicWelcome.suggestions.firstOrNull() ?: selectedSubject.displayName
                             }
@@ -1191,7 +1336,7 @@ fun ChatTutorScreen(
                         Icon(Icons.Rounded.Image, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
                         Column(modifier = Modifier.weight(1f)) {
                             Text("Esquemas e imágenes", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
-                            Text("Buscar en la web o crear recurso visual", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text("Buscar imágenes y esquemas en Google", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                     }
                 }
@@ -1269,6 +1414,32 @@ fun ChatTutorScreen(
                         .clickable {
                             haptics.tap()
                             showMediaSheet = false
+                            onOpenReinforcement()
+                        }
+                        .testTag("sheet_reinforcement_button")
+                ) {
+                    Row(
+                        modifier = Modifier.padding(14.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        Icon(Icons.Rounded.TrackChanges, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("Refuerzo de materia", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                            Text("Ejercicios guiados con diagnóstico de errores", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                    }
+                }
+
+                Surface(
+                    shape = RoundedCornerShape(16.dp),
+                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
+                    contentColor = MaterialTheme.colorScheme.onSurface,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable {
+                            haptics.tap()
+                            showMediaSheet = false
                             showUsageSheet = true
                         }
                 ) {
@@ -1287,6 +1458,19 @@ fun ChatTutorScreen(
                 Spacer(modifier = Modifier.height(14.dp))
             }
         }
+    }
+
+    if (showSubjectBoardSheet) {
+        InteractiveSubjectBoardSheet(
+            initialSubject = selectedSubject,
+            studentGradeLevel = userProfile?.gradeLevel ?: "3° Secundaria",
+            reduceMotion = reduceMotion,
+            onDismiss = { showSubjectBoardSheet = false },
+            onExplainInChat = { subject, prompt ->
+                viewModel.selectSubject(subject)
+                viewModel.sendMessage(prompt)
+            }
+        )
     }
 
     selectedConceptTerm?.let { term ->
@@ -1456,13 +1640,36 @@ private fun StudyWelcomeZone(
     visualVariant: VisualVariant,
     iconStyle: IconMonochromeStyle,
     reduceMotion: Boolean,
-    onRefreshWelcome: () -> Unit,
+    @Suppress("UNUSED_PARAMETER") onRefreshWelcome: () -> Unit,
     onSelectSubject: (SubjectArea) -> Unit,
-    onTopicSelected: (String) -> Unit,
-    onCreateDiagram: () -> Unit,
-    onOpenVoiceMode: () -> Unit
+    @Suppress("UNUSED_PARAMETER") onTopicSelected: (String) -> Unit,
+    @Suppress("UNUSED_PARAMETER") onCreateDiagram: () -> Unit,
+    @Suppress("UNUSED_PARAMETER") onOpenVoiceMode: () -> Unit,
+    @Suppress("UNUSED_PARAMETER") onOpenSubjectBoard: () -> Unit = {},
+    @Suppress("UNUSED_PARAMETER") onOpenReinforcement: () -> Unit = {}
 ) {
     val haptics = LocalNoviqHaptics.current
+    val welcomeSubjectScroll = rememberScrollState()
+    var isMarqueePaused by remember { mutableStateOf(false) }
+
+    LaunchedEffect(welcomeSubjectScroll.maxValue, reduceMotion, isMarqueePaused) {
+        if (reduceMotion || isMarqueePaused || welcomeSubjectScroll.maxValue <= 8) return@LaunchedEffect
+        var forward = true
+        while (true) {
+            if (welcomeSubjectScroll.isScrollInProgress) {
+                kotlinx.coroutines.delay(900L)
+                continue
+            }
+            kotlinx.coroutines.delay(1450L)
+            val target = if (forward) welcomeSubjectScroll.maxValue else 0
+            welcomeSubjectScroll.animateScrollTo(
+                value = target,
+                animationSpec = tween(durationMillis = 3600, easing = FastOutSlowInEasing)
+            )
+            forward = !forward
+        }
+    }
+
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -1476,11 +1683,11 @@ private fun StudyWelcomeZone(
             variant = visualVariant,
             iconStyle = iconStyle,
             reduceMotion = reduceMotion,
-            size = 64.dp,
-            cornerRadius = 18.dp
+            size = 70.dp,
+            cornerRadius = 20.dp
         )
 
-        Spacer(modifier = Modifier.height(10.dp))
+        Spacer(modifier = Modifier.height(14.dp))
 
         AnimatedContent(
             targetState = dynamicWelcome,
@@ -1488,14 +1695,14 @@ private fun StudyWelcomeZone(
                 if (reduceMotion) {
                     fadeIn(tween(0)) togetherWith fadeOut(tween(0))
                 } else {
-                    fadeIn(tween(320)) togetherWith fadeOut(tween(180))
+                    fadeIn(tween(340)) togetherWith fadeOut(tween(180))
                 }
             },
             label = "dynamic_welcome_text"
         ) { welcome ->
             Column(
                 horizontalAlignment = Alignment.CenterHorizontally,
-                modifier = Modifier.padding(horizontal = 12.dp)
+                modifier = Modifier.padding(horizontal = 16.dp)
             ) {
                 Text(
                     text = welcome.greeting,
@@ -1504,157 +1711,58 @@ private fun StudyWelcomeZone(
                     color = MaterialTheme.colorScheme.onBackground,
                     textAlign = TextAlign.Center
                 )
-                Spacer(modifier = Modifier.height(4.dp))
+                Spacer(modifier = Modifier.height(6.dp))
                 Text(
                     text = welcome.subtitle,
-                    style = MaterialTheme.typography.bodyLarge,
+                    style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    textAlign = TextAlign.Center
+                    textAlign = TextAlign.Center,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
                 )
             }
         }
 
-        Spacer(modifier = Modifier.height(10.dp))
+        Spacer(modifier = Modifier.height(22.dp))
 
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        HorizontalScrollFadeRow(
+            scrollState = welcomeSubjectScroll,
+            modifier = Modifier.fillMaxWidth()
         ) {
-            GoogleBrandPill()
-            IconButton(
-                onClick = {
-                    haptics.tap()
-                    onRefreshWelcome()
-                },
-                modifier = Modifier.size(34.dp)
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.Refresh,
-                    contentDescription = "Renovar saludo e ideas",
-                    tint = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.size(18.dp)
-                )
-            }
-        }
-
-        Spacer(modifier = Modifier.height(14.dp))
-
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .horizontalScroll(rememberScrollState()),
-            horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally)
-        ) {
-            SubjectArea.entries.forEach { subject ->
-                val selected = selectedSubject == subject
-                FilterChip(
-                    selected = selected,
-                    onClick = {
-                        haptics.tap()
-                        onSelectSubject(subject)
-                    },
-                    label = { Text(subject.displayName, style = MaterialTheme.typography.labelMedium) },
-                    modifier = Modifier.testTag("subject_chip_${subject.name.lowercase()}")
-                )
-            }
-        }
-
-        Spacer(modifier = Modifier.height(14.dp))
-
-        // Clean floating 3D suggestion pills letting the animated origami background shine behind
-        Column(
-            modifier = Modifier.fillMaxWidth(),
-            verticalArrangement = Arrangement.spacedBy(9.dp)
-        ) {
-            dynamicWelcome.suggestions.take(3).forEach { topic ->
-                SoftReliefSurface(
-                    shape = RoundedCornerShape(18.dp),
-                    elevation = 4.dp,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clickable {
-                            haptics.tap()
-                            onTopicSelected("Hola Noviq, ayúdame a comprender paso a paso: $topic")
-                        }
-                ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 13.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.AutoAwesome,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.size(16.dp)
-                        )
-                        Text(
-                            text = topic,
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurface,
-                            modifier = Modifier.weight(1f)
-                        )
-                    }
-                }
-            }
-
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(top = 4.dp),
+                    .horizontalScroll(welcomeSubjectScroll)
+                    .padding(horizontal = 12.dp),
                 horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterHorizontally)
             ) {
-                SoftReliefSurface(
-                    shape = RoundedCornerShape(50),
-                    elevation = 3.dp,
-                    modifier = Modifier.clickable {
-                        haptics.tap()
-                        onCreateDiagram()
-                    }
-                ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 9.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Image,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.size(16.dp)
-                        )
-                        Text(
-                            text = "Crear esquema",
-                            style = MaterialTheme.typography.labelLarge,
-                            color = MaterialTheme.colorScheme.onSurface
-                        )
-                    }
-                }
-                SoftReliefSurface(
-                    shape = RoundedCornerShape(50),
-                    elevation = 3.dp,
-                    modifier = Modifier.clickable {
-                        haptics.tap()
-                        onOpenVoiceMode()
-                    }
-                ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 9.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.RecordVoiceOver,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.size(16.dp)
-                        )
-                        Text(
-                            text = "Voz en vivo",
-                            style = MaterialTheme.typography.labelLarge,
-                            color = MaterialTheme.colorScheme.onSurface
-                        )
-                    }
+                SubjectArea.entries.forEach { subject ->
+                    val selected = selectedSubject == subject
+                    val pillScale by animateFloatAsState(
+                        targetValue = if (selected && !reduceMotion) 1.05f else 1f,
+                        animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy),
+                        label = "welcome_subject_scale"
+                    )
+                    FilterChip(
+                        selected = selected,
+                        onClick = {
+                            haptics.tap()
+                            isMarqueePaused = true
+                            onSelectSubject(subject)
+                        },
+                        label = {
+                            Text(
+                                text = subject.displayName,
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                maxLines = 1,
+                                softWrap = false
+                            )
+                        },
+                        modifier = Modifier
+                            .scale(pillScale)
+                            .testTag("subject_chip_${subject.name.lowercase()}")
+                    )
                 }
             }
         }
@@ -1794,7 +1902,7 @@ private fun MessageBubble(
                             )
                             Spacer(Modifier.width(5.dp))
                             Text(
-                                text = "Crear esquema visual",
+                                text = "Buscar esquema en Google",
                                 style = MaterialTheme.typography.labelMedium
                             )
                         }

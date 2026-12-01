@@ -1,5 +1,7 @@
 package com.example.ui.screens
 
+import kotlinx.coroutines.launch
+
 import android.Manifest
 import android.app.Activity
 import android.content.Intent
@@ -11,6 +13,9 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.IntentSenderRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.content.ContextCompat
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -24,6 +29,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -40,6 +46,7 @@ import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.rounded.OpenInNew
+import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.QrCode2
 import androidx.compose.material.icons.rounded.RecordVoiceOver
@@ -68,20 +75,26 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.BuildConfig
+import com.example.R
 import com.example.data.model.DailyUsage
 import com.example.data.model.StudySession
 import com.example.data.model.SubjectArea
@@ -90,11 +103,15 @@ import com.example.data.repository.AppPreferences
 import com.example.data.repository.AssistantEngineMode
 import com.example.data.repository.BackupRepository
 import com.example.data.repository.GeminiLiveVoice
+import com.example.data.repository.IconMonochromeStyle
 import com.example.data.repository.StorageUsageSummary
 import com.example.data.repository.StudyLanguage
 import com.example.data.repository.UpdateCheckResult
+import com.example.data.repository.VisualVariant
 import com.example.data.repository.VoiceProfile
-import com.example.ui.components.GoogleBrandPill
+import com.example.ui.components.GitHubLogoMark
+import com.example.ui.components.HorizontalScrollFadeRow
+import com.example.ui.components.NoviqLogoBadge
 import com.example.ui.components.QrCodeCard
 import com.example.ui.components.SoftReliefSurface
 import com.example.ui.components.UnifiedQuotaPercentageBar
@@ -127,6 +144,7 @@ fun SettingsAssistantVoicesSheet(
     totalMessages: Long = 0L
 ) {
     val context = LocalContext.current
+    val uiScope = rememberCoroutineScope()
     val deviceVoices = remember { previewVoiceController.availableSpanishVoiceOptions().take(8) }
     var voiceMatchStep by remember { mutableIntStateOf(if (prefs.heyNoviqHotwordEnabled) 3 else 0) }
     var hasMicPermission by remember {
@@ -247,6 +265,39 @@ fun SettingsAssistantVoicesSheet(
             )
         }
 
+        Spacer(Modifier.height(4.dp))
+        Text("Tipo de sonidos para la interfaz", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
+        com.example.data.repository.SoundPack.entries.forEach { pack ->
+            val selected = prefs.soundPack == pack
+            val fg = if (selected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface
+            Surface(
+                shape = RoundedCornerShape(14.dp),
+                color = if (selected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
+                contentColor = fg,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable {
+                        viewModel.setSoundPack(pack)
+                        uiScope.launch { com.example.core.audio.NoviqAudioFeedback.playGentleWaterDropChime(pack) }
+                    }
+                    .testTag("sound_pack_${pack.name.lowercase()}")
+            ) {
+                Row(
+                    modifier = Modifier.padding(12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(pack.label, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, color = fg)
+                        Text(pack.subtitle, style = MaterialTheme.typography.bodySmall, color = fg.copy(alpha = 0.85f))
+                    }
+                    if (selected) {
+                        Icon(Icons.Rounded.CheckCircle, contentDescription = "Activo", tint = MaterialTheme.colorScheme.primary)
+                    }
+                }
+            }
+        }
+
         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f))
 
         // Dedicated Live Voice Configuration (Google Gemini style)
@@ -302,29 +353,38 @@ fun SettingsAssistantVoicesSheet(
             }
         }
 
-        Row(
-            modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        val liveVoiceScroll = rememberScrollState()
+        HorizontalScrollFadeRow(
+            scrollState = liveVoiceScroll,
+            fadeColor = MaterialTheme.colorScheme.surface,
+            modifier = Modifier.fillMaxWidth()
         ) {
-            FilterChip(
-                selected = prefs.liveVoiceName.isBlank(),
-                onClick = {
-                    viewModel.setLiveVoiceName("")
-                    previewVoiceController.setVoiceConfig(prefs.liveVoiceSpeechRate, prefs.liveVoicePreset.pitch, "")
-                    previewVoiceController.speakSample("Voz en vivo automática lista en español.")
-                },
-                label = { Text("Voz viva automática") }
-            )
-            deviceVoices.forEach { option ->
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(liveVoiceScroll),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
                 FilterChip(
-                    selected = prefs.liveVoiceName == option.id,
+                    selected = prefs.liveVoiceName.isBlank(),
                     onClick = {
-                        viewModel.setLiveVoiceName(option.id)
-                        previewVoiceController.setVoiceConfig(prefs.liveVoiceSpeechRate, prefs.liveVoicePreset.pitch, option.id)
-                        previewVoiceController.speakSample("Hola, así suena la voz en vivo en español.")
+                        viewModel.setLiveVoiceName("")
+                        previewVoiceController.setVoiceConfig(prefs.liveVoiceSpeechRate, prefs.liveVoicePreset.pitch, "")
+                        previewVoiceController.speakSample("Voz en vivo automática lista en español.")
                     },
-                    label = { Text(option.displayLabel) }
+                    label = { Text("Voz viva automática", maxLines = 1, softWrap = false) }
                 )
+                deviceVoices.forEach { option ->
+                    FilterChip(
+                        selected = prefs.liveVoiceName == option.id,
+                        onClick = {
+                            viewModel.setLiveVoiceName(option.id)
+                            previewVoiceController.setVoiceConfig(prefs.liveVoiceSpeechRate, prefs.liveVoicePreset.pitch, option.id)
+                            previewVoiceController.speakSample("Hola, así suena la voz en vivo en español.")
+                        },
+                        label = { Text(option.displayLabel, maxLines = 1, softWrap = false) }
+                    )
+                }
             }
         }
 
@@ -394,29 +454,38 @@ fun SettingsAssistantVoicesSheet(
             }
         }
 
-        Row(
-            modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        val chatVoiceScroll = rememberScrollState()
+        HorizontalScrollFadeRow(
+            scrollState = chatVoiceScroll,
+            fadeColor = MaterialTheme.colorScheme.surface,
+            modifier = Modifier.fillMaxWidth()
         ) {
-            FilterChip(
-                selected = prefs.voiceName.isBlank(),
-                onClick = {
-                    viewModel.setVoiceName("")
-                    previewVoiceController.setVoiceConfig(prefs.voiceSpeechRate, prefs.voiceProfile.pitch, "")
-                    previewVoiceController.speakSample()
-                },
-                label = { Text("Automática (Mejor español)") }
-            )
-            deviceVoices.forEach { option ->
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(chatVoiceScroll),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
                 FilterChip(
-                    selected = prefs.voiceName == option.id,
+                    selected = prefs.voiceName.isBlank(),
                     onClick = {
-                        viewModel.setVoiceName(option.id)
-                        previewVoiceController.setVoiceConfig(prefs.voiceSpeechRate, prefs.voiceProfile.pitch, option.id)
+                        viewModel.setVoiceName("")
+                        previewVoiceController.setVoiceConfig(prefs.voiceSpeechRate, prefs.voiceProfile.pitch, "")
                         previewVoiceController.speakSample()
                     },
-                    label = { Text(option.displayLabel) }
+                    label = { Text("Automática (Mejor español)", maxLines = 1, softWrap = false) }
                 )
+                deviceVoices.forEach { option ->
+                    FilterChip(
+                        selected = prefs.voiceName == option.id,
+                        onClick = {
+                            viewModel.setVoiceName(option.id)
+                            previewVoiceController.setVoiceConfig(prefs.voiceSpeechRate, prefs.voiceProfile.pitch, option.id)
+                            previewVoiceController.speakSample()
+                        },
+                        label = { Text(option.displayLabel, maxLines = 1, softWrap = false) }
+                    )
+                }
             }
         }
 
@@ -733,20 +802,46 @@ fun SettingsLanguageProfileSheet(
             singleLine = true,
             modifier = Modifier.fillMaxWidth()
         )
-        Row(
-            modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        val gradeScroll = rememberScrollState()
+        HorizontalScrollFadeRow(
+            scrollState = gradeScroll,
+            fadeColor = MaterialTheme.colorScheme.surface,
+            modifier = Modifier.fillMaxWidth()
         ) {
-            listOf("1° Secundaria", "2° Secundaria", "3° Secundaria", "4° Secundaria", "5° Secundaria").forEach { g ->
-                FilterChip(selected = grade == g, onClick = { grade = g }, label = { Text(g) })
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(gradeScroll),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                listOf("1° Secundaria", "2° Secundaria", "3° Secundaria", "4° Secundaria", "5° Secundaria").forEach { g ->
+                    FilterChip(
+                        selected = grade == g,
+                        onClick = { grade = g },
+                        label = { Text(g, maxLines = 1, softWrap = false) }
+                    )
+                }
             }
         }
-        Row(
-            modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        val subjectProfileScroll = rememberScrollState()
+        HorizontalScrollFadeRow(
+            scrollState = subjectProfileScroll,
+            fadeColor = MaterialTheme.colorScheme.surface,
+            modifier = Modifier.fillMaxWidth()
         ) {
-            SubjectArea.entries.forEach { s ->
-                FilterChip(selected = subject == s, onClick = { subject = s }, label = { Text(s.shortName) })
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(subjectProfileScroll),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                SubjectArea.entries.forEach { s ->
+                    FilterChip(
+                        selected = subject == s,
+                        onClick = { subject = s },
+                        label = { Text(s.shortName, maxLines = 1, softWrap = false) }
+                    )
+                }
             }
         }
         Button(
@@ -780,9 +875,9 @@ fun SettingsSourcesBillingSheet(
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
             Column(modifier = Modifier.weight(1f)) {
-                Text("Fuentes Google, Chrome y YouTube", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                Text("Búsqueda web en Google con previsualización", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
                 Text(
-                    text = "Incluye conceptos interactivos y enlaces directos a Google Search, Google Imágenes y YouTube.",
+                    text = "Conexión directa con la app de Google y Google Chrome para obtener imágenes de referencia, esquemas y enlaces directos a YouTube.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -790,26 +885,6 @@ fun SettingsSourcesBillingSheet(
             Switch(
                 checked = prefs.showSourcesAndLinks,
                 onCheckedChange = { viewModel.setShowSourcesAndLinks(it) }
-            )
-        }
-        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f))
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween
-        ) {
-            Column(modifier = Modifier.weight(1f)) {
-                Text("Habilitar creación con IA (Blaze)", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
-                Text(
-                    text = "Actívalo solo si tu proyecto Firebase ya tiene facturación Blaze con método de pago. De lo contrario usa la búsqueda gratuita en la web.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
-            Switch(
-                checked = prefs.aiBillingActive,
-                onCheckedChange = { viewModel.setAiBillingActive(it) },
-                modifier = Modifier.testTag("ai_billing_switch")
             )
         }
         Spacer(Modifier.height(16.dp))
@@ -1080,6 +1155,15 @@ fun SettingsUpdatesSheet(
     var webUrlInput by remember(prefs.externalWebUrl) { mutableStateOf(prefs.externalWebUrl) }
     var copiedNotice by remember { mutableStateOf(false) }
 
+    val releaseHighlights = remember {
+        listOf(
+            "Pizarra interactiva por materia" to "Gráficas de funciones, pirámides 3D, célula, átomos, vectores cinemáticos y organizadores.",
+            "Refuerzo de materia + diagnóstico" to "Ejercicios guiados, clasificación de errores y cierre breve de repaso.",
+            "Fondos Noviq HD descargables" to "Vista previa tipo pantalla de bloqueo/inicio con descarga directa a tu galería.",
+            "Estabilidad Android 11+ y Modo invitado" to "Protección de arranque NoviqCrashGuard y funcionamiento fluido sin cuentas bloqueantes."
+        )
+    }
+
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -1089,11 +1173,144 @@ fun SettingsUpdatesSheet(
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         Text(
-            text = "Actualizaciones · Noviq v${BuildConfig.VERSION_NAME}",
+            text = "Actualizaciones y Novedades",
             style = MaterialTheme.typography.titleLarge,
-            fontWeight = FontWeight.Bold,
+            fontWeight = FontWeight.ExtraBold,
             modifier = Modifier.align(Alignment.Start)
         )
+
+        // Hero Banner Onyx v17.6.2
+        Surface(
+            shape = RoundedCornerShape(22.dp),
+            color = Color.Transparent,
+            border = BorderStroke(1.dp, Color(0xFF818CF8).copy(alpha = 0.35f)),
+            modifier = Modifier
+                .fillMaxWidth()
+                .testTag("updates_onyx_hero_banner")
+        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(
+                        Brush.linearGradient(
+                            colors = listOf(
+                                Color(0xFF090D18),
+                                Color(0xFF151C36),
+                                Color(0xFF1E293B)
+                            )
+                        )
+                    )
+                    .padding(16.dp)
+            ) {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            NoviqLogoBadge(
+                                variant = VisualVariant.SOFT_AURORA,
+                                iconStyle = IconMonochromeStyle.OSCURO,
+                                size = 46.dp,
+                                cornerRadius = 14.dp
+                            )
+                            Column {
+                                Text(
+                                    text = "Noviq v${BuildConfig.VERSION_NAME}",
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    color = Color.White,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Text(
+                                    text = "Edición educativa Android 11+",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = Color(0xFFA5B4FC)
+                                )
+                            }
+                        }
+
+                        val statusChipText = when (updateState) {
+                            UpdateCheckResult.Checking -> "Verificando…"
+                            is UpdateCheckResult.UpToDate -> "Al día"
+                            is UpdateCheckResult.UpdateAvailable -> "Nueva"
+                            else -> "v17.6.2"
+                        }
+                        Surface(
+                            shape = RoundedCornerShape(50),
+                            color = Color(0xFF312E81).copy(alpha = 0.85f),
+                            border = BorderStroke(0.75.dp, Color(0xFF818CF8).copy(alpha = 0.6f))
+                        ) {
+                            Text(
+                                text = statusChipText,
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = Color.White,
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
+                            )
+                        }
+                    }
+                    Text(
+                        text = "Estabilidad reforzada, pizarra interactiva por asignatura, refuerzo guiado con diagnóstico de errores y Fondos Noviq en alta definición.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = Color(0xFFE2E8F0)
+                    )
+                }
+            }
+        }
+
+        // Release Highlights Card
+        SoftReliefSurface(
+            shape = RoundedCornerShape(18.dp),
+            elevation = 2.dp,
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Column(
+                modifier = Modifier.padding(14.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Text(
+                    text = "Novedades de esta versión",
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.primary
+                )
+                releaseHighlights.forEach { (title, desc) ->
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.Top
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.AutoAwesome,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier
+                                .padding(top = 2.dp)
+                                .size(15.dp)
+                        )
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = title,
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                            Text(
+                                text = desc,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
         Button(
             onClick = { viewModel.checkForUpdates() },
             enabled = updateState !is UpdateCheckResult.Checking,
@@ -1182,12 +1399,27 @@ fun SettingsUpdatesSheet(
     }
 }
 
+private data class NoviqTeamMember(
+    val name: String,
+    val role: String,
+    val photoResId: Int? = null
+)
+
 @Composable
 fun SettingsAboutSheet(
     prefs: AppPreferences,
     viewModel: SettingsViewModel
 ) {
     var creditsInput by remember(prefs.developerCredits) { mutableStateOf(prefs.developerCredits) }
+    val teamMembers = remember {
+        listOf(
+            NoviqTeamMember("BNT X", "Desarrollador principal", R.drawable.dev_bnt_x),
+            NoviqTeamMember("Apple 2", "Asistente de desarrollo", R.drawable.dev_apple_2),
+            NoviqTeamMember("FranuRJ", "Verificador", R.drawable.dev_franu_rj),
+            NoviqTeamMember("CarolMA", "Colaboradora", null),
+            NoviqTeamMember("Gelin", "Colaborador", null)
+        )
+    }
 
     Column(
         modifier = Modifier
@@ -1202,8 +1434,34 @@ fun SettingsAboutSheet(
             verticalAlignment = Alignment.CenterVertically
         ) {
             Text("Acerca de Noviq", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-            GoogleBrandPill()
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Surface(
+                    shape = RoundedCornerShape(50),
+                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.72f),
+                    border = BorderStroke(0.8.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f))
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(5.dp)
+                    ) {
+                        GitHubLogoMark(
+                            tint = MaterialTheme.colorScheme.onSurface,
+                            modifier = Modifier.size(15.dp)
+                        )
+                        Text(
+                            text = "GitHub",
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
+                }
+            }
         }
+
         SoftReliefSurface(shape = RoundedCornerShape(18.dp), elevation = 2.dp, modifier = Modifier.fillMaxWidth()) {
             Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(
@@ -1217,30 +1475,78 @@ fun SettingsAboutSheet(
                     style = MaterialTheme.typography.bodySmall
                 )
                 Text(
-                    text = "Tecnología de Google · Búsqueda visual en Google / Chrome y videos de estudio en YouTube.",
+                    text = "Tecnología de Google · Búsqueda visual en Google / Chrome, videos en YouTube e infraestructura compatible con GitHub.",
                     style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.tertiary
                 )
             }
         }
-        OutlinedTextField(
-            value = creditsInput,
-            onValueChange = { creditsInput = it },
-            label = { Text("Créditos del desarrollador / equipo") },
-            placeholder = { Text("Ej. Desarrollado por tu nombre o equipo escolar") },
-            minLines = 2,
-            maxLines = 4,
-            modifier = Modifier.fillMaxWidth().testTag("developer_credits_field")
-        )
-        Button(
-            onClick = { viewModel.setDeveloperCredits(creditsInput) },
-            shape = RoundedCornerShape(14.dp),
-            modifier = Modifier.fillMaxWidth().testTag("save_developer_credits_button")
+
+        SoftReliefSurface(
+            shape = RoundedCornerShape(18.dp),
+            elevation = 2.dp,
+            modifier = Modifier
+                .fillMaxWidth()
+                .testTag("about_team_card")
         ) {
-            Icon(Icons.Rounded.AutoAwesome, contentDescription = null, modifier = Modifier.size(18.dp))
-            Spacer(Modifier.width(8.dp))
-            Text("Guardar créditos")
+            Column(
+                modifier = Modifier.padding(14.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Text(
+                    text = "Equipo detrás de Noviq",
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.primary
+                )
+                teamMembers.forEach { member ->
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        if (member.photoResId != null) {
+                            Image(
+                                painter = painterResource(id = member.photoResId),
+                                contentDescription = "Foto de ${member.name}",
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier
+                                    .size(44.dp)
+                                    .clip(CircleShape)
+                            )
+                        } else {
+                            Surface(
+                                shape = CircleShape,
+                                color = MaterialTheme.colorScheme.secondaryContainer,
+                                modifier = Modifier.size(44.dp)
+                            ) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Person,
+                                        contentDescription = "Avatar genérico de ${member.name}",
+                                        tint = MaterialTheme.colorScheme.onSecondaryContainer,
+                                        modifier = Modifier.size(22.dp)
+                                    )
+                                }
+                            }
+                        }
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = member.name,
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.Bold
+                            )
+                            Text(
+                                text = member.role,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+                }
+            }
         }
+
         Spacer(Modifier.height(16.dp))
     }
 }

@@ -27,7 +27,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.drawWithContent
-import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
@@ -49,7 +48,7 @@ import kotlin.math.PI
 import kotlin.math.sin
 
 /**
- * Material Design 3 Expressive motion physics tokens for Noviq v15.1.
+ * Material Design 3 Expressive motion physics tokens for Noviq v17.6.2 Onyx.
  */
 object ExpressiveMotion {
     fun spatialFast() = spring<Float>(
@@ -134,7 +133,7 @@ fun Modifier.progressiveEdgeMask(
 fun ProgressiveBlurScrim(
     isTop: Boolean,
     modifier: Modifier = Modifier,
-    height: Dp = 84.dp
+    height: Dp = 72.dp
 ) {
     val isDark = LocalIsDarkTheme.current
     val surfaceColor = MaterialTheme.colorScheme.background
@@ -142,17 +141,17 @@ fun ProgressiveBlurScrim(
 
     val gradientColors = if (isTop) {
         listOf(
-            surfaceColor.copy(alpha = if (isDark) 0.94f else 0.96f),
-            surfaceColor.copy(alpha = if (isDark) 0.72f else 0.78f),
-            surfaceColor.copy(alpha = if (isDark) 0.26f else 0.30f),
+            surfaceColor.copy(alpha = if (isDark) 0.45f else 0.55f),
+            surfaceColor.copy(alpha = if (isDark) 0.22f else 0.28f),
+            surfaceColor.copy(alpha = if (isDark) 0.06f else 0.08f),
             Color.Transparent
         )
     } else {
         listOf(
             Color.Transparent,
-            surfaceColor.copy(alpha = if (isDark) 0.28f else 0.32f),
-            surfaceColor.copy(alpha = if (isDark) 0.76f else 0.80f),
-            surfaceColor.copy(alpha = if (isDark) 0.95f else 0.97f)
+            surfaceColor.copy(alpha = if (isDark) 0.06f else 0.08f),
+            surfaceColor.copy(alpha = if (isDark) 0.22f else 0.28f),
+            surfaceColor.copy(alpha = if (isDark) 0.45f else 0.55f)
         )
     }
 
@@ -166,20 +165,20 @@ fun ProgressiveBlurScrim(
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(height * 0.78f)
-                    .blur(20.dp)
+                    .blur(16.dp)
                     .background(
                         Brush.verticalGradient(
                             colors = if (isTop) {
                                 listOf(
-                                    surfaceColor.copy(alpha = 0.62f),
-                                    accentColor.copy(alpha = if (isDark) 0.08f else 0.05f),
+                                    surfaceColor.copy(alpha = 0.35f),
+                                    accentColor.copy(alpha = if (isDark) 0.04f else 0.03f),
                                     Color.Transparent
                                 )
                             } else {
                                 listOf(
                                     Color.Transparent,
-                                    accentColor.copy(alpha = if (isDark) 0.08f else 0.05f),
-                                    surfaceColor.copy(alpha = 0.64f)
+                                    accentColor.copy(alpha = if (isDark) 0.04f else 0.03f),
+                                    surfaceColor.copy(alpha = 0.35f)
                                 )
                             }
                         )
@@ -200,8 +199,8 @@ fun ProgressiveBlurScrim(
 @Composable
 fun ExpressiveFloatingPillBar(
     modifier: Modifier = Modifier,
-    shape: Shape = RoundedCornerShape(30.dp),
-    containerColor: Color = MaterialTheme.colorScheme.surface,
+    shape: Shape = RoundedCornerShape(50),
+    containerColor: Color = MaterialTheme.colorScheme.surfaceContainerLow,
     content: @Composable BoxScope.() -> Unit
 ) {
     val isDark = LocalIsDarkTheme.current
@@ -211,29 +210,17 @@ fun ExpressiveFloatingPillBar(
         if (isDark) Color.White else Color.Black
     }
 
-    val effectiveAlpha = 0.96f
-    val borderTop = if (isDark) Color.White.copy(alpha = 0.16f) else Color.White.copy(alpha = 0.96f)
-    val borderBottom = if (isDark) {
-        Color.Black.copy(alpha = 0.42f)
-    } else {
-        MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)
-    }
-
     Surface(
         shape = shape,
-        color = containerColor.copy(alpha = effectiveAlpha),
+        color = containerColor.copy(alpha = 0.94f),
         contentColor = resolvedContentColor,
-        tonalElevation = 3.dp,
+        tonalElevation = 0.dp,
+        shadowElevation = 0.dp,
         border = BorderStroke(
             width = 1.dp,
-            brush = Brush.verticalGradient(listOf(borderTop, borderBottom))
+            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = if (isDark) 0.36f else 0.55f)
         ),
-        modifier = modifier.shadow(
-            elevation = 10.dp,
-            shape = shape,
-            ambientColor = if (isDark) Color.Black.copy(alpha = 0.55f) else MaterialTheme.colorScheme.primary.copy(alpha = 0.16f),
-            spotColor = Color.Black.copy(alpha = 0.22f)
-        )
+        modifier = modifier
     ) {
         Box(content = content)
     }

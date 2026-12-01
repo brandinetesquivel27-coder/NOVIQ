@@ -19,6 +19,7 @@ import com.google.firebase.firestore.Query
 import com.google.firebase.firestore.snapshots
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.tasks.await
@@ -28,24 +29,36 @@ import java.util.Date
 import java.util.Locale
 
 class ProgressRepository(
-    private val db: FirebaseFirestore,
-    private val auth: FirebaseAuth = Firebase.auth
+    private val db: FirebaseFirestore? = null,
+    private val auth: FirebaseAuth? = runCatching { Firebase.auth }.getOrNull()
 ) {
+    private val localStatsState = MutableStateFlow<Map<String, List<StudyDayStats>>>(emptyMap())
+
+    private fun isGuestOrOffline(userId: String): Boolean {
+        val uid = auth?.currentUser?.uid
+        return userId == "guest_local_user" || db == null || uid == null || uid != userId
+    }
+
     fun todayDateKey(date: Date = Date()): String =
         SimpleDateFormat("yyyy-MM-dd", Locale.US).format(date)
 
-    private fun requireAuthenticatedUser(expectedUserId: String): String {
-        val currentUid = auth.currentUser?.uid
+    private fun requireAuthenticatedFirestore(expectedUserId: String): Pair<FirebaseFirestore, String> {
+        val activeDb = db ?: throw IllegalStateException("Firestore no disponible en modo local.")
+        val currentUid = auth?.currentUser?.uid
             ?: throw IllegalStateException("Debes iniciar sesión con Google para sincronizar tu progreso.")
         check(currentUid == expectedUserId) {
             "La sesión cambió; operación cancelada por seguridad."
         }
-        return currentUid
+        return activeDb to currentUid
     }
 
     fun observeStudyStats(userId: String): Flow<List<StudyDayStats>> {
+        if (isGuestOrOffline(userId)) {
+            return localStatsState.map { it[userId].orEmpty() }
+        }
+        val activeDb = db!!
         val path = "users/$userId/study_stats"
-        return db.collection("users")
+        return activeDb.collection("users")
             .document(userId)
             .collection("study_stats")
             .orderBy("dateKey", Query.Direction.DESCENDING)
@@ -65,10 +78,10 @@ class ProgressRepository(
                     .firstOrNull()
                 if (firestoreError == null && error is CancellationException) throw error
                 val exceptionToLog = firestoreError ?: (error as? Exception)
-                if (exceptionToLog != null && auth.currentUser?.uid == userId) {
+                if (exceptionToLog != null && auth?.currentUser?.uid == userId) {
                     handleFirestoreError(exceptionToLog, OperationType.LIST, path)
                 }
-                throw error
+                emit(localStatsState.value[userId].orEmpty())
             }
     }
 
@@ -89,20 +102,57 @@ class ProgressRepository(
         }
 
         val dateKey = todayDateKey()
-        val docRef = db.collection("users")
+        val addMath = if (subject == SubjectArea.MATEMATICA) safeSec else 0L
+        val addScience = if (subject == SubjectArea.CIENCIA_TECNOLOGIA) safeSec else 0L
+        val addPhysics = if (subject == SubjectArea.FISICA) safeSec else 0L
+        val addComm = if (subject == SubjectArea.COMUNICACION) safeSec else 0L
+
+        if (isGuestOrOffline(userId)) {
+            val map = localStatsState.value.toMutableMap()
+            val list = map[userId].orEmpty().toMutableList()
+            val idx = list.indexOfFirst { it.dateKey == dateKey }
+            if (idx >= 0) {
+                val cur = list[idx]
+                list[idx] = cur.copy(
+                    mathSeconds = (cur.mathSeconds + addMath).coerceAtMost(86400L),
+                    scienceSeconds = (cur.scienceSeconds + addScience).coerceAtMost(86400L),
+                    physicsSeconds = (cur.physicsSeconds + addPhysics).coerceAtMost(86400L),
+                    communicationSeconds = (cur.communicationSeconds + addComm).coerceAtMost(86400L),
+                    messagesCount = (cur.messagesCount + safeMsg).coerceAtMost(5000L),
+                    voiceTurnsCount = (cur.voiceTurnsCount + safeVoice).coerceAtMost(2000L),
+                    diagramsCreatedCount = (cur.diagramsCreatedCount + safeDiagrams).coerceAtMost(500L)
+                )
+            } else {
+                list.add(
+                    0,
+                    StudyDayStats(
+                        userId = userId,
+                        dateKey = dateKey,
+                        mathSeconds = addMath.coerceAtMost(86400L),
+                        scienceSeconds = addScience.coerceAtMost(86400L),
+                        physicsSeconds = addPhysics.coerceAtMost(86400L),
+                        communicationSeconds = addComm.coerceAtMost(86400L),
+                        messagesCount = safeMsg.coerceAtMost(5000L),
+                        voiceTurnsCount = safeVoice.coerceAtMost(2000L),
+                        diagramsCreatedCount = safeDiagrams.coerceAtMost(500L)
+                    )
+                )
+            }
+            map[userId] = list
+            localStatsState.value = map
+            return Result.success(Unit)
+        }
+
+        val activeDb = db!!
+        val docRef = activeDb.collection("users")
             .document(userId)
             .collection("study_stats")
             .document(dateKey)
 
         return try {
-            val uid = requireAuthenticatedUser(userId)
-            db.runTransaction { transaction ->
+            val (_, uid) = requireAuthenticatedFirestore(userId)
+            activeDb.runTransaction { transaction ->
                 val snapshot = transaction.get(docRef)
-                val addMath = if (subject == SubjectArea.MATEMATICA) safeSec else 0L
-                val addScience = if (subject == SubjectArea.CIENCIA_TECNOLOGIA) safeSec else 0L
-                val addPhysics = if (subject == SubjectArea.FISICA) safeSec else 0L
-                val addComm = if (subject == SubjectArea.COMUNICACION) safeSec else 0L
-
                 if (!snapshot.exists()) {
                     val payload = mapOf(
                         "userId" to uid,
@@ -287,7 +337,6 @@ class ProgressRepository(
     private fun computeStreaks(activeDates: Set<String>, dateFmt: SimpleDateFormat): Pair<Int, Int> {
         if (activeDates.isEmpty()) return 0 to 0
 
-        // Current streak ending today or yesterday
         var current = 0
         val cal = Calendar.getInstance()
         val todayKey = dateFmt.format(cal.time)
@@ -299,7 +348,6 @@ class ProgressRepository(
             cal.add(Calendar.DAY_OF_YEAR, -1)
         }
 
-        // Best consecutive run in recorded window
         val sortedDays = activeDates.mapNotNull { key ->
             runCatching { dateFmt.parse(key)?.time }.getOrNull()
         }.sorted()

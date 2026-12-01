@@ -2,6 +2,7 @@ package com.example
 
 import android.app.Application
 import android.util.Log
+import com.example.core.crash.NoviqCrashGuard
 import com.google.firebase.FirebaseApp
 import com.google.firebase.FirebaseOptions
 
@@ -44,6 +45,7 @@ class NoviqApplication : Application() {
         val defaultHandler = Thread.getDefaultUncaughtExceptionHandler()
         Thread.setDefaultUncaughtExceptionHandler { thread, throwable ->
             Log.e("NoviqApp", "Uncaught exception on thread ${thread.name}: ${throwable.message}", throwable)
+            NoviqCrashGuard.recordCrash(this, throwable)
             defaultHandler?.uncaughtException(thread, throwable)
         }
     }

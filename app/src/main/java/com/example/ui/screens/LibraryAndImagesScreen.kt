@@ -1,29 +1,30 @@
 package com.example.ui.screens
 
 import android.graphics.Bitmap
-import android.graphics.ImageDecoder
-import android.net.Uri
-import android.os.Build
-import android.provider.MediaStore
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.PickVisualMediaRequest
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
 import androidx.compose.animation.togetherWith
-import androidx.compose.foundation.Image
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -38,22 +39,14 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.MenuBook
 import androidx.compose.material.icons.rounded.Add
-import androidx.compose.material.icons.rounded.AddPhotoAlternate
-import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.AutoStories
 import androidx.compose.material.icons.rounded.Bookmark
-import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DeleteOutline
-import androidx.compose.material.icons.rounded.Edit
-import androidx.compose.material.icons.rounded.Forum
 import androidx.compose.material.icons.rounded.Image
-import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Menu
 import androidx.compose.material.icons.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.PlayArrow
-import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Search
-import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
@@ -73,39 +66,39 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.asImageBitmap
-import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.Dialog
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import coil.compose.AsyncImage
+import com.example.core.haptics.LocalNoviqHaptics
 import com.example.data.model.LibraryItem
-import com.example.data.model.SavedStudyImage
 import com.example.data.model.SubjectArea
 import com.example.data.model.UiState
-import com.example.data.remote.WebDiagramResult
 import com.example.ui.components.ExpressiveFloatingPillBar
-import com.example.ui.components.GoogleBrandPill
+import com.example.ui.components.HorizontalScrollFadeRow
+import com.example.ui.components.InteractiveSubjectBoardSheet
 import com.example.ui.components.NoviqHighlightedTitle
 import com.example.ui.components.ProgressiveBlurScrim
 import com.example.ui.components.SoftReliefSurface
 import com.example.ui.components.StudyRichText
 import com.example.ui.components.progressiveEdgeMask
-import com.example.ui.viewmodel.ImageGenUiState
 import com.example.ui.viewmodel.ImagesViewModel
 import com.example.ui.viewmodel.TutorViewModel
+import java.net.URLEncoder
+import kotlin.math.PI
+import kotlin.math.cos
+import kotlin.math.sin
 
 enum class StudyHubSection(val label: String) {
     LIBRARY("Biblioteca"),
@@ -116,29 +109,34 @@ enum class StudyHubSection(val label: String) {
 private data class CuratedFormulaCard(
     val title: String,
     val subject: SubjectArea,
-    val summary: String
+    val summary: String,
+    val referenceCaption: String
 )
 
 private val curatedStudyResources = listOf(
     CuratedFormulaCard(
-        title = "Ecuación cuadrática y discriminante",
+        title = "Ecuación cuadrática y vértice",
         subject = SubjectArea.MATEMATICA,
-        summary = "x = (-b ± √(b² - 4ac)) / (2a). Si Δ > 0 hay 2 soluciones reales; si Δ = 0 hay 1; si Δ < 0 no hay soluciones reales."
+        summary = "x = (-b ± √(b² - 4ac)) / (2a). Si Δ > 0 hay 2 raíces reales; vértice en x = -b / (2a).",
+        referenceCaption = "Parábola y discriminante"
     ),
     CuratedFormulaCard(
         title = "Cinemática básica (MRU y MRUV)",
         subject = SubjectArea.FISICA,
-        summary = "MRU: d = v · t. MRUV: v = v₀ + a · t, d = v₀·t + ½·a·t², v² = v₀² + 2·a·d."
+        summary = "MRU: d = v · t. MRUV: v = v₀ + a · t, d = v₀·t + ½·a·t², v² = v₀² + 2·a·d.",
+        referenceCaption = "Trayectoria y aceleración"
     ),
     CuratedFormulaCard(
-        title = "Pasos del método científico",
+        title = "Célula eucariota y método científico",
         subject = SubjectArea.CIENCIA_TECNOLOGIA,
-        summary = "1) Observación, 2) Pregunta de indagación, 3) Hipótesis (variables independiente y dependiente), 4) Experimentación, 5) Análisis y conclusiones."
+        summary = "Núcleo, mitocondria (ATP) y ribosomas. Método: Observación -> Hipótesis -> Experimento -> Conclusión.",
+        referenceCaption = "Esquema celular y variables"
     ),
     CuratedFormulaCard(
-        title = "Estructura de un texto argumentativo",
+        title = "Texto argumentativo y conectores",
         subject = SubjectArea.COMUNICACION,
-        summary = "Introducción con tesis clara -> Argumentos respaldados con evidencias y conectores lógicos -> Conclusión que reafirma la postura."
+        summary = "Tesis clara -> Argumentos con evidencias y conectores lógicos -> Conclusión que reafirma la postura.",
+        referenceCaption = "Mapa de tesis y argumentos"
     )
 )
 
@@ -155,9 +153,17 @@ fun LibraryAndImagesScreen(
     onStartGuidedTopic: (SubjectArea, String) -> Unit,
     onAnalyzeImageInChat: (Bitmap, String) -> Unit = { _, _ -> },
     onOpenBillingSettings: () -> Unit = {},
+    onOpenReinforcement: (SubjectArea) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
+    @Suppress("UNUSED_VARIABLE")
+    val unusedBillingFlag = aiBillingActive
+    @Suppress("UNUSED_VARIABLE")
+    val unusedBillingCb = onOpenBillingSettings
+
     val libraryState by tutorViewModel.libraryItemsState.collectAsStateWithLifecycle()
+    val userProfile by tutorViewModel.userProfile.collectAsStateWithLifecycle()
+    var boardSubject by remember { mutableStateOf<SubjectArea?>(null) }
 
     Box(
         modifier = modifier.fillMaxSize(),
@@ -190,29 +196,23 @@ fun LibraryAndImagesScreen(
                         .fillMaxWidth()
                         .padding(horizontal = 8.dp, vertical = 6.dp),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
-                    Row(
-                        modifier = Modifier.weight(1f),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    IconButton(
+                        onClick = onOpenDrawer,
+                        modifier = Modifier
+                            .minimumInteractiveComponentSize()
+                            .testTag("library_open_drawer_button")
                     ) {
-                        IconButton(
-                            onClick = onOpenDrawer,
-                            modifier = Modifier
-                                .minimumInteractiveComponentSize()
-                                .testTag("library_open_drawer_button")
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.Menu,
-                                contentDescription = "Abrir menú lateral"
-                            )
-                        }
-                        NoviqHighlightedTitle(
-                            title = "Biblioteca y Esquemas"
+                        Icon(
+                            imageVector = Icons.Rounded.Menu,
+                            contentDescription = "Abrir menú lateral"
                         )
                     }
-                    GoogleBrandPill()
+                    NoviqHighlightedTitle(
+                        title = "Biblioteca y Esquemas",
+                        modifier = Modifier.weight(1f)
+                    )
                 }
             }
 
@@ -249,7 +249,8 @@ fun LibraryAndImagesScreen(
                     if (reduceMotion) {
                         fadeIn(tween(0)) togetherWith fadeOut(tween(0))
                     } else {
-                        fadeIn(tween(220)) togetherWith fadeOut(tween(160))
+                        (fadeIn(tween(240)) + scaleIn(initialScale = 0.98f, animationSpec = spring(stiffness = Spring.StiffnessMediumLow))) togetherWith
+                            fadeOut(tween(150))
                     }
                 },
                 label = "study_hub_content",
@@ -260,6 +261,7 @@ fun LibraryAndImagesScreen(
                 when (section) {
                     StudyHubSection.LIBRARY -> LibrarySectionContent(
                         libraryState = libraryState,
+                        reduceMotion = reduceMotion,
                         onSaveCustomNote = { title, body, subject ->
                             tutorViewModel.saveCustomNoteToLibrary(title, body, subject)
                         },
@@ -274,18 +276,30 @@ fun LibraryAndImagesScreen(
 
                     StudyHubSection.IMAGES -> ImagesSectionContent(
                         viewModel = imagesViewModel,
-                        reduceMotion = reduceMotion,
-                        aiBillingActive = aiBillingActive,
-                        onAnalyzeImageInChat = onAnalyzeImageInChat,
-                        onOpenBillingSettings = onOpenBillingSettings
+                        onOpenInteractiveBoard = { boardSubject = it }
                     )
 
                     StudyHubSection.SUBJECTS -> SubjectsScreen(
-                        onStartGuidedTopic = onStartGuidedTopic
+                        onStartGuidedTopic = onStartGuidedTopic,
+                        onOpenSubjectBoard = { subject -> boardSubject = subject },
+                        onOpenReinforcement = onOpenReinforcement
                     )
                 }
             }
         }
+    }
+
+    boardSubject?.let { subject ->
+        InteractiveSubjectBoardSheet(
+            initialSubject = subject,
+            studentGradeLevel = userProfile?.gradeLevel ?: "3° Secundaria",
+            reduceMotion = reduceMotion,
+            onDismiss = { boardSubject = null },
+            onExplainInChat = { chosenSubject, prompt ->
+                boardSubject = null
+                onStartGuidedTopic(chosenSubject, prompt)
+            }
+        )
     }
 }
 
@@ -293,6 +307,7 @@ fun LibraryAndImagesScreen(
 @Composable
 private fun LibrarySectionContent(
     libraryState: UiState<List<LibraryItem>>,
+    reduceMotion: Boolean,
     onSaveCustomNote: (String, String, SubjectArea) -> Unit,
     onDeleteItem: (String) -> Unit,
     onStudyItem: (SubjectArea, String) -> Unit
@@ -304,9 +319,11 @@ private fun LibrarySectionContent(
         verticalArrangement = Arrangement.spacedBy(12.dp),
         modifier = Modifier.fillMaxSize()
     ) {
-        item {
+        item(key = "lib_header") {
             Row(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .animateItem(),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
@@ -317,7 +334,7 @@ private fun LibrarySectionContent(
                         fontWeight = FontWeight.Bold
                     )
                     Text(
-                        text = "Apuntes guardados de tus chats y fichas clave para repasar.",
+                        text = "Ejercicios, apuntes guardados y fichas visuales de referencia.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -335,9 +352,12 @@ private fun LibrarySectionContent(
 
         when (libraryState) {
             UiState.Loading -> {
-                item {
+                item(key = "lib_loading") {
                     Box(
-                        modifier = Modifier.fillMaxWidth().padding(24.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(24.dp)
+                            .animateItem(),
                         contentAlignment = Alignment.Center
                     ) {
                         CircularProgressIndicator()
@@ -346,22 +366,24 @@ private fun LibrarySectionContent(
             }
 
             is UiState.Error -> {
-                item {
+                item(key = "lib_error") {
                     Text(
                         text = libraryState.message,
                         style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.error
+                        color = MaterialTheme.colorScheme.error,
+                        modifier = Modifier.animateItem()
                     )
                 }
             }
 
             is UiState.Success -> {
                 if (libraryState.data.isEmpty()) {
-                    item {
+                    item(key = "lib_empty") {
                         SoftReliefSurface(
                             shape = RoundedCornerShape(20.dp),
-                            elevation = 2.dp,
-                            modifier = Modifier.fillMaxWidth()
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .animateItem()
                         ) {
                             Row(
                                 modifier = Modifier.padding(16.dp),
@@ -385,36 +407,48 @@ private fun LibrarySectionContent(
                     items(libraryState.data, key = { it.id }) { item ->
                         val subject = SubjectArea.fromRaw(item.subject)
                         SoftReliefSurface(
-                            shape = RoundedCornerShape(20.dp),
-                            elevation = 3.dp,
-                            modifier = Modifier.fillMaxWidth()
+                            shape = RoundedCornerShape(22.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .animateItem()
                         ) {
                             Column(
                                 modifier = Modifier.padding(16.dp),
-                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                                verticalArrangement = Arrangement.spacedBy(10.dp)
                             ) {
                                 Row(
                                     modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    horizontalArrangement = Arrangement.spacedBy(12.dp),
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
-                                    Row(
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                        modifier = Modifier.weight(1f)
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.Rounded.Bookmark,
-                                            contentDescription = null,
-                                            tint = MaterialTheme.colorScheme.primary,
-                                            modifier = Modifier.size(16.dp)
-                                        )
+                                    SubjectReferenceThumbnail(
+                                        subject = subject,
+                                        reduceMotion = reduceMotion,
+                                        modifier = Modifier.size(56.dp)
+                                    )
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Rounded.Bookmark,
+                                                contentDescription = null,
+                                                tint = MaterialTheme.colorScheme.primary,
+                                                modifier = Modifier.size(16.dp)
+                                            )
+                                            Text(
+                                                text = item.title,
+                                                style = MaterialTheme.typography.titleSmall,
+                                                fontWeight = FontWeight.Bold,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                        }
                                         Text(
-                                            text = item.title,
-                                            style = MaterialTheme.typography.titleSmall,
-                                            fontWeight = FontWeight.Bold,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis
+                                            text = subject.displayName,
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.primary
                                         )
                                     }
                                     IconButton(
@@ -435,14 +469,9 @@ private fun LibrarySectionContent(
                                 )
                                 Row(
                                     modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    horizontalArrangement = Arrangement.End,
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
-                                    Text(
-                                        text = subject.displayName,
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.primary
-                                    )
                                     TextButton(onClick = { onStudyItem(subject, item.content) }) {
                                         Icon(Icons.Rounded.PlayArrow, contentDescription = null, modifier = Modifier.size(16.dp))
                                         Spacer(Modifier.width(4.dp))
@@ -456,40 +485,59 @@ private fun LibrarySectionContent(
             }
         }
 
-        item {
+        item(key = "lib_guides_header") {
             Spacer(modifier = Modifier.height(6.dp))
             Text(
-                text = "Guías rápidas de secundaria",
+                text = "Ejercicios y guías referenciales",
                 style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.Bold
+                fontWeight = FontWeight.Bold,
+                modifier = Modifier.animateItem()
             )
         }
 
-        items(curatedStudyResources) { guide ->
+        items(curatedStudyResources, key = { it.title }) { guide ->
             SoftReliefSurface(
-                shape = RoundedCornerShape(20.dp),
-                elevation = 2.dp,
-                modifier = Modifier.fillMaxWidth()
+                shape = RoundedCornerShape(22.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .animateItem()
             ) {
                 Column(
                     modifier = Modifier.padding(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Rounded.MenuBook,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.size(18.dp)
+                        SubjectReferenceThumbnail(
+                            subject = guide.subject,
+                            reduceMotion = reduceMotion,
+                            modifier = Modifier.size(64.dp)
                         )
-                        Text(
-                            text = guide.title,
-                            style = MaterialTheme.typography.titleSmall,
-                            fontWeight = FontWeight.Bold
-                        )
+                        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.AutoMirrored.Rounded.MenuBook,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                                Text(
+                                    text = guide.title,
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
+                            Text(
+                                text = "${guide.subject.displayName} · ${guide.referenceCaption}",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.tertiary
+                            )
+                        }
                     }
                     Text(
                         text = guide.summary,
@@ -498,15 +546,12 @@ private fun LibrarySectionContent(
                     )
                     Row(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
+                        horizontalArrangement = Arrangement.End,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Text(
-                            text = guide.subject.displayName,
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.tertiary
-                        )
                         TextButton(onClick = { onStudyItem(guide.subject, "${guide.title}: ${guide.summary}") }) {
+                            Icon(Icons.Rounded.PlayArrow, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(4.dp))
                             Text("Practicar con Noviq")
                         }
                     }
@@ -542,20 +587,27 @@ private fun LibrarySectionContent(
                     maxLines = 5,
                     modifier = Modifier.fillMaxWidth()
                 )
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                val noteSubjectScroll = rememberScrollState()
+                HorizontalScrollFadeRow(
+                    scrollState = noteSubjectScroll,
+                    fadeColor = MaterialTheme.colorScheme.surface,
+                    modifier = Modifier.fillMaxWidth()
                 ) {
-                    SubjectArea.entries.forEach { subj ->
-                        AssistChip(
-                            onClick = { noteSubject = subj },
-                            label = { Text(subj.shortName) },
-                            leadingIcon = if (noteSubject == subj) {
-                                { Icon(Icons.Rounded.Bookmark, contentDescription = null, modifier = Modifier.size(16.dp)) }
-                            } else null
-                        )
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(noteSubjectScroll),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        SubjectArea.entries.forEach { subj ->
+                            AssistChip(
+                                onClick = { noteSubject = subj },
+                                label = { Text(subj.shortName, maxLines = 1, softWrap = false) },
+                                leadingIcon = if (noteSubject == subj) {
+                                    { Icon(Icons.Rounded.Bookmark, contentDescription = null, modifier = Modifier.size(16.dp)) }
+                                } else null
+                            )
+                        }
                     }
                 }
                 Button(
@@ -577,789 +629,315 @@ private fun LibrarySectionContent(
 }
 
 @Composable
-private fun ImagesSectionContent(
-    viewModel: ImagesViewModel,
+private fun SubjectReferenceThumbnail(
+    subject: SubjectArea,
     reduceMotion: Boolean,
-    aiBillingActive: Boolean,
-    onAnalyzeImageInChat: (Bitmap, String) -> Unit,
-    onOpenBillingSettings: () -> Unit
+    modifier: Modifier = Modifier
 ) {
-    val context = LocalContext.current
-    val uriHandler = LocalUriHandler.current
-    val uiState by viewModel.uiState.collectAsStateWithLifecycle()
-    val savedImages by viewModel.savedImages.collectAsStateWithLifecycle()
-    val sourceForEdit by viewModel.sourceImageForEdit.collectAsStateWithLifecycle()
-    val promptText by viewModel.activePrompt.collectAsStateWithLifecycle()
-    val webSearchQuery by viewModel.webSearchQuery.collectAsStateWithLifecycle()
-    val webSearchResults by viewModel.webSearchResults.collectAsStateWithLifecycle()
+    val accent = MaterialTheme.colorScheme.primary
+    val secondary = MaterialTheme.colorScheme.tertiary
+    val container = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.52f)
+    val pulse = if (reduceMotion) {
+        0f
+    } else {
+        val transition = rememberInfiniteTransition(label = "lib_thumb_motion")
+        val anim by transition.animateFloat(
+            initialValue = 0f,
+            targetValue = (2f * PI).toFloat(),
+            animationSpec = infiniteRepeatable(
+                animation = tween(4200, easing = LinearEasing),
+                repeatMode = RepeatMode.Restart
+            ),
+            label = "lib_thumb_phase"
+        )
+        anim
+    }
 
-    // 0 = Free Web Diagram Search (default), 1 = AI Studio (Blaze billing required)
-    var selectedImageMode by remember { mutableIntStateOf(if (sourceForEdit != null) 1 else 0) }
-    var previewImage by remember { mutableStateOf<SavedStudyImage?>(null) }
+    Surface(
+        shape = RoundedCornerShape(16.dp),
+        color = container,
+        border = BorderStroke(1.dp, accent.copy(alpha = 0.24f)),
+        modifier = modifier
+    ) {
+        Canvas(modifier = Modifier.fillMaxSize().padding(8.dp)) {
+            val w = size.width
+            val h = size.height
+            when (subject) {
+                SubjectArea.MATEMATICA -> {
+                    // Parabola + coordinate axes
+                    drawLine(
+                        color = accent.copy(alpha = 0.35f),
+                        start = Offset(0f, h * 0.78f),
+                        end = Offset(w, h * 0.78f),
+                        strokeWidth = 1.5.dp.toPx()
+                    )
+                    drawLine(
+                        color = accent.copy(alpha = 0.35f),
+                        start = Offset(w * 0.5f, 0f),
+                        end = Offset(w * 0.5f, h),
+                        strokeWidth = 1.5.dp.toPx()
+                    )
+                    val path = Path()
+                    for (i in 0..24) {
+                        val t = (i / 24f) * 2f - 1f
+                        val px = w * (0.5f + t * 0.42f)
+                        val py = h * (0.76f - t * t * 0.58f)
+                        if (i == 0) path.moveTo(px, py) else path.lineTo(px, py)
+                    }
+                    drawPath(path, color = accent, style = Stroke(width = 2.4.dp.toPx(), cap = StrokeCap.Round))
+                    drawCircle(color = secondary, radius = 3.dp.toPx(), center = Offset(w * 0.5f, h * 0.76f))
+                }
 
-    val pickerLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.PickVisualMedia()
-    ) { uri: Uri? ->
-        if (uri != null) {
-            val bmp = decodeImageUri(context, uri)
-            if (bmp != null) {
-                viewModel.setSourceImageForEdit(bmp)
-                selectedImageMode = 1
+                SubjectArea.FISICA -> {
+                    // Harmonic wave + velocity vector
+                    val wave = Path()
+                    for (i in 0..28) {
+                        val u = i / 28f
+                        val px = u * w
+                        val py = h * 0.52f + sin(u * 3f * PI.toFloat() + pulse) * (h * 0.24f)
+                        if (i == 0) wave.moveTo(px, py) else wave.lineTo(px, py)
+                    }
+                    drawPath(wave, color = accent, style = Stroke(width = 2.4.dp.toPx(), cap = StrokeCap.Round))
+                    drawLine(
+                        color = secondary,
+                        start = Offset(w * 0.14f, h * 0.22f),
+                        end = Offset(w * 0.86f, h * 0.22f),
+                        strokeWidth = 2.dp.toPx(),
+                        cap = StrokeCap.Round
+                    )
+                    drawCircle(color = secondary, radius = 3.dp.toPx(), center = Offset(w * 0.86f, h * 0.22f))
+                }
+
+                SubjectArea.CIENCIA_TECNOLOGIA -> {
+                    // Nucleus + electron rings
+                    val c = Offset(w * 0.5f, h * 0.5f)
+                    drawCircle(color = accent, radius = w * 0.14f, center = c)
+                    drawCircle(
+                        color = accent.copy(alpha = 0.55f),
+                        radius = w * 0.34f,
+                        center = c,
+                        style = Stroke(width = 1.6.dp.toPx())
+                    )
+                    drawCircle(
+                        color = secondary.copy(alpha = 0.65f),
+                        radius = w * 0.44f,
+                        center = c,
+                        style = Stroke(width = 1.4.dp.toPx())
+                    )
+                    val ex = c.x + cos(pulse) * (w * 0.34f)
+                    val ey = c.y + sin(pulse) * (w * 0.34f)
+                    drawCircle(color = secondary, radius = 3.2.dp.toPx(), center = Offset(ex, ey))
+                }
+
+                SubjectArea.COMUNICACION -> {
+                    // Concept map nodes
+                    val top = Offset(w * 0.5f, h * 0.22f)
+                    val left = Offset(w * 0.22f, h * 0.76f)
+                    val right = Offset(w * 0.78f, h * 0.76f)
+                    drawLine(accent.copy(alpha = 0.45f), top, left, strokeWidth = 1.8.dp.toPx())
+                    drawLine(accent.copy(alpha = 0.45f), top, right, strokeWidth = 1.8.dp.toPx())
+                    drawLine(secondary.copy(alpha = 0.45f), left, right, strokeWidth = 1.4.dp.toPx())
+                    drawCircle(accent, radius = 5.5.dp.toPx(), center = top)
+                    drawCircle(secondary, radius = 4.5.dp.toPx(), center = left)
+                    drawCircle(secondary, radius = 4.5.dp.toPx(), center = right)
+                }
             }
         }
     }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun ImagesSectionContent(
+    viewModel: ImagesViewModel,
+    onOpenInteractiveBoard: (SubjectArea) -> Unit
+) {
+    val uriHandler = LocalUriHandler.current
+    val haptics = LocalNoviqHaptics.current
+    val webSearchQuery by viewModel.webSearchQuery.collectAsStateWithLifecycle()
 
     LazyColumn(
-        contentPadding = PaddingValues(bottom = 24.dp),
+        contentPadding = PaddingValues(bottom = 28.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp),
         modifier = Modifier.fillMaxSize()
     ) {
-        item {
-            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(
-                        text = "Esquemas e Imágenes",
-                        style = MaterialTheme.typography.headlineSmall,
-                        fontWeight = FontWeight.Bold
-                    )
-                    GoogleBrandPill()
-                }
+        item(key = "img_header") {
+            Column(
+                modifier = Modifier.animateItem(),
+                verticalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
                 Text(
-                    text = "Conecta tus búsquedas con Google, Chrome, Google Imágenes y YouTube educativo, o usa el estudio IA (Blaze).",
+                    text = "Esquemas e Imágenes Web",
+                    style = MaterialTheme.typography.headlineSmall,
+                    fontWeight = FontWeight.Bold
+                )
+                Text(
+                    text = "Busca esquemas, mapas conceptuales y gráficos educativos directamente en la web sin vistas previas saturadas.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
         }
 
-        item {
-            SingleChoiceSegmentedButtonRow(
+        item(key = "img_search_box") {
+            SoftReliefSurface(
+                shape = RoundedCornerShape(24.dp),
                 modifier = Modifier
                     .fillMaxWidth()
-                    .testTag("images_mode_segmented")
+                    .animateItem()
             ) {
-                SegmentedButton(
-                    selected = selectedImageMode == 0,
-                    onClick = { selectedImageMode = 0 },
-                    shape = SegmentedButtonDefaults.itemShape(index = 0, count = 2),
-                    icon = { Icon(Icons.Rounded.Search, contentDescription = null, modifier = Modifier.size(16.dp)) },
-                    label = { Text("Buscar gratis (Web)") }
-                )
-                SegmentedButton(
-                    selected = selectedImageMode == 1,
-                    onClick = { selectedImageMode = 1 },
-                    shape = SegmentedButtonDefaults.itemShape(index = 1, count = 2),
-                    icon = {
-                        Icon(
-                            imageVector = if (aiBillingActive) Icons.Rounded.AutoAwesome else Icons.Rounded.Lock,
-                            contentDescription = null,
-                            modifier = Modifier.size(16.dp)
-                        )
-                    },
-                    label = { Text("Crear con IA") }
-                )
-            }
-        }
-
-        if (selectedImageMode == 0) {
-            item {
-                SoftReliefSurface(
-                    shape = RoundedCornerShape(24.dp),
-                    elevation = 4.dp,
-                    modifier = Modifier.fillMaxWidth()
+                Column(
+                    modifier = Modifier.padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
-                    Column(
-                        modifier = Modifier.padding(16.dp),
-                        verticalArrangement = Arrangement.spacedBy(12.dp)
-                    ) {
-                        Text(
-                            text = "Búsqueda gratuita de esquemas y láminas",
-                            style = MaterialTheme.typography.titleSmall,
-                            fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.primary
-                        )
-                        OutlinedTextField(
-                            value = webSearchQuery,
-                            onValueChange = { viewModel.updateWebSearchQuery(it) },
-                            label = { Text("Tema a buscar (ej. célula vegetal, sistema solar)") },
-                            singleLine = true,
-                            leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null) },
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .testTag("web_diagram_search_field")
-                        )
+                    Text(
+                        text = "Buscador web educativo",
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                    OutlinedTextField(
+                        value = webSearchQuery,
+                        onValueChange = { viewModel.updateWebSearchQuery(it) },
+                        label = { Text("Tema o esquema (ej. célula vegetal, leyes de Mendel)") },
+                        singleLine = true,
+                        leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null) },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("web_diagram_search_field")
+                    )
 
+                    val topicChipsScroll = rememberScrollState()
+                    HorizontalScrollFadeRow(
+                        scrollState = topicChipsScroll,
+                        fadeColor = MaterialTheme.colorScheme.surface,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .horizontalScroll(rememberScrollState()),
+                                .horizontalScroll(topicChipsScroll),
                             horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
                             listOf(
                                 "Célula eucariota",
                                 "Ciclo del agua",
                                 "Tabla periódica",
-                                "Plano inclinado física"
+                                "Plano inclinado física",
+                                "Leyes de Mendel",
+                                "Organizador gráfico comunicación"
                             ).forEach { topic ->
                                 AssistChip(
-                                    onClick = { viewModel.searchFreeWebDiagrams(topic) },
-                                    label = { Text(topic) }
-                                )
-                            }
-                        }
-
-                        Button(
-                            onClick = { viewModel.searchFreeWebDiagrams(webSearchQuery) },
-                            enabled = webSearchQuery.isNotBlank() && webSearchResults !is UiState.Loading,
-                            shape = RoundedCornerShape(14.dp),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .testTag("search_free_diagrams_button")
-                        ) {
-                            Icon(Icons.Rounded.Search, contentDescription = null, modifier = Modifier.size(18.dp))
-                            Spacer(Modifier.width(6.dp))
-                            Text("Buscar en Google e imágenes")
-                        }
-
-                        if (webSearchQuery.isNotBlank()) {
-                            val enc = java.net.URLEncoder.encode(webSearchQuery.trim(), "UTF-8")
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
-                                OutlinedButton(
                                     onClick = {
-                                        runCatching {
-                                            uriHandler.openUri("https://www.google.com/search?q=$enc&tbm=isch")
-                                        }
+                                        haptics.tap()
+                                        viewModel.updateWebSearchQuery(topic)
                                     },
-                                    shape = RoundedCornerShape(12.dp),
-                                    modifier = Modifier.weight(1f)
-                                ) {
-                                    Text("Google Imágenes", maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                }
-                                OutlinedButton(
-                                    onClick = {
-                                        runCatching {
-                                            uriHandler.openUri("https://www.youtube.com/results?search_query=$enc+explicacion")
-                                        }
-                                    },
-                                    shape = RoundedCornerShape(12.dp),
-                                    modifier = Modifier.weight(1f)
-                                ) {
-                                    Text("YouTube", maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-
-            when (val res = webSearchResults) {
-                null -> Unit
-                UiState.Loading -> {
-                    item {
-                        Box(
-                            modifier = Modifier.fillMaxWidth().padding(24.dp),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            CircularProgressIndicator()
-                        }
-                    }
-                }
-                is UiState.Error -> {
-                    item {
-                        Surface(
-                            shape = RoundedCornerShape(16.dp),
-                            color = MaterialTheme.colorScheme.errorContainer,
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Text(
-                                text = res.message,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onErrorContainer,
-                                modifier = Modifier.padding(14.dp)
-                            )
-                        }
-                    }
-                }
-                is UiState.Success -> {
-                    if (res.data.isEmpty()) {
-                        item {
-                            Text(
-                                text = "No encontramos esquemas exactos con ese término. Prueba palabras más generales en español o inglés.",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                    } else {
-                        items(res.data, key = { it.pageId }) { diagram ->
-                            WebDiagramResultCard(
-                                item = diagram,
-                                onOpenSource = { runCatching { uriHandler.openUri(diagram.sourcePageUrl) } },
-                                onOpenGoogleImages = { runCatching { uriHandler.openUri(diagram.googleImagesUrl) } },
-                                onOpenYoutube = {
-                                    if (diagram.youtubeSearchUrl.isNotBlank()) {
-                                        runCatching { uriHandler.openUri(diagram.youtubeSearchUrl) }
-                                    }
-                                }
-                            )
-                        }
-                    }
-                }
-            }
-        } else {
-            item {
-                SoftReliefSurface(
-                    shape = RoundedCornerShape(24.dp),
-                    elevation = 4.dp,
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Column(
-                        modifier = Modifier.padding(16.dp),
-                        verticalArrangement = Arrangement.spacedBy(12.dp)
-                    ) {
-                        if (!aiBillingActive) {
-                            Surface(
-                                shape = RoundedCornerShape(14.dp),
-                                color = MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.72f),
-                                modifier = Modifier.fillMaxWidth()
-                            ) {
-                                Row(
-                                    modifier = Modifier.padding(12.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(10.dp)
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.Lock,
-                                        contentDescription = null,
-                                        tint = MaterialTheme.colorScheme.onTertiaryContainer
-                                    )
-                                    Column(modifier = Modifier.weight(1f)) {
-                                        Text(
-                                            text = "Requiere facturación Blaze en Firebase",
-                                            style = MaterialTheme.typography.labelLarge,
-                                            fontWeight = FontWeight.Bold,
-                                            color = MaterialTheme.colorScheme.onTertiaryContainer
-                                        )
-                                        Text(
-                                            text = "La generación con Gemini Imagen está limitada hasta habilitar un método de pago en Firebase Blaze. Usa 'Buscar gratis (Web)' sin costo.",
-                                            style = MaterialTheme.typography.bodySmall,
-                                            color = MaterialTheme.colorScheme.onTertiaryContainer
-                                        )
-                                    }
-                                    IconButton(onClick = onOpenBillingSettings) {
-                                        Icon(
-                                            imageVector = Icons.Rounded.Settings,
-                                            contentDescription = "Ir a configuración de esquemas y facturación",
-                                            tint = MaterialTheme.colorScheme.onTertiaryContainer
-                                        )
-                                    }
-                                }
-                            }
-                        }
-
-                        AnimatedVisibility(visible = sourceForEdit != null) {
-                            sourceForEdit?.let { bmp ->
-                                Surface(
-                                    shape = RoundedCornerShape(14.dp),
-                                    color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.7f),
-                                    modifier = Modifier.fillMaxWidth()
-                                ) {
-                                    Row(
-                                        modifier = Modifier.padding(10.dp),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(10.dp)
-                                    ) {
-                                        Image(
-                                            bitmap = bmp.asImageBitmap(),
-                                            contentDescription = "Imagen base para editar",
-                                            contentScale = ContentScale.Crop,
-                                            modifier = Modifier
-                                                .size(52.dp)
-                                                .clip(RoundedCornerShape(10.dp))
-                                        )
-                                        Column(modifier = Modifier.weight(1f)) {
-                                            Text(
-                                                text = "Modo edición activo",
-                                                style = MaterialTheme.typography.labelLarge,
-                                                fontWeight = FontWeight.Bold
-                                            )
-                                            Text(
-                                                text = "Describe qué cambiar o añadir en esta imagen.",
-                                                style = MaterialTheme.typography.bodySmall
-                                            )
-                                        }
-                                        IconButton(onClick = { viewModel.setSourceImageForEdit(null) }) {
-                                            Icon(Icons.Rounded.Close, contentDescription = "Quitar imagen base")
-                                        }
-                                    }
-                                }
-                            }
-                        }
-
-                        OutlinedTextField(
-                            value = promptText,
-                            onValueChange = { viewModel.updatePrompt(it) },
-                            label = {
-                                Text(
-                                    if (sourceForEdit != null) {
-                                        "Instrucción para editar la imagen"
-                                    } else {
-                                        "Describe el diagrama o esquema que deseas crear"
-                                    }
-                                )
-                            },
-                            placeholder = {
-                                Text("Ej. Esquema claro de la célula vegetal con sus partes")
-                            },
-                            minLines = 2,
-                            maxLines = 4,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .testTag("image_prompt_field")
-                        )
-
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .horizontalScroll(rememberScrollState()),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            listOf(
-                                "Esquema de célula eucariota con partes claras",
-                                "Diagrama de fuerzas en plano inclinado (Física)",
-                                "Ciclo del agua ilustrado para secundaria"
-                            ).forEach { idea ->
-                                AssistChip(
-                                    onClick = { viewModel.updatePrompt(idea) },
-                                    label = { Text(idea, maxLines = 1, overflow = TextOverflow.Ellipsis) }
-                                )
-                            }
-                        }
-
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            OutlinedButton(
-                                onClick = {
-                                    pickerLauncher.launch(
-                                        PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
-                                    )
-                                },
-                                enabled = uiState !is ImageGenUiState.Loading,
-                                shape = RoundedCornerShape(14.dp)
-                            ) {
-                                Icon(Icons.Rounded.AddPhotoAlternate, contentDescription = null, modifier = Modifier.size(18.dp))
-                                Spacer(Modifier.width(6.dp))
-                                Text("Editar foto")
-                            }
-
-                            Button(
-                                onClick = {
-                                    if (aiBillingActive) {
-                                        viewModel.generateOrEdit(promptText)
-                                    } else {
-                                        viewModel.searchFreeWebDiagrams(promptText)
-                                        selectedImageMode = 0
-                                    }
-                                },
-                                enabled = promptText.isNotBlank() && uiState !is ImageGenUiState.Loading,
-                                shape = RoundedCornerShape(14.dp),
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .testTag("generate_image_button")
-                            ) {
-                                Icon(
-                                    imageVector = if (aiBillingActive) Icons.Rounded.AutoAwesome else Icons.Rounded.Search,
-                                    contentDescription = null,
-                                    modifier = Modifier.size(18.dp)
-                                )
-                                Spacer(Modifier.width(6.dp))
-                                Text(
-                                    when {
-                                        !aiBillingActive -> "Buscar gratis en Web"
-                                        sourceForEdit != null -> "Aplicar edición IA"
-                                        else -> "Crear con IA"
-                                    }
-                                )
-                            }
-                        }
-                    }
-                }
-            }
-
-            // Result / Loading / Error state
-            item {
-                when (val state = uiState) {
-                    ImageGenUiState.Idle -> Unit
-                    ImageGenUiState.Loading -> {
-                        SoftReliefSurface(
-                            shape = RoundedCornerShape(22.dp),
-                            elevation = 3.dp,
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Column(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(24.dp),
-                                horizontalAlignment = Alignment.CenterHorizontally,
-                                verticalArrangement = Arrangement.spacedBy(12.dp)
-                            ) {
-                                CircularProgressIndicator()
-                                Text(
-                                    text = "Creando tu recurso visual con Gemini (puede tomar entre 20 y 60 s)…",
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    label = { Text(topic, maxLines = 1, softWrap = false) }
                                 )
                             }
                         }
                     }
 
-                    is ImageGenUiState.Error -> {
-                        Surface(
-                            shape = RoundedCornerShape(18.dp),
-                            color = MaterialTheme.colorScheme.errorContainer,
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Column(
-                                modifier = Modifier.padding(14.dp),
-                                verticalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
-                                Text(
-                                    text = state.message,
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = MaterialTheme.colorScheme.onErrorContainer
-                                )
-                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    if (state.isBillingError) {
-                                        TextButton(onClick = {
-                                            if (promptText.isNotBlank()) {
-                                                viewModel.searchFreeWebDiagrams(promptText)
-                                            }
-                                            selectedImageMode = 0
-                                        }) {
-                                            Text(
-                                                text = "Buscar gratis en Web",
-                                                color = MaterialTheme.colorScheme.onErrorContainer,
-                                                fontWeight = FontWeight.Bold
-                                            )
-                                        }
-                                    } else if (promptText.isNotBlank()) {
-                                        TextButton(onClick = { viewModel.generateOrEdit(promptText) }) {
-                                            Icon(
-                                                imageVector = Icons.Rounded.Refresh,
-                                                contentDescription = null,
-                                                modifier = Modifier.size(16.dp),
-                                                tint = MaterialTheme.colorScheme.onErrorContainer
-                                            )
-                                            Spacer(Modifier.width(4.dp))
-                                            Text(
-                                                text = "Reintentar",
-                                                color = MaterialTheme.colorScheme.onErrorContainer,
-                                                fontWeight = FontWeight.Bold
-                                            )
-                                        }
-                                    }
-                                }
+                    val activeQuery = webSearchQuery.trim().ifBlank { "esquema educativo secundaria" }
+                    val enc = URLEncoder.encode(activeQuery, "UTF-8")
+
+                    Button(
+                        onClick = {
+                            haptics.tap()
+                            runCatching {
+                                uriHandler.openUri("https://www.google.com/search?q=$enc&tbm=isch")
                             }
-                        }
-                    }
-
-                    is ImageGenUiState.Success -> {
-                        SoftReliefSurface(
-                            shape = RoundedCornerShape(22.dp),
-                            elevation = 4.dp,
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Column(
-                                modifier = Modifier.padding(14.dp),
-                                verticalArrangement = Arrangement.spacedBy(10.dp)
-                            ) {
-                                Text(
-                                    text = "Imagen creada",
-                                    style = MaterialTheme.typography.labelLarge,
-                                    color = MaterialTheme.colorScheme.primary,
-                                    fontWeight = FontWeight.Bold
-                                )
-                                Image(
-                                    bitmap = state.bitmap.asImageBitmap(),
-                                    contentDescription = state.prompt,
-                                    contentScale = ContentScale.FillWidth,
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .clip(RoundedCornerShape(16.dp))
-                                )
-                                Text(
-                                    text = state.prompt,
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    maxLines = 2,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.End,
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    TextButton(onClick = { viewModel.setSourceImageForEdit(state.bitmap) }) {
-                                        Icon(Icons.Rounded.Edit, contentDescription = null, modifier = Modifier.size(16.dp))
-                                        Spacer(Modifier.width(4.dp))
-                                        Text("Editar")
-                                    }
-                                    TextButton(onClick = { onAnalyzeImageInChat(state.bitmap, state.prompt) }) {
-                                        Icon(Icons.Rounded.Forum, contentDescription = null, modifier = Modifier.size(16.dp))
-                                        Spacer(Modifier.width(4.dp))
-                                        Text("Analizar en chat")
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        }
-
-        item {
-            Text(
-                text = "Imágenes guardadas (${savedImages.size})",
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.Bold
-            )
-        }
-
-        if (savedImages.isEmpty()) {
-            item {
-                SoftReliefSurface(
-                    shape = RoundedCornerShape(20.dp),
-                    elevation = 2.dp,
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Row(
-                        modifier = Modifier.padding(16.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(12.dp)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Image,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.primary
-                        )
-                        Text(
-                            text = "Aquí verás tus diagramas e ilustraciones de estudio generadas o editadas.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                }
-            }
-        } else {
-            items(savedImages, key = { it.id }) { saved ->
-                val bmp = remember(saved.filePath) { viewModel.decodeSavedBitmap(saved.filePath) }
-                if (bmp != null) {
-                    SoftReliefSurface(
-                        shape = RoundedCornerShape(20.dp),
-                        elevation = 3.dp,
+                        },
+                        enabled = webSearchQuery.isNotBlank(),
+                        shape = RoundedCornerShape(14.dp),
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clickable { previewImage = saved }
+                            .height(48.dp)
+                            .testTag("search_free_diagrams_button")
                     ) {
-                        Row(
-                            modifier = Modifier.padding(12.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(12.dp)
-                        ) {
-                            Image(
-                                bitmap = bmp.asImageBitmap(),
-                                contentDescription = saved.prompt,
-                                contentScale = ContentScale.Crop,
-                                modifier = Modifier
-                                    .size(68.dp)
-                                    .clip(RoundedCornerShape(12.dp))
-                            )
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = saved.prompt,
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    fontWeight = FontWeight.Medium,
-                                    maxLines = 2,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                                    TextButton(
-                                        onClick = { viewModel.setSourceImageForEdit(bmp) },
-                                        contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp)
-                                    ) {
-                                        Icon(Icons.Rounded.Edit, contentDescription = null, modifier = Modifier.size(14.dp))
-                                        Spacer(Modifier.width(4.dp))
-                                        Text("Editar", style = MaterialTheme.typography.labelMedium)
-                                    }
-                                    TextButton(
-                                        onClick = { onAnalyzeImageInChat(bmp, saved.prompt) },
-                                        contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp)
-                                    ) {
-                                        Icon(Icons.Rounded.Forum, contentDescription = null, modifier = Modifier.size(14.dp))
-                                        Spacer(Modifier.width(4.dp))
-                                        Text("Analizar", style = MaterialTheme.typography.labelMedium)
-                                    }
+                        Icon(Icons.Rounded.Image, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("Buscar imágenes en la web")
+                    }
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        OutlinedButton(
+                            onClick = {
+                                haptics.tap()
+                                runCatching {
+                                    uriHandler.openUri("https://www.google.com/search?q=$enc")
                                 }
-                            }
-                            IconButton(onClick = { viewModel.deleteSavedImage(saved.id) }) {
-                                Icon(Icons.Rounded.DeleteOutline, contentDescription = "Eliminar imagen")
-                            }
-                        }
-                    }
-                }
-            }
-        }
-    }
-
-    previewImage?.let { item ->
-        val fullBmp = remember(item.filePath) { viewModel.decodeSavedBitmap(item.filePath) }
-        if (fullBmp != null) {
-            Dialog(onDismissRequest = { previewImage = null }) {
-                SoftReliefSurface(
-                    shape = RoundedCornerShape(24.dp),
-                    elevation = 8.dp,
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Column(
-                        modifier = Modifier.padding(16.dp),
-                        verticalArrangement = Arrangement.spacedBy(12.dp)
-                    ) {
-                        Image(
-                            bitmap = fullBmp.asImageBitmap(),
-                            contentDescription = item.prompt,
-                            contentScale = ContentScale.Fit,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .aspectRatio(1f)
-                                .clip(RoundedCornerShape(16.dp))
-                        )
-                        Text(item.prompt, style = MaterialTheme.typography.bodySmall)
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.End
+                            },
+                            enabled = webSearchQuery.isNotBlank(),
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier.weight(1f)
                         ) {
-                            TextButton(onClick = {
-                                onAnalyzeImageInChat(fullBmp, item.prompt)
-                                previewImage = null
-                            }) {
-                                Text("Analizar en chat")
-                            }
-                            TextButton(onClick = {
-                                viewModel.setSourceImageForEdit(fullBmp)
-                                previewImage = null
-                            }) {
-                                Text("Editar")
-                            }
-                            TextButton(onClick = { previewImage = null }) {
-                                Text("Cerrar")
+                            Icon(Icons.Rounded.OpenInNew, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(4.dp))
+                            Text("Búsqueda web", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
+                        OutlinedButton(
+                            onClick = {
+                                haptics.tap()
+                                runCatching {
+                                    uriHandler.openUri("https://www.youtube.com/results?search_query=$enc+explicacion")
+                                }
+                            },
+                            enabled = webSearchQuery.isNotBlank(),
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Icon(Icons.Rounded.PlayArrow, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(4.dp))
+                            Text("YouTube", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
+                    }
+                }
+            }
+        }
+
+        item(key = "img_whiteboard_shortcuts") {
+            SoftReliefSurface(
+                shape = RoundedCornerShape(22.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .animateItem()
+            ) {
+                Column(
+                    modifier = Modifier.padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Text(
+                        text = "Esquemas interactivos integrados",
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Text(
+                        text = "Abre directamente la pizarra de cada área para explorar gráficos, química, sistemas del cuerpo, genética y física sin salir de Noviq.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        SubjectArea.entries.forEach { subject ->
+                            OutlinedButton(
+                                onClick = {
+                                    haptics.tap()
+                                    onOpenInteractiveBoard(subject)
+                                },
+                                shape = RoundedCornerShape(14.dp)
+                            ) {
+                                Text(subject.shortName, maxLines = 1, softWrap = false)
                             }
                         }
                     }
                 }
             }
         }
-    }
-}
-
-@Composable
-private fun WebDiagramResultCard(
-    item: WebDiagramResult,
-    onOpenSource: () -> Unit,
-    onOpenGoogleImages: () -> Unit = {},
-    onOpenYoutube: () -> Unit = {}
-) {
-    SoftReliefSurface(
-        shape = RoundedCornerShape(20.dp),
-        elevation = 3.dp,
-        modifier = Modifier.fillMaxWidth()
-    ) {
-        Column(
-            modifier = Modifier.padding(12.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            AsyncImage(
-                model = item.thumbnailUrl,
-                contentDescription = item.title,
-                contentScale = ContentScale.FillWidth,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(14.dp))
-            )
-            Text(
-                text = item.title,
-                style = MaterialTheme.typography.titleSmall,
-                fontWeight = FontWeight.Bold,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis
-            )
-            Text(
-                text = "${item.authorLabel} · ${item.licenseLabel}",
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                OutlinedButton(
-                    onClick = onOpenSource,
-                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
-                    shape = RoundedCornerShape(12.dp)
-                ) {
-                    Icon(Icons.Rounded.OpenInNew, contentDescription = null, modifier = Modifier.size(14.dp))
-                    Spacer(Modifier.width(4.dp))
-                    Text("Google", style = MaterialTheme.typography.labelMedium)
-                }
-                OutlinedButton(
-                    onClick = onOpenGoogleImages,
-                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
-                    shape = RoundedCornerShape(12.dp)
-                ) {
-                    Icon(Icons.Rounded.Image, contentDescription = null, modifier = Modifier.size(14.dp))
-                    Spacer(Modifier.width(4.dp))
-                    Text("Imágenes", style = MaterialTheme.typography.labelMedium)
-                }
-                if (item.youtubeSearchUrl.isNotBlank()) {
-                    OutlinedButton(
-                        onClick = onOpenYoutube,
-                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
-                        shape = RoundedCornerShape(12.dp)
-                    ) {
-                        Icon(Icons.Rounded.PlayArrow, contentDescription = null, modifier = Modifier.size(14.dp))
-                        Spacer(Modifier.width(4.dp))
-                        Text("YouTube", style = MaterialTheme.typography.labelMedium)
-                    }
-                }
-            }
-        }
-    }
-}
-
-private fun decodeImageUri(context: android.content.Context, uri: Uri): Bitmap? {
-    return try {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-            val source = ImageDecoder.createSource(context.contentResolver, uri)
-            ImageDecoder.decodeBitmap(source) { decoder, _, _ ->
-                decoder.isMutableRequired = true
-            }
-        } else {
-            @Suppress("DEPRECATION")
-            MediaStore.Images.Media.getBitmap(context.contentResolver, uri)
-        }
-    } catch (_: Exception) {
-        null
     }
 }

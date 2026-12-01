@@ -11,6 +11,7 @@ import com.example.data.model.StudySession
 import com.example.data.model.SubjectArea
 import com.example.data.model.UserProfile
 import com.google.firebase.Firebase
+import com.google.firebase.Timestamp
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.auth
 import com.google.firebase.firestore.DocumentSnapshot
@@ -21,26 +22,50 @@ import com.google.firebase.firestore.Query
 import com.google.firebase.firestore.snapshots
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.tasks.await
+import java.util.UUID
 
 class StudySessionRepository(
-    private val db: FirebaseFirestore,
-    private val auth: FirebaseAuth = Firebase.auth
+    private val db: FirebaseFirestore? = null,
+    private val auth: FirebaseAuth? = runCatching { Firebase.auth }.getOrNull()
 ) {
-    private fun requireAuthenticatedUser(expectedUserId: String): String {
-        val currentUid = auth.currentUser?.uid
+    private val guestProfiles = MutableStateFlow<Map<String, UserProfile>>(emptyMap())
+    private val guestSessions = MutableStateFlow<Map<String, List<StudySession>>>(emptyMap())
+    private val guestMessages = MutableStateFlow<Map<String, List<StudyMessage>>>(emptyMap())
+    private val guestLibrary = MutableStateFlow<Map<String, List<LibraryItem>>>(emptyMap())
+
+    private fun isGuestOrOffline(userId: String): Boolean {
+        val uid = auth?.currentUser?.uid
+        return userId == "guest_local_user" || db == null || uid == null || uid != userId
+    }
+
+    private fun requireAuthenticatedFirestore(expectedUserId: String): Pair<FirebaseFirestore, String> {
+        val activeDb = db ?: throw IllegalStateException("Firestore no disponible en modo local.")
+        val currentUid = auth?.currentUser?.uid
             ?: throw IllegalStateException("Debes iniciar sesión con Google antes de acceder a tus datos.")
         check(currentUid == expectedUserId) {
             "Sesión de usuario distinta; operación bloqueada."
         }
-        return currentUid
+        return activeDb to currentUid
     }
 
     fun observeUserProfile(userId: String): Flow<UserProfile?> {
+        if (isGuestOrOffline(userId)) {
+            return guestProfiles.map { map ->
+                map[userId] ?: UserProfile(
+                    userId = userId,
+                    displayName = if (userId == "guest_local_user") "Estudiante Invitado" else "Estudiante",
+                    gradeLevel = "3° Secundaria",
+                    preferredSubject = SubjectArea.MATEMATICA.name
+                )
+            }
+        }
+        val activeDb = db!!
         val path = "users/$userId"
-        return db.collection("users")
+        return activeDb.collection("users")
             .document(userId)
             .snapshots()
             .map { snapshot ->
@@ -59,10 +84,10 @@ class StudySessionRepository(
                     .firstOrNull()
                 if (firestoreError == null && error is CancellationException) throw error
                 val exceptionToLog = firestoreError ?: (error as? Exception)
-                if (exceptionToLog != null && auth.currentUser?.uid == userId) {
+                if (exceptionToLog != null && auth?.currentUser?.uid == userId) {
                     handleFirestoreError(exceptionToLog, OperationType.GET, path)
                 }
-                throw error
+                emit(guestProfiles.value[userId])
             }
     }
 
@@ -72,13 +97,29 @@ class StudySessionRepository(
         gradeLevel: String = "3° Secundaria",
         preferredSubject: SubjectArea = SubjectArea.MATEMATICA
     ): Result<Unit> {
-        val docRef = db.collection("users").document(userId)
+        val safeName = displayName.trim().ifBlank { "Estudiante" }.take(60)
+        val safeGrade = gradeLevel.trim().ifBlank { "3° Secundaria" }.take(40)
+        if (isGuestOrOffline(userId)) {
+            val current = guestProfiles.value.toMutableMap()
+            if (!current.containsKey(userId)) {
+                current[userId] = UserProfile(
+                    userId = userId,
+                    displayName = safeName,
+                    gradeLevel = safeGrade,
+                    preferredSubject = preferredSubject.name,
+                    createdAt = Timestamp.now(),
+                    updatedAt = Timestamp.now()
+                )
+                guestProfiles.value = current
+            }
+            return Result.success(Unit)
+        }
+        val activeDb = db!!
+        val docRef = activeDb.collection("users").document(userId)
         return try {
-            val uid = requireAuthenticatedUser(userId)
+            val (_, uid) = requireAuthenticatedFirestore(userId)
             val snapshot = docRef.get().await()
             if (!snapshot.exists()) {
-                val safeName = displayName.trim().ifBlank { "Estudiante" }.take(60)
-                val safeGrade = gradeLevel.trim().ifBlank { "3° Secundaria" }.take(40)
                 val payload = mapOf(
                     "userId" to uid,
                     "displayName" to safeName,
@@ -104,11 +145,25 @@ class StudySessionRepository(
         gradeLevel: String,
         preferredSubject: SubjectArea
     ): Result<Unit> {
-        val docRef = db.collection("users").document(userId)
+        val safeName = displayName.trim().ifBlank { "Estudiante" }.take(60)
+        val safeGrade = gradeLevel.trim().ifBlank { "3° Secundaria" }.take(40)
+        if (isGuestOrOffline(userId)) {
+            val current = guestProfiles.value.toMutableMap()
+            val prev = current[userId] ?: UserProfile(userId = userId)
+            current[userId] = prev.copy(
+                userId = userId,
+                displayName = safeName,
+                gradeLevel = safeGrade,
+                preferredSubject = preferredSubject.name,
+                updatedAt = Timestamp.now()
+            )
+            guestProfiles.value = current
+            return Result.success(Unit)
+        }
+        val activeDb = db!!
+        val docRef = activeDb.collection("users").document(userId)
         return try {
-            requireAuthenticatedUser(userId)
-            val safeName = displayName.trim().ifBlank { "Estudiante" }.take(60)
-            val safeGrade = gradeLevel.trim().ifBlank { "3° Secundaria" }.take(40)
+            requireAuthenticatedFirestore(userId)
             docRef.update(
                 mapOf(
                     "displayName" to safeName,
@@ -127,8 +182,12 @@ class StudySessionRepository(
     }
 
     fun observeSessions(userId: String): Flow<List<StudySession>> {
+        if (isGuestOrOffline(userId)) {
+            return guestSessions.map { it[userId].orEmpty() }
+        }
+        val activeDb = db!!
         val path = "users/$userId/study_sessions"
-        return db.collection("users")
+        return activeDb.collection("users")
             .document(userId)
             .collection("study_sessions")
             .orderBy("updatedAt", Query.Direction.DESCENDING)
@@ -145,16 +204,21 @@ class StudySessionRepository(
                     .firstOrNull()
                 if (firestoreError == null && error is CancellationException) throw error
                 val exceptionToLog = firestoreError ?: (error as? Exception)
-                if (exceptionToLog != null && auth.currentUser?.uid == userId) {
+                if (exceptionToLog != null && auth?.currentUser?.uid == userId) {
                     handleFirestoreError(exceptionToLog, OperationType.LIST, path)
                 }
-                throw error
+                emit(guestSessions.value[userId].orEmpty())
             }
     }
 
     fun observeMessages(userId: String, sessionId: String): Flow<List<StudyMessage>> {
+        if (isGuestOrOffline(userId)) {
+            val key = "$userId:$sessionId"
+            return guestMessages.map { it[key].orEmpty() }
+        }
+        val activeDb = db!!
         val path = "users/$userId/study_sessions/$sessionId/messages"
-        return db.collection("users")
+        return activeDb.collection("users")
             .document(userId)
             .collection("study_sessions")
             .document(sessionId)
@@ -173,10 +237,10 @@ class StudySessionRepository(
                     .firstOrNull()
                 if (firestoreError == null && error is CancellationException) throw error
                 val exceptionToLog = firestoreError ?: (error as? Exception)
-                if (exceptionToLog != null && auth.currentUser?.uid == userId) {
+                if (exceptionToLog != null && auth?.currentUser?.uid == userId) {
                     handleFirestoreError(exceptionToLog, OperationType.LIST, path)
                 }
-                throw error
+                emit(guestMessages.value["$userId:$sessionId"].orEmpty())
             }
     }
 
@@ -186,11 +250,33 @@ class StudySessionRepository(
         subject: SubjectArea,
         mode: SessionMode
     ): Result<String> {
-        val sessionsCol = db.collection("users").document(userId).collection("study_sessions")
+        val safeTitle = title.trim().ifBlank { "Sesión de ${subject.shortName}" }.take(80)
+        if (isGuestOrOffline(userId)) {
+            val newId = "local_${UUID.randomUUID().toString().take(12)}"
+            val now = Timestamp.now()
+            val newSession = StudySession(
+                id = newId,
+                userId = userId,
+                title = safeTitle,
+                subject = subject.name,
+                mode = mode.name,
+                messageCount = 0L,
+                lastPreview = "",
+                createdAt = now,
+                updatedAt = now
+            )
+            val currentMap = guestSessions.value.toMutableMap()
+            val list = currentMap[userId].orEmpty().toMutableList()
+            list.add(0, newSession)
+            currentMap[userId] = list
+            guestSessions.value = currentMap
+            return Result.success(newId)
+        }
+        val activeDb = db!!
+        val sessionsCol = activeDb.collection("users").document(userId).collection("study_sessions")
         val docRef = sessionsCol.document()
         return try {
-            val uid = requireAuthenticatedUser(userId)
-            val safeTitle = title.trim().ifBlank { "Sesión de ${subject.shortName}" }.take(80)
+            val (_, uid) = requireAuthenticatedFirestore(userId)
             val payload = mapOf(
                 "userId" to uid,
                 "title" to safeTitle,
@@ -221,19 +307,53 @@ class StudySessionRepository(
         updatedTitle: String? = null,
         updatedSubject: SubjectArea? = null
     ): Result<Unit> {
-        val sessionRef = db.collection("users")
+        val safeContent = content.trim().ifBlank { "Consulta adjunta" }.take(8000)
+        val safePreview = safeContent.replace("\n", " ").take(240)
+        if (isGuestOrOffline(userId)) {
+            val key = "$userId:$sessionId"
+            val now = Timestamp.now()
+            val msg = StudyMessage(
+                id = "msg_${UUID.randomUUID().toString().take(10)}",
+                userId = userId,
+                sender = sender.name,
+                content = safeContent,
+                pedagogicalMode = pedagogicalMode.name,
+                hasImageAttachment = hasImageAttachment,
+                createdAt = now
+            )
+            val msgMap = guestMessages.value.toMutableMap()
+            msgMap[key] = msgMap[key].orEmpty() + msg
+            guestMessages.value = msgMap
+
+            val sesMap = guestSessions.value.toMutableMap()
+            val updatedList = sesMap[userId].orEmpty().map { s ->
+                if (s.id == sessionId) {
+                    s.copy(
+                        messageCount = s.messageCount + 1L,
+                        lastPreview = safePreview,
+                        updatedAt = now,
+                        title = if (!updatedTitle.isNullOrBlank()) updatedTitle.trim().take(80) else s.title,
+                        subject = updatedSubject?.name ?: s.subject
+                    )
+                } else s
+            }.sortedByDescending { it.updatedAt?.seconds ?: 0L }
+            sesMap[userId] = updatedList
+            guestSessions.value = sesMap
+            return Result.success(Unit)
+        }
+
+        val activeDb = db!!
+        val sessionRef = activeDb.collection("users")
             .document(userId)
             .collection("study_sessions")
             .document(sessionId)
         val messageRef = sessionRef.collection("messages").document()
 
         return try {
-            val uid = requireAuthenticatedUser(userId)
+            val (_, uid) = requireAuthenticatedFirestore(userId)
             require(sessionId.isNotBlank()) { "El ID de sesión no puede estar vacío." }
-            val safeContent = content.trim().ifBlank { "Consulta adjunta" }.take(8000)
-            val safePreview = safeContent.replace("\n", " ").take(240)
 
-            val batch = db.batch()
+            val batch = activeDb.batch()
             val messagePayload = mapOf(
                 "userId" to uid,
                 "sender" to sender.name,
@@ -267,14 +387,24 @@ class StudySessionRepository(
     }
 
     suspend fun deleteSession(userId: String, sessionId: String): Result<Unit> {
-        val sessionRef = db.collection("users")
+        if (isGuestOrOffline(userId)) {
+            val sesMap = guestSessions.value.toMutableMap()
+            sesMap[userId] = sesMap[userId].orEmpty().filterNot { it.id == sessionId }
+            guestSessions.value = sesMap
+            val msgMap = guestMessages.value.toMutableMap()
+            msgMap.remove("$userId:$sessionId")
+            guestMessages.value = msgMap
+            return Result.success(Unit)
+        }
+        val activeDb = db!!
+        val sessionRef = activeDb.collection("users")
             .document(userId)
             .collection("study_sessions")
             .document(sessionId)
         return try {
-            requireAuthenticatedUser(userId)
+            requireAuthenticatedFirestore(userId)
             val messages = sessionRef.collection("messages").get().await()
-            val batch = db.batch()
+            val batch = activeDb.batch()
             messages.documents.forEach { batch.delete(it.reference) }
             batch.delete(sessionRef)
             batch.commit().await()
@@ -288,8 +418,12 @@ class StudySessionRepository(
     }
 
     fun observeLibraryItems(userId: String): Flow<List<LibraryItem>> {
+        if (isGuestOrOffline(userId)) {
+            return guestLibrary.map { it[userId].orEmpty() }
+        }
+        val activeDb = db!!
         val path = "users/$userId/library_items"
-        return db.collection("users")
+        return activeDb.collection("users")
             .document(userId)
             .collection("library_items")
             .orderBy("createdAt", Query.Direction.DESCENDING)
@@ -306,10 +440,10 @@ class StudySessionRepository(
                     .firstOrNull()
                 if (firestoreError == null && error is CancellationException) throw error
                 val exceptionToLog = firestoreError ?: (error as? Exception)
-                if (exceptionToLog != null && auth.currentUser?.uid == userId) {
+                if (exceptionToLog != null && auth?.currentUser?.uid == userId) {
                     handleFirestoreError(exceptionToLog, OperationType.LIST, path)
                 }
-                throw error
+                emit(guestLibrary.value[userId].orEmpty())
             }
     }
 
@@ -320,13 +454,30 @@ class StudySessionRepository(
         subject: SubjectArea,
         sourceSessionId: String
     ): Result<String> {
-        val colRef = db.collection("users").document(userId).collection("library_items")
+        val safeTitle = title.trim().ifBlank { "Apunte de ${subject.shortName}" }.take(100)
+        val safeContent = content.trim().ifBlank { "Explicación guardada" }.take(4000)
+        val safeSessionId = sourceSessionId.take(128)
+        if (isGuestOrOffline(userId)) {
+            val newId = "lib_${UUID.randomUUID().toString().take(10)}"
+            val item = LibraryItem(
+                id = newId,
+                userId = userId,
+                title = safeTitle,
+                content = safeContent,
+                subject = subject.name,
+                sourceSessionId = safeSessionId,
+                createdAt = Timestamp.now()
+            )
+            val libMap = guestLibrary.value.toMutableMap()
+            libMap[userId] = listOf(item) + libMap[userId].orEmpty()
+            guestLibrary.value = libMap
+            return Result.success(newId)
+        }
+        val activeDb = db!!
+        val colRef = activeDb.collection("users").document(userId).collection("library_items")
         val docRef = colRef.document()
         return try {
-            val uid = requireAuthenticatedUser(userId)
-            val safeTitle = title.trim().ifBlank { "Apunte de ${subject.shortName}" }.take(100)
-            val safeContent = content.trim().ifBlank { "Explicación guardada" }.take(4000)
-            val safeSessionId = sourceSessionId.take(128)
+            val (_, uid) = requireAuthenticatedFirestore(userId)
             val payload = mapOf(
                 "userId" to uid,
                 "title" to safeTitle,
@@ -346,12 +497,19 @@ class StudySessionRepository(
     }
 
     suspend fun deleteLibraryItem(userId: String, itemId: String): Result<Unit> {
-        val docRef = db.collection("users")
+        if (isGuestOrOffline(userId)) {
+            val libMap = guestLibrary.value.toMutableMap()
+            libMap[userId] = libMap[userId].orEmpty().filterNot { it.id == itemId }
+            guestLibrary.value = libMap
+            return Result.success(Unit)
+        }
+        val activeDb = db!!
+        val docRef = activeDb.collection("users")
             .document(userId)
             .collection("library_items")
             .document(itemId)
         return try {
-            requireAuthenticatedUser(userId)
+            requireAuthenticatedFirestore(userId)
             docRef.delete().await()
             Result.success(Unit)
         } catch (e: CancellationException) {
@@ -363,14 +521,25 @@ class StudySessionRepository(
     }
 
     suspend fun clearAllSessions(userId: String): Result<Int> {
-        val sessionsCol = db.collection("users").document(userId).collection("study_sessions")
+        if (isGuestOrOffline(userId)) {
+            val sesMap = guestSessions.value.toMutableMap()
+            val count = sesMap[userId].orEmpty().size
+            sesMap[userId] = emptyList()
+            guestSessions.value = sesMap
+            val msgMap = guestMessages.value.toMutableMap()
+            msgMap.keys.filter { it.startsWith("$userId:") }.forEach { msgMap.remove(it) }
+            guestMessages.value = msgMap
+            return Result.success(count)
+        }
+        val activeDb = db!!
+        val sessionsCol = activeDb.collection("users").document(userId).collection("study_sessions")
         return try {
-            requireAuthenticatedUser(userId)
+            requireAuthenticatedFirestore(userId)
             val sessions = sessionsCol.get().await()
             var deletedCount = 0
             for (sessionDoc in sessions.documents) {
                 val msgs = sessionDoc.reference.collection("messages").get().await()
-                val batch = db.batch()
+                val batch = activeDb.batch()
                 msgs.documents.forEach { batch.delete(it.reference) }
                 batch.delete(sessionDoc.reference)
                 batch.commit().await()
@@ -386,9 +555,17 @@ class StudySessionRepository(
     }
 
     suspend fun fetchBackupSnapshot(userId: String): Result<Pair<List<Pair<StudySession, List<StudyMessage>>>, List<LibraryItem>>> {
-        val userDoc = db.collection("users").document(userId)
+        if (isGuestOrOffline(userId)) {
+            val sessionsWithMessages = guestSessions.value[userId].orEmpty().map { s ->
+                s to guestMessages.value["$userId:${s.id}"].orEmpty()
+            }
+            val libItems = guestLibrary.value[userId].orEmpty()
+            return Result.success(sessionsWithMessages to libItems)
+        }
+        val activeDb = db!!
+        val userDoc = activeDb.collection("users").document(userId)
         return try {
-            requireAuthenticatedUser(userId)
+            requireAuthenticatedFirestore(userId)
             val sessionsSnap = userDoc.collection("study_sessions")
                 .orderBy("updatedAt", Query.Direction.DESCENDING)
                 .get()

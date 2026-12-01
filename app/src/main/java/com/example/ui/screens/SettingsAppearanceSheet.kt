@@ -66,7 +66,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
-import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
@@ -88,6 +87,8 @@ import com.example.data.repository.ThemeMode
 import com.example.data.repository.VisualVariant
 import com.example.data.repository.WallpaperCategory
 import com.example.data.repository.WallpaperPreset
+import com.example.ui.components.HorizontalScrollFadeRow
+import com.example.ui.components.NoviqWallpapersSection
 import com.example.ui.components.NoviqLogoBadge
 import com.example.ui.components.PreloadedWallpaperCanvas
 import com.example.ui.theme.LocalIsDarkTheme
@@ -367,28 +368,35 @@ fun SettingsAppearanceSheetContent(
             fontWeight = FontWeight.Bold,
             color = MaterialTheme.colorScheme.primary
         )
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .horizontalScroll(rememberScrollState()),
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        val bgStyleScroll = rememberScrollState()
+        HorizontalScrollFadeRow(
+            scrollState = bgStyleScroll,
+            fadeColor = MaterialTheme.colorScheme.surface,
+            modifier = Modifier.fillMaxWidth()
         ) {
-            BackgroundStyle.entries.forEach { style ->
-                val isCustom = style == BackgroundStyle.CUSTOM_IMAGE
-                FilterChip(
-                    selected = prefs.backgroundStyle == style,
-                    onClick = {
-                        if (isCustom && prefs.customBackgroundPath.isBlank()) {
-                            bgPickerLauncher.launch(
-                                PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
-                            )
-                        } else {
-                            viewModel.setBackgroundStyle(style)
-                        }
-                    },
-                    label = { Text(style.label) },
-                    modifier = Modifier.testTag("bg_style_${style.name.lowercase()}")
-                )
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(bgStyleScroll),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                BackgroundStyle.entries.forEach { style ->
+                    val isCustom = style == BackgroundStyle.CUSTOM_IMAGE
+                    FilterChip(
+                        selected = prefs.backgroundStyle == style,
+                        onClick = {
+                            if (isCustom && prefs.customBackgroundPath.isBlank()) {
+                                bgPickerLauncher.launch(
+                                    PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                                )
+                            } else {
+                                viewModel.setBackgroundStyle(style)
+                            }
+                        },
+                        label = { Text(style.label, maxLines = 1, softWrap = false) },
+                        modifier = Modifier.testTag("bg_style_${style.name.lowercase()}")
+                    )
+                }
             }
         }
         Text(
@@ -397,20 +405,27 @@ fun SettingsAppearanceSheetContent(
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
 
-        // Category selector for the 30 preloaded wallpapers
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .horizontalScroll(rememberScrollState()),
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        // Category selector for the 36 preloaded wallpapers
+        val catScroll = rememberScrollState()
+        HorizontalScrollFadeRow(
+            scrollState = catScroll,
+            fadeColor = MaterialTheme.colorScheme.surface,
+            modifier = Modifier.fillMaxWidth()
         ) {
-            WallpaperCategory.entries.forEach { category ->
-                FilterChip(
-                    selected = selectedWallpaperCategory == category,
-                    onClick = { selectedWallpaperCategory = category },
-                    label = { Text("${category.label} (6)") },
-                    modifier = Modifier.testTag("wallpaper_cat_${category.name.lowercase()}")
-                )
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(catScroll),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                WallpaperCategory.entries.forEach { category ->
+                    FilterChip(
+                        selected = selectedWallpaperCategory == category,
+                        onClick = { selectedWallpaperCategory = category },
+                        label = { Text("${category.label} (6)", maxLines = 1, softWrap = false) },
+                        modifier = Modifier.testTag("wallpaper_cat_${category.name.lowercase()}")
+                    )
+                }
             }
         }
         Text(
@@ -433,18 +448,15 @@ fun SettingsAppearanceSheetContent(
                     shape = RoundedCornerShape(16.dp),
                     color = MaterialTheme.colorScheme.surface,
                     contentColor = MaterialTheme.colorScheme.onSurface,
-                    tonalElevation = 2.dp,
-                    border = if (isSelected) BorderStroke(2.5.dp, MaterialTheme.colorScheme.primary) else BorderStroke(
-                        1.dp,
+                    tonalElevation = if (isSelected) 2.dp else 0.dp,
+                    shadowElevation = 0.dp,
+                    border = if (isSelected) BorderStroke(2.dp, MaterialTheme.colorScheme.primary) else BorderStroke(
+                        0.85.dp,
                         MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)
                     ),
                     modifier = Modifier
                         .weight(1f, fill = true)
                         .widthIn(min = 96.dp)
-                        .shadow(
-                            elevation = if (isSelected) 8.dp else 4.dp,
-                            shape = RoundedCornerShape(16.dp)
-                        )
                         .clickable {
                             haptics.tap()
                             viewModel.setWallpaperPreset(preset)
@@ -551,6 +563,12 @@ fun SettingsAppearanceSheetContent(
                 }
             }
         }
+
+        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f))
+
+        NoviqWallpapersSection(
+            onDownloadNotice = { viewModel.postNotice(it) }
+        )
 
         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f))
 

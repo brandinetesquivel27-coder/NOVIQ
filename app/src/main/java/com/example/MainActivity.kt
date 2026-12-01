@@ -1,6 +1,7 @@
 package com.example
 
 import android.Manifest
+import android.app.Activity
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Bundle
@@ -15,10 +16,12 @@ import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
@@ -31,6 +34,7 @@ import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -73,6 +77,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
@@ -87,6 +92,8 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.example.core.audio.NoviqAudioFeedback
+import com.example.core.crash.NoviqCrashGuard
+import com.example.core.crash.NoviqStartupRecoveryDialog
 import com.example.core.firebase.configureAppCheck
 import com.example.data.auth.authStateFlow
 import com.example.data.model.DailyUsage
@@ -117,10 +124,12 @@ import com.example.ui.screens.LibraryAndImagesScreen
 import com.example.ui.screens.ProgressAchievementsScreen
 import com.example.ui.screens.SettingsSheetType
 import com.example.ui.screens.StudyHubSection
+import com.example.ui.screens.SubjectReinforcementScreen
 import com.example.ui.screens.VoiceTutorScreen
 import com.example.ui.theme.NoviqTheme
 import com.example.ui.viewmodel.ImagesViewModel
 import com.example.ui.viewmodel.ProgressViewModel
+import com.example.ui.viewmodel.ReinforcementViewModel
 import com.example.ui.viewmodel.SettingsViewModel
 import com.example.ui.viewmodel.TutorViewModel
 import com.example.ui.viewmodel.VoiceViewModel
@@ -128,6 +137,7 @@ import com.example.voice.HeyNoviqHotwordMatcher
 import com.example.voice.HeyNoviqWakeService
 import com.example.voice.HeyNoviqWakeState
 import com.google.firebase.Firebase
+import com.google.firebase.FirebaseApp
 import com.google.firebase.auth.auth
 import com.google.firebase.firestore.FirebaseFirestore
 import kotlinx.coroutines.delay
@@ -136,6 +146,7 @@ import kotlinx.coroutines.launch
 private enum class NoviqDestination {
     TUTOR,
     VOICE,
+    REINFORCEMENT,
     LIBRARY,
     PROGRESS,
     SETTINGS
@@ -207,6 +218,7 @@ private fun NoviqRootApp() {
         mutableStateOf(auth?.currentUser != null)
     }
     var pendingQuickEntry by rememberSaveable { mutableStateOf<AuthQuickEntry?>(null) }
+    var pendingCrashReport by remember { mutableStateOf(NoviqCrashGuard.peekLastCrash(context)) }
 
     val activeAccount = if (isGuestMode) {
         ActiveStudentAccount(
@@ -229,6 +241,25 @@ private fun NoviqRootApp() {
     val showStudyShell = (currentUser != null || isGuestMode) && hasEnteredStudySpace
     val rootScope = rememberCoroutineScope()
     var wakeGlowActive by remember { mutableStateOf(false) }
+    var isExitingApp by remember { mutableStateOf(false) }
+    val exitProgress by animateFloatAsState(
+        targetValue = if (isExitingApp) 1f else 0f,
+        animationSpec = if (preferences.reduceMotion) tween(0) else tween(260, easing = FastOutSlowInEasing),
+        label = "noviq_app_exit_progress"
+    )
+
+    LaunchedEffect(isExitingApp) {
+        if (isExitingApp) {
+            delay(if (preferences.reduceMotion) 10L else 270L)
+            (context as? Activity)?.finish()
+        }
+    }
+
+    if (!showStudyShell) {
+        BackHandler(enabled = !isExitingApp) {
+            isExitingApp = true
+        }
+    }
 
     LaunchedEffect(preferences.heyNoviqHotwordEnabled) {
         if (!preferences.heyNoviqHotwordEnabled) {
@@ -268,7 +299,17 @@ private fun NoviqRootApp() {
             motionLevel = preferences.motionLevel,
             reduceMotion = preferences.reduceMotion
         ) {
-            Box(modifier = Modifier.fillMaxSize()) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .graphicsLayer {
+                        alpha = (1f - exitProgress).coerceIn(0f, 1f)
+                        val scale = 1f - (0.06f * exitProgress)
+                        scaleX = scale
+                        scaleY = scale
+                        translationY = 44f * exitProgress
+                    }
+            ) {
                 AnimatedContent(
                     targetState = showStudyShell,
                     transitionSpec = {
@@ -367,7 +408,8 @@ private fun NoviqRootApp() {
                                     isGuestMode = false
                                     pendingQuickEntry = null
                                     hasEnteredStudySpace = false
-                                }
+                                },
+                                onRequestExitApp = { isExitingApp = true }
                             )
                         }
                     }
@@ -385,26 +427,47 @@ private fun NoviqRootApp() {
                     visible = wakeGlowActive,
                     reduceMotion = preferences.reduceMotion
                 )
+
+                pendingCrashReport?.let { crashReport ->
+                    NoviqStartupRecoveryDialog(
+                        report = crashReport,
+                        onContinueSafeGuest = {
+                            NoviqCrashGuard.clear(context)
+                            pendingCrashReport = null
+                            isGuestMode = true
+                            pendingQuickEntry = null
+                            hasEnteredStudySpace = true
+                            showLaunchSplash = false
+                        },
+                        onRetry = {
+                            NoviqCrashGuard.clear(context)
+                            pendingCrashReport = null
+                        },
+                        onDismiss = {
+                            NoviqCrashGuard.clear(context)
+                            pendingCrashReport = null
+                        }
+                    )
+                }
             }
         }
     }
 }
 
-private fun obtainFirestoreSafely(app: android.content.Context): FirebaseFirestore {
-    val databaseId = try {
-        app.getString(R.string.firestore_database_id).trim()
-    } catch (_: Exception) {
-        ""
+private fun obtainFirestoreSafely(app: android.content.Context): FirebaseFirestore? {
+    if (runCatching { FirebaseApp.getApps(app).isEmpty() }.getOrDefault(true)) {
+        return null
     }
-    return try {
+    val databaseId = runCatching {
+        app.getString(R.string.firestore_database_id).trim()
+    }.getOrDefault("")
+    return runCatching {
         if (databaseId.isNotEmpty() && databaseId != "(default)") {
             FirebaseFirestore.getInstance(databaseId)
         } else {
             FirebaseFirestore.getInstance()
         }
-    } catch (_: Throwable) {
-        FirebaseFirestore.getInstance()
-    }
+    }.getOrNull()
 }
 
 @Composable
@@ -417,7 +480,8 @@ private fun AuthenticatedNoviqShell(
     preferencesRepository: PreferencesRepository,
     initialQuickEntry: AuthQuickEntry?,
     onConsumeQuickEntry: () -> Unit,
-    onSignedOut: () -> Unit
+    onSignedOut: () -> Unit,
+    onRequestExitApp: () -> Unit
 ) {
     val tutorGateway = remember { FirebaseAiTutorGateway() }
     val imageGenerator = remember { StudyImageGenerator() }
@@ -518,6 +582,21 @@ private fun AuthenticatedNoviqShell(
         }
     )
 
+    val reinforcementViewModel: ReinforcementViewModel = viewModel(
+        key = "reinforcement_$currentUserId",
+        factory = viewModelFactory {
+            initializer {
+                val app = checkNotNull(this[APPLICATION_KEY])
+                val db = obtainFirestoreSafely(app)
+                ReinforcementViewModel(
+                    tutorGateway = tutorGateway,
+                    progressRepository = ProgressRepository(db),
+                    currentUserId = currentUserId
+                )
+            }
+        }
+    )
+
     val sessionsState by tutorViewModel.sessionsState.collectAsStateWithLifecycle()
     val activeSessionId by tutorViewModel.activeSessionId.collectAsStateWithLifecycle()
     val todayUsage by tutorViewModel.todayUsage.collectAsStateWithLifecycle()
@@ -581,9 +660,10 @@ private fun AuthenticatedNoviqShell(
     val lifecycleOwner = LocalLifecycleOwner.current
     LaunchedEffect(lifecycleOwner, selectedTab, activeTutorSubject, activeVoiceSubject) {
         val studySubject = when (selectedTab) {
-            NoviqDestination.TUTOR -> activeTutorSubject
-            NoviqDestination.VOICE -> activeVoiceSubject
+            NoviqDestination.TUTOR,
+            NoviqDestination.REINFORCEMENT,
             NoviqDestination.LIBRARY -> activeTutorSubject
+            NoviqDestination.VOICE -> activeVoiceSubject
             NoviqDestination.PROGRESS, NoviqDestination.SETTINGS -> null
         }
         if (studySubject != null) {
@@ -607,11 +687,16 @@ private fun AuthenticatedNoviqShell(
         BackHandler {
             selectedTab = NoviqDestination.TUTOR
         }
+    } else {
+        BackHandler {
+            onRequestExitApp()
+        }
     }
 
     val drawerDestination = when (selectedTab) {
         NoviqDestination.TUTOR -> DrawerDestination.CHAT
         NoviqDestination.VOICE -> DrawerDestination.VOICE
+        NoviqDestination.REINFORCEMENT -> DrawerDestination.REINFORCEMENT
         NoviqDestination.LIBRARY -> if (selectedHubSection == StudyHubSection.IMAGES) {
             DrawerDestination.IMAGES
         } else {
@@ -651,6 +736,7 @@ private fun AuthenticatedNoviqShell(
                     when (dest) {
                         DrawerDestination.CHAT -> selectedTab = NoviqDestination.TUTOR
                         DrawerDestination.VOICE -> selectedTab = NoviqDestination.VOICE
+                        DrawerDestination.REINFORCEMENT -> selectedTab = NoviqDestination.REINFORCEMENT
                         DrawerDestination.LIBRARY -> {
                             selectedHubSection = StudyHubSection.LIBRARY
                             selectedTab = NoviqDestination.LIBRARY
@@ -693,6 +779,7 @@ private fun AuthenticatedNoviqShell(
                     settingsViewModel = settingsViewModel,
                     imagesViewModel = imagesViewModel,
                     progressViewModel = progressViewModel,
+                    reinforcementViewModel = reinforcementViewModel,
                     preferences = preferences,
                     userEmail = userEmail,
                     userPhotoUrl = userPhotoUrl,
@@ -735,6 +822,7 @@ private fun DestinationContent(
     settingsViewModel: SettingsViewModel,
     imagesViewModel: ImagesViewModel,
     progressViewModel: ProgressViewModel,
+    reinforcementViewModel: ReinforcementViewModel,
     preferences: AppPreferences,
     userEmail: String?,
     userPhotoUrl: String?,
@@ -747,6 +835,8 @@ private fun DestinationContent(
     onSelectHubSection: (StudyHubSection) -> Unit,
     onSignedOut: () -> Unit
 ) {
+    val activeTutorSubject by tutorViewModel.selectedSubject.collectAsStateWithLifecycle()
+
     AnimatedContent(
         targetState = selectedTab,
         transitionSpec = {
@@ -783,11 +873,15 @@ private fun DestinationContent(
                 onCreateDiagramFromChat = { topicPrompt ->
                     imagesViewModel.generateFromChatTopic(
                         topicPrompt = topicPrompt,
-                        subject = tutorViewModel.selectedSubject.value,
-                        aiBillingActive = preferences.aiBillingActive
+                        subject = tutorViewModel.selectedSubject.value
                     )
                     onSelectHubSection(StudyHubSection.IMAGES)
                     onSelectTab(NoviqDestination.LIBRARY)
+                },
+                onOpenReinforcement = {
+                    reinforcementViewModel.exitToSubjectSetup()
+                    reinforcementViewModel.selectSubject(activeTutorSubject)
+                    onSelectTab(NoviqDestination.REINFORCEMENT)
                 }
             )
 
@@ -809,6 +903,18 @@ private fun DestinationContent(
                 onEndVoiceSession = { onSelectTab(NoviqDestination.TUTOR) }
             )
 
+            NoviqDestination.REINFORCEMENT -> SubjectReinforcementScreen(
+                viewModel = reinforcementViewModel,
+                activeSubject = activeTutorSubject,
+                reduceMotion = preferences.reduceMotion,
+                onOpenDrawer = onOpenDrawer,
+                onPracticeInChat = { subject, prompt ->
+                    tutorViewModel.selectSubject(subject)
+                    tutorViewModel.sendMessage(prompt)
+                    onSelectTab(NoviqDestination.TUTOR)
+                }
+            )
+
             NoviqDestination.LIBRARY -> LibraryAndImagesScreen(
                 tutorViewModel = tutorViewModel,
                 imagesViewModel = imagesViewModel,
@@ -827,7 +933,12 @@ private fun DestinationContent(
                     tutorViewModel.sendMessage("Explícame paso a paso este esquema: $prompt")
                     onSelectTab(NoviqDestination.TUTOR)
                 },
-                onOpenBillingSettings = onOpenBillingSettings
+                onOpenBillingSettings = onOpenBillingSettings,
+                onOpenReinforcement = { subject ->
+                    reinforcementViewModel.exitToSubjectSetup()
+                    reinforcementViewModel.selectSubject(subject)
+                    onSelectTab(NoviqDestination.REINFORCEMENT)
+                }
             )
 
             NoviqDestination.PROGRESS -> ProgressAchievementsScreen(
@@ -974,11 +1085,13 @@ private fun HeyNoviqWakeOverlay(
     }
 
     val hotwordRecognizer = remember(context) {
-        if (SpeechRecognizer.isRecognitionAvailable(context)) {
-            SpeechRecognizer.createSpeechRecognizer(context)
-        } else {
-            null
-        }
+        runCatching {
+            if (SpeechRecognizer.isRecognitionAvailable(context)) {
+                SpeechRecognizer.createSpeechRecognizer(context)
+            } else {
+                null
+            }
+        }.getOrNull()
     }
 
     LaunchedEffect(isHotwordListening) {
@@ -1076,8 +1189,9 @@ private fun HeyNoviqWakeOverlay(
         ) {
             Surface(
                 shape = RoundedCornerShape(50),
-                color = MaterialTheme.colorScheme.surface.copy(alpha = 0.92f),
-                shadowElevation = 6.dp,
+                color = MaterialTheme.colorScheme.surface.copy(alpha = 0.94f),
+                shadowElevation = 0.dp,
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)),
                 modifier = Modifier
                     .padding(bottom = 4.dp)
                     .clickable {

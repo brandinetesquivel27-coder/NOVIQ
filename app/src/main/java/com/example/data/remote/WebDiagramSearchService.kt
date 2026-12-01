@@ -5,7 +5,6 @@ import kotlinx.coroutines.withContext
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.OkHttpClient
 import okhttp3.Request
-import org.json.JSONObject
 import java.net.URLEncoder
 import java.util.concurrent.TimeUnit
 
@@ -22,13 +21,14 @@ data class WebDiagramResult(
 )
 
 /**
- * Educational diagram & visual reference search connected with Google Search / Google Chrome,
- * Google Images, YouTube educational videos, and verified visual previews.
+ * Educational diagram & visual reference search powered exclusively by Google Search,
+ * Google Imágenes, Chrome and YouTube educational links.
  */
 class WebDiagramSearchService(
     private val client: OkHttpClient = OkHttpClient.Builder()
-        .connectTimeout(12, TimeUnit.SECONDS)
-        .readTimeout(15, TimeUnit.SECONDS)
+        .connectTimeout(14, TimeUnit.SECONDS)
+        .readTimeout(16, TimeUnit.SECONDS)
+        .followRedirects(true)
         .build()
 ) {
 
@@ -47,112 +47,133 @@ class WebDiagramSearchService(
         return "https://www.youtube.com/results?search_query=$encoded"
     }
 
-    suspend fun searchFreeDiagrams(query: String, limit: Int = 10): Result<List<WebDiagramResult>> =
-        withContext(Dispatchers.IO) {
-            val clean = query.trim()
-            if (clean.isEmpty()) {
-                return@withContext Result.success(emptyList())
+    suspend fun searchGoogleImages(
+        query: String,
+        variationIndex: Int = 0
+    ): Result<List<WebDiagramResult>> = withContext(Dispatchers.IO) {
+        val clean = normalizeSchemeQuery(query)
+        if (clean.isEmpty()) {
+            return@withContext Result.success(emptyList())
+        }
+
+        try {
+            val effectiveQuery = when (variationIndex % 4) {
+                0 -> clean
+                1 -> "$clean esquema educativo"
+                2 -> "$clean diagrama partes"
+                else -> "$clean infografía secundaria"
             }
 
-            try {
-                val searchQuery = if (clean.length < 40 && !clean.contains("diagram", ignoreCase = true) && !clean.contains("esquema", ignoreCase = true)) {
-                    "$clean esquema OR diagrama OR educational illustration"
-                } else {
-                    clean
-                }
+            val candidates = mutableListOf<String>()
+            candidates += fetchGoogleImageUrls(effectiveQuery, udmMode = true)
+            if (candidates.size < 6) {
+                candidates += fetchGoogleImageUrls(effectiveQuery, udmMode = false)
+            }
 
-                val url = "https://commons.wikimedia.org/w/api.php".toHttpUrl().newBuilder()
-                    .addQueryParameter("action", "query")
-                    .addQueryParameter("generator", "search")
-                    .addQueryParameter("gsrsearch", searchQuery)
-                    .addQueryParameter("gsrnamespace", "6")
-                    .addQueryParameter("gsrlimit", limit.coerceIn(4, 16).toString())
-                    .addQueryParameter("prop", "imageinfo")
-                    .addQueryParameter("iiprop", "url|extmetadata|mime")
-                    .addQueryParameter("iiurlwidth", "800")
-                    .addQueryParameter("format", "json")
-                    .addQueryParameter("origin", "*")
-                    .build()
+            val distinctUrls = candidates.distinct().take(18)
+            val googleUrl = buildGoogleSearchUrl(clean)
+            val googleImgUrl = buildGoogleImagesUrl(clean)
+            val ytUrl = buildYoutubeSearchUrl("$clean explicacion")
 
-                val request = Request.Builder()
-                    .url(url)
-                    .header("User-Agent", "NoviqGoogleAppSearch/16.1 (https://www.google.com)")
-                    .get()
-                    .build()
+            val results = distinctUrls.mapIndexed { idx, imgUrl ->
+                WebDiagramResult(
+                    pageId = "gimg_${variationIndex}_${idx}_${imgUrl.hashCode()}",
+                    title = "$clean · Imagen ${idx + 1}",
+                    thumbnailUrl = imgUrl,
+                    fullImageUrl = imgUrl,
+                    sourcePageUrl = googleUrl,
+                    googleImagesUrl = googleImgUrl,
+                    youtubeSearchUrl = ytUrl,
+                    licenseLabel = "Google Imágenes",
+                    authorLabel = "Búsqueda en Google"
+                )
+            }
 
-                client.newCall(request).execute().use { response ->
-                    if (!response.isSuccessful) {
-                        return@withContext Result.failure(
-                            IllegalStateException("Error al conectar con la búsqueda de Google e imágenes (${response.code}).")
-                        )
-                    }
-                    val body = response.body?.string().orEmpty()
-                    if (body.isBlank()) {
-                        return@withContext Result.success(emptyList())
-                    }
+            Result.success(results)
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
 
-                    val root = JSONObject(body)
-                    val pages = root.optJSONObject("query")?.optJSONObject("pages")
-                        ?: return@withContext Result.success(emptyList())
+    private fun normalizeSchemeQuery(raw: String): String {
+        val trimmed = raw.trim()
+        if (trimmed.isEmpty()) return ""
+        return trimmed.replace(Regex("\\s+"), " ")
+    }
 
-                    val results = mutableListOf<WebDiagramResult>()
-                    val keys = pages.keys()
-                    while (keys.hasNext()) {
-                        val key = keys.next()
-                        val page = pages.optJSONObject(key) ?: continue
-                        val rawTitle = page.optString("title")
-                            .removePrefix("File:")
-                            .replace("_", " ")
-                            .substringBeforeLast(".")
-                            .trim()
-                        val infoArray = page.optJSONArray("imageinfo") ?: continue
-                        if (infoArray.length() == 0) continue
-                        val info = infoArray.optJSONObject(0) ?: continue
-                        val mime = info.optString("mime").lowercase()
-                        if (!mime.startsWith("image/") || mime.contains("tiff")) continue
+    private fun fetchGoogleImageUrls(query: String, udmMode: Boolean): List<String> {
+        val urlBuilder = "https://www.google.com/search".toHttpUrl().newBuilder()
+            .addQueryParameter("q", query)
+            .addQueryParameter("hl", "es")
+            .addQueryParameter("safe", "active")
 
-                        val thumbUrl = info.optString("thumburl").ifBlank { info.optString("url") }
-                        val fullUrl = info.optString("url").ifBlank { thumbUrl }
-                        val titleQuery = rawTitle.ifBlank { clean }
-                        val googleUrl = buildGoogleSearchUrl(titleQuery)
-                        val googleImgUrl = buildGoogleImagesUrl(titleQuery)
-                        val ytUrl = buildYoutubeSearchUrl("$titleQuery explicación")
+        if (udmMode) {
+            urlBuilder.addQueryParameter("udm", "2")
+        } else {
+            urlBuilder.addQueryParameter("tbm", "isch")
+        }
 
-                        if (thumbUrl.isBlank()) continue
+        val request = Request.Builder()
+            .url(urlBuilder.build())
+            .header(
+                "User-Agent",
+                "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/128.0.0.0 Mobile Safari/537.36"
+            )
+            .header("Accept", "text/html,application/xhtml+xml,application/xml;q=0.9,image/webp,*/*;q=0.8")
+            .header("Accept-Language", "es-419,es;q=0.9,en;q=0.8")
+            .get()
+            .build()
 
-                        val meta = info.optJSONObject("extmetadata")
-                        val license = stripHtml(meta?.optJSONObject("LicenseShortName")?.optString("value").orEmpty())
-                            .ifBlank { "Google Imágenes · Referencia educativa" }
-                        val author = stripHtml(meta?.optJSONObject("Artist")?.optString("value").orEmpty())
-                            .take(64)
-                            .ifBlank { "Google Search & Chrome" }
+        client.newCall(request).execute().use { response ->
+            if (!response.isSuccessful) {
+                throw IllegalStateException("No pudimos conectar con Google Imágenes (${response.code}).")
+            }
+            val rawHtml = response.body?.string().orEmpty()
+            if (rawHtml.isBlank()) return emptyList()
+            return extractImageUrlsFromGoogleHtml(rawHtml)
+        }
+    }
 
-                        results.add(
-                            WebDiagramResult(
-                                pageId = key,
-                                title = rawTitle.ifBlank { "Esquema de Google" },
-                                thumbnailUrl = thumbUrl,
-                                fullImageUrl = fullUrl,
-                                sourcePageUrl = googleUrl,
-                                googleImagesUrl = googleImgUrl,
-                                youtubeSearchUrl = ytUrl,
-                                licenseLabel = license,
-                                authorLabel = author
-                            )
-                        )
-                    }
+    private fun extractImageUrlsFromGoogleHtml(rawHtml: String): List<String> {
+        val normalized = rawHtml
+            .replace("\\u003d", "=")
+            .replace("\\u0026", "&")
+            .replace("\\/", "/")
+            .replace("&amp;", "&")
 
-                    Result.success(results)
-                }
-            } catch (e: Exception) {
-                Result.failure(e)
+        val collected = LinkedHashSet<String>()
+
+        // 1) Primary Google Images thumbnail URLs (reliable & fast-loading inside Coil)
+        val tbnRegex = Regex("""https://encrypted-tbn0\.gstatic\.com/images\?q=tbn:[^"'\s<>\\)]+""")
+        tbnRegex.findAll(normalized).forEach { match ->
+            val url = match.value.trimEnd(',', '.', ';')
+            if (url.length > 48) {
+                collected.add(url)
             }
         }
 
-    private fun stripHtml(raw: String): String =
-        raw.replace(Regex("<[^>]*>"), " ")
-            .replace("&nbsp;", " ")
-            .replace("&amp;", "&")
-            .replace(Regex("\\s+"), " ")
-            .trim()
+        // 2) Direct external image URLs embedded in Google payload if fewer than 9 thumbnails
+        if (collected.size < 9) {
+            val directRegex = Regex(
+                """https://[^"'\s<>\\]+\.(?:jpg|jpeg|png|webp)(?:\?[^"'\s<>\\]*)?""",
+                RegexOption.IGNORE_CASE
+            )
+            directRegex.findAll(normalized).forEach { match ->
+                val url = match.value.trimEnd(',', '.', ';')
+                val lower = url.lowercase()
+                val isGoogleUiAsset = lower.contains("google.com") ||
+                    lower.contains("gstatic.com/images/branding") ||
+                    lower.contains("googleusercontent.com/ogw") ||
+                    lower.contains("favicon") ||
+                    lower.contains("/logos/") ||
+                    lower.contains("wikimedia") ||
+                    lower.contains("wikipedia")
+                if (!isGoogleUiAsset && url.length in 24..420) {
+                    collected.add(url)
+                }
+            }
+        }
+
+        return collected.toList()
+    }
 }

@@ -50,82 +50,95 @@ class VoiceTutorController(
     private var preferredVoiceName: String = ""
 
     val isRecognitionAvailable: Boolean
-        get() = SpeechRecognizer.isRecognitionAvailable(context)
+        get() = runCatching { SpeechRecognizer.isRecognitionAvailable(context) }.getOrDefault(false)
 
     init {
         initTextToSpeech()
     }
 
     private fun initTextToSpeech() {
-        textToSpeech = TextToSpeech(context.applicationContext) { status ->
-            if (status == TextToSpeech.SUCCESS) {
-                val tts = textToSpeech ?: return@TextToSpeech
-                val preferredLocales = listOf(
-                    Locale("es", "PE"),
-                    Locale("es", "419"),
-                    Locale("es", "MX"),
-                    Locale("es", "ES"),
-                    Locale("es")
-                )
-                for (locale in preferredLocales) {
-                    val res = tts.setLanguage(locale)
-                    if (res != TextToSpeech.LANG_MISSING_DATA && res != TextToSpeech.LANG_NOT_SUPPORTED) {
-                        break
+        runCatching {
+            textToSpeech = TextToSpeech(context.applicationContext) { status ->
+                if (status == TextToSpeech.SUCCESS) {
+                    val tts = textToSpeech ?: return@TextToSpeech
+                    runCatching {
+                        val preferredLocales = listOf(
+                            Locale("es", "PE"),
+                            Locale("es", "419"),
+                            Locale("es", "MX"),
+                            Locale("es", "ES"),
+                            Locale("es")
+                        )
+                        for (locale in preferredLocales) {
+                            val res = tts.setLanguage(locale)
+                            if (res != TextToSpeech.LANG_MISSING_DATA && res != TextToSpeech.LANG_NOT_SUPPORTED) {
+                                break
+                            }
+                        }
+                        applyTtsVoiceSettings(tts)
+                        tts.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
+                            override fun onStart(utteranceId: String?) {
+                                mainHandler.post { onSpeakingStarted() }
+                            }
+
+                            override fun onDone(utteranceId: String?) {
+                                mainHandler.post { onSpeakingFinished() }
+                            }
+
+                            @Deprecated("Deprecated in Java")
+                            override fun onError(utteranceId: String?) {
+                                mainHandler.post { onSpeakingFinished() }
+                            }
+
+                            override fun onError(utteranceId: String?, errorCode: Int) {
+                                mainHandler.post { onSpeakingFinished() }
+                            }
+                        })
+                        isTtsReady = true
+                    }.onFailure { err ->
+                        Log.w(TAG, "TextToSpeech configuration failed", err)
+                        isTtsReady = false
                     }
+                } else {
+                    Log.w(TAG, "TextToSpeech initialization failed with status: $status")
                 }
-                applyTtsVoiceSettings(tts)
-                tts.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
-                    override fun onStart(utteranceId: String?) {
-                        mainHandler.post { onSpeakingStarted() }
-                    }
-
-                    override fun onDone(utteranceId: String?) {
-                        mainHandler.post { onSpeakingFinished() }
-                    }
-
-                    @Deprecated("Deprecated in Java")
-                    override fun onError(utteranceId: String?) {
-                        mainHandler.post { onSpeakingFinished() }
-                    }
-
-                    override fun onError(utteranceId: String?, errorCode: Int) {
-                        mainHandler.post { onSpeakingFinished() }
-                    }
-                })
-                isTtsReady = true
-            } else {
-                Log.w(TAG, "TextToSpeech initialization failed with status: $status")
             }
+        }.onFailure { err ->
+            Log.w(TAG, "TextToSpeech engine unavailable on this device", err)
+            textToSpeech = null
+            isTtsReady = false
         }
     }
 
     private fun applyTtsVoiceSettings(tts: TextToSpeech) {
-        tts.setSpeechRate(speechRate)
-        tts.setPitch(speechPitch)
-        val voices = runCatching { tts.voices }.getOrNull().orEmpty()
-        if (preferredVoiceName.isNotBlank()) {
-            val match = voices.firstOrNull { it.name == preferredVoiceName }
-            if (match != null) {
-                runCatching { tts.voice = match }
-                return
+        runCatching {
+            tts.setSpeechRate(speechRate)
+            tts.setPitch(speechPitch)
+            val voices = runCatching { tts.voices }.getOrNull().orEmpty()
+            if (preferredVoiceName.isNotBlank()) {
+                val match = voices.firstOrNull { it.name == preferredVoiceName }
+                if (match != null) {
+                    runCatching { tts.voice = match }
+                    return
+                }
             }
-        }
-        // Auto-select the best offline/high-quality Spanish voice available if none explicitly chosen.
-        val bestSpanish = voices
-            .filter { it.locale?.language?.equals("es", ignoreCase = true) == true }
-            .sortedWith(
-                compareByDescending<android.speech.tts.Voice> { !it.isNetworkConnectionRequired }
-                    .thenByDescending { it.quality }
-            )
-            .firstOrNull()
-        if (bestSpanish != null) {
-            runCatching { tts.voice = bestSpanish }
+            // Auto-select the best offline/high-quality Spanish voice available if none explicitly chosen.
+            val bestSpanish = voices
+                .filter { it.locale?.language?.equals("es", ignoreCase = true) == true }
+                .sortedWith(
+                    compareByDescending<android.speech.tts.Voice> { !it.isNetworkConnectionRequired }
+                        .thenByDescending { it.quality }
+                )
+                .firstOrNull()
+            if (bestSpanish != null) {
+                runCatching { tts.voice = bestSpanish }
+            }
         }
     }
 
     fun setSpeechRate(rate: Float) {
         speechRate = rate.coerceIn(0.8f, 1.25f)
-        textToSpeech?.setSpeechRate(speechRate)
+        runCatching { textToSpeech?.setSpeechRate(speechRate) }
     }
 
     fun setVoiceConfig(rate: Float, pitch: Float, voiceName: String) {
@@ -292,38 +305,35 @@ class VoiceTutorController(
 
     fun speak(rawText: String) {
         val cleanText = cleanForSpeech(rawText)
-        if (cleanText.isBlank()) {
-            onSpeakingFinished()
-            return
-        }
-        if (!isTtsReady || textToSpeech == null) {
+        val tts = textToSpeech
+        if (cleanText.isBlank() || !isTtsReady || tts == null) {
             onSpeakingFinished()
             return
         }
         val utteranceId = UUID.randomUUID().toString()
-        applyTtsVoiceSettings(textToSpeech!!)
-        textToSpeech?.speak(cleanText, TextToSpeech.QUEUE_FLUSH, null, utteranceId)
+        applyTtsVoiceSettings(tts)
+        val spoken = runCatching {
+            tts.speak(cleanText, TextToSpeech.QUEUE_FLUSH, null, utteranceId)
+        }.getOrDefault(TextToSpeech.ERROR)
+        if (spoken == TextToSpeech.ERROR) {
+            onSpeakingFinished()
+        }
     }
 
     fun stopSpeaking() {
-        try {
-            textToSpeech?.stop()
-        } catch (_: Exception) {
-        }
+        runCatching { textToSpeech?.stop() }
     }
 
     fun release() {
         mainHandler.post {
-            try {
+            runCatching {
                 speechRecognizer?.destroy()
                 speechRecognizer = null
-            } catch (_: Exception) {
             }
-            try {
+            runCatching {
                 textToSpeech?.stop()
                 textToSpeech?.shutdown()
                 textToSpeech = null
-            } catch (_: Exception) {
             }
         }
     }

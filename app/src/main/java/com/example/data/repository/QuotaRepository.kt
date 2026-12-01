@@ -14,6 +14,7 @@ import com.google.firebase.firestore.FirebaseFirestoreException
 import com.google.firebase.firestore.snapshots
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.tasks.await
@@ -25,9 +26,16 @@ import java.util.Locale
 class QuotaExceededException(message: String) : Exception(message)
 
 class QuotaRepository(
-    private val db: FirebaseFirestore,
-    private val auth: FirebaseAuth = Firebase.auth
+    private val db: FirebaseFirestore? = null,
+    private val auth: FirebaseAuth? = runCatching { Firebase.auth }.getOrNull()
 ) {
+    private val localQuotaState = MutableStateFlow<Map<String, DailyUsage>>(emptyMap())
+
+    private fun isGuestOrOffline(userId: String): Boolean {
+        val uid = auth?.currentUser?.uid
+        return userId == "guest_local_user" || db == null || uid == null || uid != userId
+    }
+
     fun todayDateKey(date: Date = Date()): String =
         SimpleDateFormat("yyyy-MM-dd", Locale.US).format(date)
 
@@ -48,18 +56,23 @@ class QuotaRepository(
         return String.format(Locale.US, "%04d-W%02d", isoYear, week)
     }
 
-    private fun requireAuthenticatedUser(expectedUserId: String): String {
-        val currentUid = auth.currentUser?.uid
+    private fun requireAuthenticatedFirestore(expectedUserId: String): Pair<FirebaseFirestore, String> {
+        val activeDb = db ?: throw IllegalStateException("Firestore no disponible en modo local.")
+        val currentUid = auth?.currentUser?.uid
             ?: throw IllegalStateException("Debes iniciar sesión con Google antes de consultar tu cupo.")
         check(currentUid == expectedUserId) {
             "La sesión cambió; operación cancelada por seguridad."
         }
-        return currentUid
+        return activeDb to currentUid
     }
 
     fun observeTodayUsage(userId: String): Flow<DailyUsage> {
+        if (isGuestOrOffline(userId)) {
+            return localQuotaState.map { it[userId] ?: defaultUsage(userId) }
+        }
+        val activeDb = db!!
         val path = "users/$userId/quota_windows/unified"
-        return db.collection("users")
+        return activeDb.collection("users")
             .document(userId)
             .collection("quota_windows")
             .document("unified")
@@ -77,10 +90,10 @@ class QuotaRepository(
                     .firstOrNull()
                 if (firestoreError == null && error is CancellationException) throw error
                 val exceptionToLog = firestoreError ?: (error as? Exception)
-                if (exceptionToLog != null && auth.currentUser?.uid == userId) {
+                if (exceptionToLog != null && auth?.currentUser?.uid == userId) {
                     handleFirestoreError(exceptionToLog, OperationType.GET, path)
                 }
-                throw error
+                emit(localQuotaState.value[userId] ?: defaultUsage(userId))
             }
     }
 
@@ -94,23 +107,94 @@ class QuotaRepository(
         mode: QuotaUsageMode = QuotaUsageMode.VOICE
     ): Result<DailyUsage> = consumeTurn(userId = userId, mode = mode, isVoice = true)
 
+    private fun consumeLocalTurn(
+        userId: String,
+        mode: QuotaUsageMode,
+        isVoice: Boolean
+    ): Result<DailyUsage> {
+        val nowMillis = System.currentTimeMillis()
+        val todayKey = todayDateKey(Date(nowMillis))
+        val weekKey = currentWeekKey(Date(nowMillis))
+        val existing = localQuotaState.value[userId] ?: defaultUsage(userId)
+
+        val baseDaily = if (existing.dateKey != todayKey) 0L else existing.dailyUsedPercent
+        val baseWeekly = if (existing.weekKey != weekKey) 0L else existing.weeklyUsedPercent
+        val currentPreview = existing.copy(
+            dateKey = todayKey,
+            dailyUsedPercent = baseDaily,
+            weekKey = weekKey,
+            weeklyUsedPercent = baseWeekly
+        )
+        if (!currentPreview.isModeAvailable(mode, nowMillis)) {
+            return Result.failure(QuotaExceededException(currentPreview.friendlyLimitMessageFor(mode, nowMillis)))
+        }
+
+        val maxPercent = currentPreview.maxPercent
+        val startingFreshCycle = currentPreview.usedPercent <= 0L || currentPreview.isInRechargePhase(nowMillis)
+        val nextWindowStart = if (startingFreshCycle) nowMillis else currentPreview.windowStartMillis
+        val nextUsedPercent = if (startingFreshCycle) {
+            mode.costPercent.coerceAtMost(maxPercent)
+        } else {
+            (currentPreview.usedPercent + mode.costPercent).coerceAtMost(maxPercent)
+        }
+
+        val nextCooldownStart = if (!startingFreshCycle && nextUsedPercent >= maxPercent) nowMillis else 0L
+        val nextFastBlocked = if (nextUsedPercent >= maxPercent) {
+            maxOf(currentPreview.fastBlockedUntilMillis, nowMillis + QuotaUsageMode.FAST.rechargeMillis)
+        } else {
+            currentPreview.effectiveBlockedUntilFor(QuotaUsageMode.FAST, nowMillis)
+        }
+        val nextAutoBlocked = if (nextUsedPercent >= maxPercent) {
+            maxOf(currentPreview.autoBlockedUntilMillis, nowMillis + QuotaUsageMode.AUTO.rechargeMillis)
+        } else {
+            currentPreview.effectiveBlockedUntilFor(QuotaUsageMode.AUTO, nowMillis)
+        }
+        val nextDeepBlocked = if (nextUsedPercent >= maxPercent) {
+            maxOf(currentPreview.deepBlockedUntilMillis, nowMillis + QuotaUsageMode.DEEP.rechargeMillis)
+        } else {
+            currentPreview.effectiveBlockedUntilFor(QuotaUsageMode.DEEP, nowMillis)
+        }
+
+        val delta = if (startingFreshCycle) nextUsedPercent else (nextUsedPercent - currentPreview.usedPercent).coerceAtLeast(1L)
+        val updated = currentPreview.copy(
+            windowStartMillis = nextWindowStart,
+            usedPercent = nextUsedPercent,
+            cooldownStartMillis = nextCooldownStart,
+            fastBlockedUntilMillis = nextFastBlocked,
+            autoBlockedUntilMillis = nextAutoBlocked,
+            deepBlockedUntilMillis = nextDeepBlocked,
+            dailyUsedPercent = (baseDaily + delta).coerceAtMost(currentPreview.dailyLimitPercent),
+            weeklyUsedPercent = (baseWeekly + delta).coerceAtMost(currentPreview.weeklyLimitPercent),
+            textTurnsUsed = if (isVoice) currentPreview.textTurnsUsed else currentPreview.textTurnsUsed + 1L,
+            voiceTurnsUsed = if (isVoice) currentPreview.voiceTurnsUsed + 1L else currentPreview.voiceTurnsUsed
+        )
+        val map = localQuotaState.value.toMutableMap()
+        map[userId] = updated
+        localQuotaState.value = map
+        return Result.success(updated)
+    }
+
     private suspend fun consumeTurn(
         userId: String,
         mode: QuotaUsageMode,
         isVoice: Boolean
     ): Result<DailyUsage> {
-        val docRef = db.collection("users")
+        if (isGuestOrOffline(userId)) {
+            return consumeLocalTurn(userId, mode, isVoice)
+        }
+        val activeDb = db!!
+        val docRef = activeDb.collection("users")
             .document(userId)
             .collection("quota_windows")
             .document("unified")
 
         return try {
-            val uid = requireAuthenticatedUser(userId)
+            val (_, uid) = requireAuthenticatedFirestore(userId)
             val nowMillis = System.currentTimeMillis()
             val todayKey = todayDateKey(Date(nowMillis))
             val weekKey = currentWeekKey(Date(nowMillis))
 
-            val updatedUsage = db.runTransaction { transaction ->
+            val updatedUsage = activeDb.runTransaction { transaction ->
                 val snapshot = transaction.get(docRef)
                 if (!snapshot.exists()) {
                     val initCost = mode.costPercent

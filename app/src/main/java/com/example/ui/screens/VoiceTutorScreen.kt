@@ -31,6 +31,7 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.horizontalScroll
@@ -98,6 +99,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.asImageBitmap
@@ -120,6 +122,7 @@ import com.example.data.model.SubjectArea
 import com.example.data.repository.GeminiLiveVoice
 import com.example.data.repository.VoiceProfile
 import com.example.ui.components.ExpressiveFloatingPillBar
+import com.example.ui.components.HorizontalScrollFadeRow
 import com.example.ui.components.ProgressiveBlurScrim
 import com.example.ui.components.QuotaLimitBanner
 import com.example.ui.components.QuotaStatusPill
@@ -356,10 +359,11 @@ fun VoiceTutorScreen(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(horizontal = 6.dp, vertical = 4.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Row(
+                        modifier = Modifier.weight(1f),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
@@ -377,16 +381,21 @@ fun VoiceTutorScreen(
                                 contentDescription = "Abrir menú lateral"
                             )
                         }
-                        Column {
+                        Column(modifier = Modifier.weight(1f)) {
                             Text(
                                 text = "Voz en vivo",
-                                style = MaterialTheme.typography.titleLarge,
-                                fontWeight = FontWeight.ExtraBold
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.ExtraBold,
+                                maxLines = 1,
+                                softWrap = false,
+                                overflow = TextOverflow.Ellipsis
                             )
                             Text(
                                 text = "${liveVoicePreset.label} · ${todayUsage.recommendedVoiceTier.displayName}",
                                 style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
                         }
                     }
@@ -411,7 +420,9 @@ fun VoiceTutorScreen(
                             label = {
                                 Text(
                                     text = if (liveCaptionsEnabled) "Subtítulos" else "Chat",
-                                    style = MaterialTheme.typography.labelSmall
+                                    style = MaterialTheme.typography.labelMedium,
+                                    maxLines = 1,
+                                    softWrap = false
                                 )
                             },
                             modifier = Modifier.testTag("voice_captions_toggle")
@@ -429,28 +440,41 @@ fun VoiceTutorScreen(
             }
 
             // Subject Selector
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            val voiceSubjectScroll = rememberScrollState()
+            HorizontalScrollFadeRow(
+                scrollState = voiceSubjectScroll,
+                modifier = Modifier.fillMaxWidth()
             ) {
-                SubjectArea.entries.forEach { subject ->
-                    val selected = selectedSubject == subject
-                    val chipScale by animateFloatAsState(
-                        targetValue = if (selected && !reduceMotion) 1.04f else 1f,
-                        animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy),
-                        label = "voice_subject_chip_scale"
-                    )
-                    FilterChip(
-                        selected = selected,
-                        onClick = {
-                            haptics.tap()
-                            viewModel.selectSubject(subject)
-                        },
-                        label = { Text(subject.displayName, style = MaterialTheme.typography.labelMedium) },
-                        modifier = Modifier.scale(chipScale)
-                    )
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(voiceSubjectScroll),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    SubjectArea.entries.forEach { subject ->
+                        val selected = selectedSubject == subject
+                        val chipScale by animateFloatAsState(
+                            targetValue = if (selected && !reduceMotion) 1.04f else 1f,
+                            animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy),
+                            label = "voice_subject_chip_scale"
+                        )
+                        FilterChip(
+                            selected = selected,
+                            onClick = {
+                                haptics.tap()
+                                viewModel.selectSubject(subject)
+                            },
+                            label = {
+                                Text(
+                                    text = subject.displayName,
+                                    style = MaterialTheme.typography.labelMedium,
+                                    maxLines = 1,
+                                    softWrap = false
+                                )
+                            },
+                            modifier = Modifier.scale(chipScale)
+                        )
+                    }
                 }
             }
 
@@ -519,71 +543,78 @@ fun VoiceTutorScreen(
             }
 
             // In-Call Multimodal Share Strip: Cámara, Fotos, Archivos/Drive, Pantalla/Pizarra
-            Row(
+            val shareStripScroll = rememberScrollState()
+            HorizontalScrollFadeRow(
+                scrollState = shareStripScroll,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .horizontalScroll(rememberScrollState())
-                    .padding(top = 8.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    .padding(top = 8.dp)
             ) {
-                FilterChip(
-                    selected = false,
-                    onClick = {
-                        haptics.tap()
-                        val granted = ContextCompat.checkSelfPermission(
-                            context,
-                            Manifest.permission.CAMERA
-                        ) == PackageManager.PERMISSION_GRANTED
-                        if (granted) {
-                            launchCameraCapture()
-                        } else {
-                            cameraPermissionLauncher.launch(Manifest.permission.CAMERA)
-                        }
-                    },
-                    leadingIcon = {
-                        Icon(Icons.Rounded.PhotoCamera, contentDescription = null, modifier = Modifier.size(16.dp))
-                    },
-                    label = { Text("Cámara", style = MaterialTheme.typography.labelMedium) },
-                    modifier = Modifier.testTag("voice_share_camera_button")
-                )
-                FilterChip(
-                    selected = false,
-                    onClick = {
-                        haptics.tap()
-                        photoPickerLauncher.launch(
-                            PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
-                        )
-                    },
-                    leadingIcon = {
-                        Icon(Icons.Rounded.PhotoLibrary, contentDescription = null, modifier = Modifier.size(16.dp))
-                    },
-                    label = { Text("Fotos", style = MaterialTheme.typography.labelMedium) },
-                    modifier = Modifier.testTag("voice_share_photos_button")
-                )
-                FilterChip(
-                    selected = false,
-                    onClick = {
-                        haptics.tap()
-                        documentPickerLauncher.launch(arrayOf("application/pdf", "text/*", "image/*"))
-                    },
-                    leadingIcon = {
-                        Icon(Icons.Rounded.AttachFile, contentDescription = null, modifier = Modifier.size(16.dp))
-                    },
-                    label = { Text("Archivos / Drive", style = MaterialTheme.typography.labelMedium) },
-                    modifier = Modifier.testTag("voice_share_files_button")
-                )
-                FilterChip(
-                    selected = isScreenShareActive,
-                    onClick = {
-                        haptics.tap()
-                        viewModel.toggleScreenShare()
-                    },
-                    leadingIcon = {
-                        Icon(Icons.Rounded.CastForEducation, contentDescription = null, modifier = Modifier.size(16.dp))
-                    },
-                    label = { Text("Pantalla / Pizarra", style = MaterialTheme.typography.labelMedium) },
-                    modifier = Modifier.testTag("voice_share_screen_button")
-                )
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(shareStripScroll),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    FilterChip(
+                        selected = false,
+                        onClick = {
+                            haptics.tap()
+                            val granted = ContextCompat.checkSelfPermission(
+                                context,
+                                Manifest.permission.CAMERA
+                            ) == PackageManager.PERMISSION_GRANTED
+                            if (granted) {
+                                launchCameraCapture()
+                            } else {
+                                cameraPermissionLauncher.launch(Manifest.permission.CAMERA)
+                            }
+                        },
+                        leadingIcon = {
+                            Icon(Icons.Rounded.PhotoCamera, contentDescription = null, modifier = Modifier.size(16.dp))
+                        },
+                        label = { Text("Cámara", style = MaterialTheme.typography.labelMedium, maxLines = 1, softWrap = false) },
+                        modifier = Modifier.testTag("voice_share_camera_button")
+                    )
+                    FilterChip(
+                        selected = false,
+                        onClick = {
+                            haptics.tap()
+                            photoPickerLauncher.launch(
+                                PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                            )
+                        },
+                        leadingIcon = {
+                            Icon(Icons.Rounded.PhotoLibrary, contentDescription = null, modifier = Modifier.size(16.dp))
+                        },
+                        label = { Text("Fotos", style = MaterialTheme.typography.labelMedium, maxLines = 1, softWrap = false) },
+                        modifier = Modifier.testTag("voice_share_photos_button")
+                    )
+                    FilterChip(
+                        selected = false,
+                        onClick = {
+                            haptics.tap()
+                            documentPickerLauncher.launch(arrayOf("application/pdf", "text/*", "image/*"))
+                        },
+                        leadingIcon = {
+                            Icon(Icons.Rounded.AttachFile, contentDescription = null, modifier = Modifier.size(16.dp))
+                        },
+                        label = { Text("Archivos / Drive", style = MaterialTheme.typography.labelMedium, maxLines = 1, softWrap = false) },
+                        modifier = Modifier.testTag("voice_share_files_button")
+                    )
+                    FilterChip(
+                        selected = isScreenShareActive,
+                        onClick = {
+                            haptics.tap()
+                            viewModel.toggleScreenShare()
+                        },
+                        leadingIcon = {
+                            Icon(Icons.Rounded.CastForEducation, contentDescription = null, modifier = Modifier.size(16.dp))
+                        },
+                        label = { Text("Pantalla / Pizarra", style = MaterialTheme.typography.labelMedium, maxLines = 1, softWrap = false) },
+                        modifier = Modifier.testTag("voice_share_screen_button")
+                    )
+                }
             }
 
             // Interactive Screen / Whiteboard Share Panel
@@ -891,12 +922,26 @@ fun VoiceTutorScreen(
                     animationSpec = if (reduceMotion) tween(0) else tween(240),
                     label = "voice_mic_color"
                 )
+                val micIconTint by animateColorAsState(
+                    targetValue = if (micContainerColor.luminance() > 0.45f) {
+                        Color(0xFF0A0D14)
+                    } else {
+                        Color.White
+                    },
+                    animationSpec = if (reduceMotion) tween(0) else tween(200),
+                    label = "voice_mic_icon_tint"
+                )
+                val micContrastRing = micIconTint.copy(
+                    alpha = if (effectiveState == VoiceCallState.LIMIT_REACHED) 0.25f else 0.55f
+                )
                 Surface(
                     shape = CircleShape,
                     color = micContainerColor,
-                    shadowElevation = 4.dp,
+                    contentColor = micIconTint,
+                    shadowElevation = 0.dp,
+                    border = BorderStroke(2.2.dp, micContrastRing),
                     modifier = Modifier
-                        .size(70.dp)
+                        .size(72.dp)
                         .scale(micScale)
                 ) {
                     IconButton(
@@ -943,12 +988,8 @@ fun VoiceTutorScreen(
                             } else {
                                 "Hablar con Noviq"
                             },
-                            tint = if (effectiveState == VoiceCallState.LIMIT_REACHED) {
-                                MaterialTheme.colorScheme.onSurfaceVariant
-                            } else {
-                                Color.White
-                            },
-                            modifier = Modifier.size(30.dp)
+                            tint = micIconTint,
+                            modifier = Modifier.size(31.dp)
                         )
                     }
                 }

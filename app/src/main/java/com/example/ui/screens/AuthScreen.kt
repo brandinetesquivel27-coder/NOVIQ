@@ -107,7 +107,6 @@ import com.example.data.repository.ThemeMode
 import com.example.data.repository.VisualVariant
 import com.example.ui.components.BreathingNoviqLogo
 import com.example.ui.components.ExpressiveFloatingPillBar
-import com.example.ui.components.GoogleBrandPill
 import com.example.ui.components.ProgressiveBlurScrim
 import com.example.ui.components.SoftReliefSurface
 import com.example.ui.components.progressiveEdgeMask
@@ -155,7 +154,9 @@ fun AuthScreen(
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    val credentialManager = remember(context) { CredentialManager.create(context) }
+    val credentialManager = remember(context) {
+        runCatching { CredentialManager.create(context) }.getOrNull()
+    }
     val haptics = LocalNoviqHaptics.current
     val isDark = LocalIsDarkTheme.current
 
@@ -299,8 +300,6 @@ fun AuthScreen(
                             .padding(horizontal = 24.dp),
                         verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        GoogleBrandPill()
-
                         Text(
                             text = stringResource(R.string.welcome_headline),
                             style = MaterialTheme.typography.displaySmall.copy(
@@ -749,7 +748,6 @@ fun AuthScreen(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
-                        GoogleBrandPill(modifier = Modifier.padding(start = 2.dp))
                         TextButton(
                             onClick = {
                                 haptics.tap()

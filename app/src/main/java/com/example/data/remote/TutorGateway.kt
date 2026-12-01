@@ -29,6 +29,28 @@ data class DynamicWelcomeContent(
     val isGenerative: Boolean = true
 )
 
+enum class ErrorDiagnosticCategory(val label: String) {
+    SIGN_ERROR("Error de signos"),
+    INVERTED_FORMULA("Fórmula invertida"),
+    UNIT_CONFUSION("Confusión de unidades"),
+    PARTIAL_READING("Lectura parcial")
+}
+
+data class ReinforcementExercise(
+    val id: String,
+    val subject: SubjectArea,
+    val topic: String,
+    val difficultyLabel: String,
+    val question: String,
+    val options: List<String>,
+    val correctIndex: Int,
+    val optionDiagnostics: List<ErrorDiagnosticCategory>,
+    val stepByStepHint: String,
+    val diagnosticExplanation: String,
+    val takeAwayRules: List<String> = emptyList(),
+    val isGenerative: Boolean = false
+)
+
 interface TutorGateway {
     fun streamTutorResponse(request: TutorRequest): Flow<String>
     suspend fun generateVoiceReply(request: TutorRequest): String
@@ -37,4 +59,17 @@ interface TutorGateway {
         subject: SubjectArea,
         timePeriod: String
     ): DynamicWelcomeContent
+
+    suspend fun generateReinforcementExercise(
+        subject: SubjectArea,
+        topic: String,
+        difficultyLabel: String = "Intermedio"
+    ): ReinforcementExercise? = null
+
+    suspend fun generateReinforcementBatch(
+        subject: SubjectArea,
+        difficultyLabel: String = "Intermedio",
+        count: Int = 6,
+        excludeQuestions: List<String> = emptyList()
+    ): List<ReinforcementExercise> = emptyList()
 }

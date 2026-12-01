@@ -19,12 +19,16 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.MenuBook
 import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.Calculate
+import androidx.compose.material.icons.rounded.Draw
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Science
+import androidx.compose.material.icons.rounded.TrackChanges
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -33,12 +37,15 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.data.model.SubjectArea
 
 @Composable
 fun SubjectsScreen(
     onStartGuidedTopic: (SubjectArea, String) -> Unit,
+    onOpenSubjectBoard: (SubjectArea) -> Unit = {},
+    onOpenReinforcement: (SubjectArea) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     Column(
@@ -77,7 +84,9 @@ fun SubjectsScreen(
                             subject,
                             "Hola Noviq, quiero estudiar paso a paso este tema de ${subject.displayName}: $topic"
                         )
-                    }
+                    },
+                    onOpenBoard = { onOpenSubjectBoard(subject) },
+                    onOpenReinforcement = { onOpenReinforcement(subject) }
                 )
             }
         }
@@ -88,14 +97,20 @@ fun SubjectsScreen(
 private fun SubjectDetailCard(
     subject: SubjectArea,
     icon: ImageVector,
-    onTopicClick: (String) -> Unit
+    onTopicClick: (String) -> Unit,
+    onOpenBoard: () -> Unit,
+    onOpenReinforcement: () -> Unit
 ) {
     Card(
         shape = RoundedCornerShape(22.dp),
         colors = CardDefaults.cardColors(
             containerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.94f)
         ),
-        elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
+        border = androidx.compose.foundation.BorderStroke(
+            0.85.dp,
+            MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)
+        ),
+        elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
         modifier = Modifier
             .fillMaxWidth()
             .testTag("subject_card_${subject.name.lowercase()}")
@@ -161,6 +176,52 @@ private fun SubjectDetailCard(
                             modifier = Modifier.size(20.dp)
                         )
                     }
+                }
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                OutlinedButton(
+                    onClick = onOpenBoard,
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier
+                        .weight(1f)
+                        .testTag("subject_board_btn_${subject.name.lowercase()}")
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Draw,
+                        contentDescription = null,
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Spacer(modifier = Modifier.size(6.dp))
+                    Text(
+                        text = "Pizarra",
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                FilledTonalButton(
+                    onClick = onOpenReinforcement,
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier
+                        .weight(1f)
+                        .testTag("subject_reinforcement_btn_${subject.name.lowercase()}")
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.TrackChanges,
+                        contentDescription = null,
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Spacer(modifier = Modifier.size(6.dp))
+                    Text(
+                        text = "Refuerzo",
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis
+                    )
                 }
             }
         }

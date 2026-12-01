@@ -247,6 +247,10 @@ class SettingsViewModel(
         viewModelScope.launch { preferencesRepository.setBackgroundStyle(style) }
     }
 
+    fun setSoundPack(pack: com.example.data.repository.SoundPack) {
+        viewModelScope.launch { preferencesRepository.setSoundPack(pack) }
+    }
+
     fun setWallpaperPreset(preset: WallpaperPreset) {
         viewModelScope.launch {
             preferencesRepository.setWallpaperPreset(preset)

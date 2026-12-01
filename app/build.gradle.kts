@@ -16,8 +16,8 @@ android {
     applicationId = "com.aistudio.noviq.x8k4m2"
     minSdk = 24
     targetSdk = 36
-    versionCode = 17
-    versionName = "16.1"
+    versionCode = 18
+    versionName = "17.6.2 Onyx"
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
   }

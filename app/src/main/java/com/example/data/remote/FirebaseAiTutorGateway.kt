@@ -8,6 +8,7 @@ import com.example.data.model.MessageSender
 import com.example.data.model.PedagogicalMode
 import com.example.data.model.SubjectArea
 import com.google.firebase.Firebase
+import com.google.firebase.FirebaseApp
 import com.google.firebase.ai.ai
 import com.google.firebase.ai.type.Content
 import com.google.firebase.ai.type.QuotaExceededException as AiQuotaExceededException
@@ -42,6 +43,11 @@ private const val WELCOME_TIMEOUT_MS = 12_000L
 private class FirstTokenTimeoutException : CancellationException("First token timed out")
 
 class FirebaseAiTutorGateway : TutorGateway {
+
+    private fun isAiAvailable(): Boolean = runCatching {
+        FirebaseApp.getInstance()
+        true
+    }.getOrDefault(false)
 
     private val primaryModel by lazy {
         Firebase.ai.generativeModel(
@@ -111,7 +117,64 @@ class FirebaseAiTutorGateway : TutorGateway {
         )
     }
 
+    private val reinforcementSchema by lazy {
+        Schema.obj(
+            properties = mapOf(
+                "topic" to Schema.string(description = "Subtema corto de secundaria (2 a 4 palabras)"),
+                "question" to Schema.string(description = "Enunciado claro de ejercicio escolar para secundaria en español"),
+                "options" to Schema.array(
+                    items = Schema.string(description = "Opción de respuesta breve"),
+                    description = "Exactamente 4 opciones"
+                ),
+                "correctIndex" to Schema.integer(description = "Índice 0..3 de la respuesta correcta"),
+                "hint" to Schema.string(description = "Pista guiada paso a paso sin revelar directamente la respuesta"),
+                "diagnosticExplanation" to Schema.string(description = "Explicación breve del error común y cómo evitarlo")
+            ),
+            optionalProperties = listOf("topic")
+        )
+    }
+
+    private val reinforcementModel by lazy {
+        Firebase.ai.generativeModel(
+            modelName = FAST_FALLBACK_MODEL_NAME,
+            generationConfig = generationConfig {
+                temperature = 0.75f
+                topP = 0.92f
+                maxOutputTokens = 650
+                responseMimeType = "application/json"
+                responseSchema = reinforcementSchema
+            }
+        )
+    }
+
+    private val reinforcementBatchSchema by lazy {
+        Schema.obj(
+            properties = mapOf(
+                "exercises" to Schema.array(
+                    items = reinforcementSchema,
+                    description = "Lista de ejercicios únicos sin repetir enunciados ni respuestas"
+                )
+            )
+        )
+    }
+
+    private val reinforcementBatchModel by lazy {
+        Firebase.ai.generativeModel(
+            modelName = PRIMARY_MODEL_NAME,
+            generationConfig = generationConfig {
+                temperature = 0.85f
+                topP = 0.94f
+                maxOutputTokens = 3200
+                responseMimeType = "application/json"
+                responseSchema = reinforcementBatchSchema
+            }
+        )
+    }
+
     override fun streamTutorResponse(request: TutorRequest): Flow<String> = flow {
+        if (!isAiAvailable()) {
+            throw IllegalStateException("Noviq IA no pudo inicializar la conexión en la nube en este dispositivo. Puedes usar Pizarra interactiva y Refuerzo de materia sin conexión.")
+        }
         val history = buildHistoryContents(request)
         val promptContent = buildTurnContent(request)
         val accumulated = StringBuilder()
@@ -291,6 +354,9 @@ class FirebaseAiTutorGateway : TutorGateway {
     }.flowOn(Dispatchers.IO)
 
     override suspend fun generateVoiceReply(request: TutorRequest): String = withContext(Dispatchers.IO) {
+        if (!isAiAvailable()) {
+            throw IllegalStateException("La conexión con Gemini en la nube no está disponible sin red en este momento.")
+        }
         val history = buildHistoryContents(request)
         val promptContent = buildTurnContent(request)
 
@@ -340,6 +406,9 @@ class FirebaseAiTutorGateway : TutorGateway {
         timePeriod: String
     ): DynamicWelcomeContent = withContext(Dispatchers.IO) {
         val firstName = studentName.trim().substringBefore(" ").ifBlank { "Estudiante" }
+        if (!isAiAvailable()) {
+            return@withContext fallbackDynamicWelcome(firstName, subject, timePeriod)
+        }
         val prompt = """
             Genera una bienvenida fresca, natural y creativa en español para $firstName ($timePeriod) dentro de la app educativa Noviq.
             Área elegida: ${subject.displayName}.
@@ -383,6 +452,152 @@ class FirebaseAiTutorGateway : TutorGateway {
         } catch (e: Exception) {
             Log.w(TAG, "Dynamic welcome generation fallback", e)
             fallbackDynamicWelcome(firstName, subject, timePeriod)
+        }
+    }
+
+    override suspend fun generateReinforcementExercise(
+        subject: SubjectArea,
+        topic: String,
+        difficultyLabel: String
+    ): ReinforcementExercise? = withContext(Dispatchers.IO) {
+        if (!isAiAvailable()) return@withContext null
+        val prompt = """
+            Crea 1 ejercicio de práctica guiada para secundaria.
+            Área: ${subject.displayName}.
+            Tema: $topic.
+            Nivel: $difficultyLabel.
+            Devuelve JSON con question, 4 options, correctIndex (0..3), hint (pista sin dar la respuesta), y diagnosticExplanation (por qué suelen equivocarse los estudiantes).
+        """.trimIndent()
+
+        return@withContext try {
+            val response = withTimeout(WELCOME_TIMEOUT_MS) {
+                reinforcementModel.generateContent(prompt)
+            }
+            val obj = JSONObject(response.text.orEmpty())
+            val question = obj.optString("question").trim()
+            val arr = obj.optJSONArray("options")
+            val options = buildList {
+                if (arr != null) {
+                    for (i in 0 until arr.length()) {
+                        val item = arr.optString(i).trim()
+                        if (item.isNotBlank()) add(item)
+                    }
+                }
+            }.take(4)
+            val correctIdx = obj.optInt("correctIndex", 0).coerceIn(0, (options.size - 1).coerceAtLeast(0))
+            val hint = obj.optString("hint").trim()
+            val explanation = obj.optString("diagnosticExplanation").trim()
+            if (question.isBlank() || options.size < 3 || hint.isBlank()) {
+                null
+            } else {
+                val defaultCat = when (subject) {
+                    SubjectArea.MATEMATICA -> ErrorDiagnosticCategory.SIGN_ERROR
+                    SubjectArea.FISICA -> ErrorDiagnosticCategory.UNIT_CONFUSION
+                    SubjectArea.CIENCIA_TECNOLOGIA -> ErrorDiagnosticCategory.INVERTED_FORMULA
+                    SubjectArea.COMUNICACION -> ErrorDiagnosticCategory.PARTIAL_READING
+                }
+                ReinforcementExercise(
+                    id = "ai_${subject.name.lowercase()}_${System.currentTimeMillis()}",
+                    subject = subject,
+                    topic = topic,
+                    difficultyLabel = difficultyLabel,
+                    question = question,
+                    options = options,
+                    correctIndex = correctIdx,
+                    optionDiagnostics = List(options.size) { defaultCat },
+                    stepByStepHint = hint,
+                    diagnosticExplanation = explanation.ifBlank { "Revisa los datos del enunciado paso a paso antes de operar." },
+                    isGenerative = true
+                )
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.w(TAG, "Reinforcement generation failed, caller will use curated bank", e)
+            null
+        }
+    }
+
+    override suspend fun generateReinforcementBatch(
+        subject: SubjectArea,
+        difficultyLabel: String,
+        count: Int,
+        excludeQuestions: List<String>
+    ): List<ReinforcementExercise> = withContext(Dispatchers.IO) {
+        if (!isAiAvailable() || count <= 0) return@withContext emptyList()
+        val safeCount = count.coerceIn(1, 10)
+        val excludedSnippet = excludeQuestions.takeLast(20).joinToString("\n- ") { it.take(120) }
+        val prompt = buildString {
+            append("Genera exactamente $safeCount ejercicios ÚNICOS de práctica rápida (30 segundos cada uno) para secundaria.\n")
+            append("Materia: ${subject.displayName}.\n")
+            append("Nivel de dificultad: $difficultyLabel.\n")
+            append("Varía los subtemas dentro de ${subject.displayName} (por ejemplo: ${subject.sampleTopics.joinToString(", ")}).\n")
+            append("Cada ejercicio debe tener 4 opciones claras y un solo índice correcto (0..3).\n")
+            if (excludedSnippet.isNotBlank()) {
+                append("PROHIBIDO repetir o parafrasear cualquiera de estos enunciados ya vistos:\n- $excludedSnippet\n")
+            }
+        }
+
+        return@withContext try {
+            val response = withTimeout(FALLBACK_TIMEOUT_MS) {
+                reinforcementBatchModel.generateContent(prompt)
+            }
+            val root = JSONObject(response.text.orEmpty())
+            val arr = root.optJSONArray("exercises") ?: return@withContext emptyList()
+            val defaultCat = when (subject) {
+                SubjectArea.MATEMATICA -> ErrorDiagnosticCategory.SIGN_ERROR
+                SubjectArea.FISICA -> ErrorDiagnosticCategory.UNIT_CONFUSION
+                SubjectArea.CIENCIA_TECNOLOGIA -> ErrorDiagnosticCategory.INVERTED_FORMULA
+                SubjectArea.COMUNICACION -> ErrorDiagnosticCategory.PARTIAL_READING
+            }
+            val seen = excludeQuestions.map { it.trim().lowercase() }.toMutableSet()
+            val baseTime = System.currentTimeMillis()
+            buildList {
+                for (i in 0 until arr.length()) {
+                    val obj = arr.optJSONObject(i) ?: continue
+                    val question = obj.optString("question").trim()
+                    val normalized = question.lowercase()
+                    if (question.isBlank() || !seen.add(normalized)) continue
+                    val optArr = obj.optJSONArray("options") ?: continue
+                    val options = buildList {
+                        for (j in 0 until optArr.length()) {
+                            val opt = optArr.optString(j).trim()
+                            if (opt.isNotBlank()) add(opt)
+                        }
+                    }.take(4)
+                    if (options.size < 3) continue
+                    val correctIdx = obj.optInt("correctIndex", 0).coerceIn(0, options.size - 1)
+                    val topic = obj.optString("topic").trim().ifBlank {
+                        subject.sampleTopics[i % subject.sampleTopics.size]
+                    }
+                    val hint = obj.optString("hint").trim().ifBlank {
+                        "Analiza los datos principales paso a paso."
+                    }
+                    val explanation = obj.optString("diagnosticExplanation").trim().ifBlank {
+                        "Verifica el procedimiento y descarta opciones incompatibles con los datos."
+                    }
+                    add(
+                        ReinforcementExercise(
+                            id = "ai_batch_${subject.name.lowercase()}_${baseTime}_$i",
+                            subject = subject,
+                            topic = topic,
+                            difficultyLabel = difficultyLabel,
+                            question = question,
+                            options = options,
+                            correctIndex = correctIdx,
+                            optionDiagnostics = List(options.size) { defaultCat },
+                            stepByStepHint = hint,
+                            diagnosticExplanation = explanation,
+                            isGenerative = true
+                        )
+                    )
+                }
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.w(TAG, "Reinforcement batch generation failed, caller will supplement locally", e)
+            emptyList()
         }
     }
 

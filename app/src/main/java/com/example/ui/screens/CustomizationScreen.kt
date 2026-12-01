@@ -124,7 +124,9 @@ fun CustomizationScreen(
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    val credentialManager = remember(context) { CredentialManager.create(context) }
+    val credentialManager = remember(context) {
+        runCatching { CredentialManager.create(context) }.getOrNull()
+    }
     val haptics = LocalNoviqHaptics.current
 
     val prefs by viewModel.preferences.collectAsStateWithLifecycle()
@@ -199,7 +201,7 @@ fun CustomizationScreen(
         SettingsEntrySpec(
             title = "Apariencia y fuentes",
             subtitle = "Tema ${prefs.themeMode.label}, ícono ${prefs.iconStyle.label}, fuentes y 36 fondos",
-            keywords = "tema oscuro claro fuente tipografia descargar vibracion haptica relieve 3d fondos paisajes arte animales musica universo planetas saturno urano tierra luna jupiter via lactea icono blanco negro",
+            keywords = "tema oscuro claro fuente tipografia descargar vibracion haptica relieve 3d fondos paisajes arte animales musica universo planetas saturno urano tierra luna jupiter via lactea icono blanco negro noviq v17.6.2 onyx descargar hd",
             icon = Icons.Rounded.Palette,
             testTag = "settings_appearance",
             onClick = {
@@ -302,9 +304,9 @@ fun CustomizationScreen(
 
     val aboutEntries = listOf(
         SettingsEntrySpec(
-            title = "Actualizaciones",
-            subtitle = "Noviq v${BuildConfig.VERSION_NAME} · Comprobar versión, web oficial y código QR",
-            keywords = "actualizacion version v16.1 apk qr web descargar",
+            title = "Actualizaciones y Novedades",
+            subtitle = "Noviq v${BuildConfig.VERSION_NAME} · Novedades, versión y código QR",
+            keywords = "actualizacion version v17.6.2 onyx novedades apk qr web descargar",
             icon = Icons.Rounded.SystemUpdate,
             testTag = "settings_updates",
             onClick = { activeSheet = SettingsSheetType.UPDATES }
@@ -312,15 +314,15 @@ fun CustomizationScreen(
         SettingsEntrySpec(
             title = "Preguntar a Noviq",
             subtitle = "Consulta guiada sobre cómo aprovechar todas las herramientas",
-            keywords = "ayuda preguntar tutor noviq guia",
+            keywords = "ayuda preguntar tutor noviq guia refuerzo pizarra",
             icon = Icons.Rounded.AutoAwesome,
             testTag = "settings_ask_noviq",
             onClick = onAskNoviq
         ),
         SettingsEntrySpec(
             title = "Acerca de Noviq",
-            subtitle = "Google · Créditos del desarrollador y propósito",
-            keywords = "acerca creditos desarrollador google secundaria",
+            subtitle = "Equipo Noviq · Google, GitHub y propósito",
+            keywords = "acerca creditos desarrollador bnt x apple 2 franurj carolma gelin google github secundaria",
             icon = Icons.Rounded.Info,
             testTag = "settings_about",
             onClick = { activeSheet = SettingsSheetType.ABOUT }

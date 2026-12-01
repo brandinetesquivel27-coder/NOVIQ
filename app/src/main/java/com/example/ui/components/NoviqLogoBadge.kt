@@ -20,10 +20,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
-import androidx.compose.ui.graphics.ColorMatrix
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.Dp
@@ -35,7 +35,7 @@ import com.example.ui.theme.LocalIsDarkTheme
 
 @Composable
 fun NoviqLogoBadge(
-    variant: VisualVariant,
+    @Suppress("UNUSED_PARAMETER") variant: VisualVariant,
     iconStyle: IconMonochromeStyle = IconMonochromeStyle.CRISTAL,
     isSelected: Boolean = false,
     reduceMotion: Boolean = false,
@@ -44,28 +44,38 @@ fun NoviqLogoBadge(
     cornerRadius: Dp = 14.dp
 ) {
     val isDark = LocalIsDarkTheme.current
-    val resolvedLightBg = iconStyle == IconMonochromeStyle.CLARO || (iconStyle == IconMonochromeStyle.SIMPLE && !isDark)
 
     val targetContainer = when (iconStyle) {
         IconMonochromeStyle.CLARO -> Color(0xFFFFFFFF)
-        IconMonochromeStyle.OSCURO -> Color(0xFF0A0A0C)
-        IconMonochromeStyle.AZUL_NOCHE -> Color(0xFF1E2030)
-        IconMonochromeStyle.DEGRADADO -> Color(0xFF3B82F6)
-        IconMonochromeStyle.GRADIENTE -> Color(0xFF091326)
-        IconMonochromeStyle.CRISTAL -> if (isDark) Color(0xFF1A2538) else Color(0xFFEAF4FF)
+        IconMonochromeStyle.OSCURO -> Color(0xFF0A0A0D)
+        IconMonochromeStyle.AZUL_NOCHE -> Color(0xFF1E2038)
+        IconMonochromeStyle.DEGRADADO -> Color(0xFF2563EB)
+        IconMonochromeStyle.GRADIENTE -> Color(0xFF4F46E5)
+        IconMonochromeStyle.CRISTAL -> if (isDark) Color(0xFF1A2538) else Color(0xFFE0F2FE)
         IconMonochromeStyle.ELEGANTE -> Color(0xFF111827)
         IconMonochromeStyle.SIMPLE -> if (isDark) Color(0xFF18181B) else Color(0xFFF4F4F5)
     }
 
     val targetBorder = when (iconStyle) {
-        IconMonochromeStyle.CLARO -> if (isSelected) Color(0xFF111111) else Color(0xFFD1D5DB)
-        IconMonochromeStyle.OSCURO -> if (isSelected) Color.White else Color(0xFF374151)
-        IconMonochromeStyle.AZUL_NOCHE -> if (isSelected) Color.White else Color(0xFF4338CA)
-        IconMonochromeStyle.DEGRADADO -> Color(0xFF93C5FD)
-        IconMonochromeStyle.GRADIENTE -> Color(0xFF38BDF8)
-        IconMonochromeStyle.CRISTAL -> if (isDark) Color(0xFF7DD3FC) else Color(0xFF0284C7)
-        IconMonochromeStyle.ELEGANTE -> Color(0xFFD97706)
-        IconMonochromeStyle.SIMPLE -> if (isSelected) Color.Gray else Color.Transparent
+        IconMonochromeStyle.CLARO -> if (isSelected) Color(0xFF0F172A) else Color(0xFFD1D5DB)
+        IconMonochromeStyle.OSCURO -> if (isSelected) Color.White else Color(0xFF27272A)
+        IconMonochromeStyle.AZUL_NOCHE -> if (isSelected) Color(0xFF93C5FD) else Color(0xFF4338CA)
+        IconMonochromeStyle.DEGRADADO -> if (isSelected) Color.White else Color(0xFF93C5FD).copy(alpha = 0.65f)
+        IconMonochromeStyle.GRADIENTE -> if (isSelected) Color.White else Color(0xFFC084FC).copy(alpha = 0.72f)
+        IconMonochromeStyle.CRISTAL -> if (isDark) Color(0xFF7DD3FC).copy(alpha = 0.85f) else Color(0xFF0284C7).copy(alpha = 0.7f)
+        IconMonochromeStyle.ELEGANTE -> if (isSelected) Color(0xFFFDE68A) else Color(0xFFD97706).copy(alpha = 0.75f)
+        IconMonochromeStyle.SIMPLE -> if (isSelected) Color(0xFF71717A) else Color.Transparent
+    }
+
+    val targetEmblemTint = when (iconStyle) {
+        IconMonochromeStyle.CLARO -> Color(0xFF0F172A)
+        IconMonochromeStyle.OSCURO -> Color(0xFFFFFFFF)
+        IconMonochromeStyle.AZUL_NOCHE -> Color(0xFFFFFFFF)
+        IconMonochromeStyle.DEGRADADO -> Color(0xFFFFFFFF)
+        IconMonochromeStyle.GRADIENTE -> Color(0xFFFFFFFF)
+        IconMonochromeStyle.CRISTAL -> if (isDark) Color(0xFF7DD3FC) else Color(0xFF0369A1)
+        IconMonochromeStyle.ELEGANTE -> Color(0xFFFDE68A)
+        IconMonochromeStyle.SIMPLE -> if (isDark) Color(0xFFF4F4F5) else Color(0xFF18181B)
     }
 
     val containerColor by animateColorAsState(
@@ -78,6 +88,11 @@ fun NoviqLogoBadge(
         animationSpec = if (reduceMotion) tween(0) else tween(260),
         label = "icon_border"
     )
+    val emblemTint by animateColorAsState(
+        targetValue = targetEmblemTint,
+        animationSpec = if (reduceMotion) tween(0) else tween(260),
+        label = "icon_emblem_tint"
+    )
     val scale by animateFloatAsState(
         targetValue = if (isSelected && !reduceMotion) 1.06f else 1f,
         animationSpec = spring(
@@ -87,41 +102,57 @@ fun NoviqLogoBadge(
         label = "icon_scale"
     )
 
-    val useInvertedInk = iconStyle == IconMonochromeStyle.CLARO ||
-        (iconStyle == IconMonochromeStyle.SIMPLE && !isDark)
-
-    val logoFilter = when {
-        useInvertedInk -> ColorFilter.colorMatrix(
-            ColorMatrix(
-                floatArrayOf(
-                    -0.2445f, -0.8225f, -0.0830f, 0f, 282f,
-                    -0.2445f, -0.8225f, -0.0830f, 0f, 282f,
-                    -0.2445f, -0.8225f, -0.0830f, 0f, 282f,
-                    0f, 0f, 0f, 1f, 0f
-                )
-            )
-        )
-        iconStyle == IconMonochromeStyle.GRADIENTE || iconStyle == IconMonochromeStyle.DEGRADADO -> ColorFilter.tint(Color(0xFF7DD3FC))
-        iconStyle == IconMonochromeStyle.ELEGANTE -> ColorFilter.tint(Color(0xFFFDE68A))
-        else -> ColorFilter.colorMatrix(
-            ColorMatrix().apply {
-                setToSaturation(0f)
-            }
-        )
-    }
-
     val shape = RoundedCornerShape(cornerRadius)
     val bgBrush = when (iconStyle) {
-        IconMonochromeStyle.GRADIENTE -> Brush.linearGradient(listOf(Color(0xFF071121), Color(0xFF172554), Color(0xFF7C3AED)))
-        IconMonochromeStyle.DEGRADADO -> Brush.linearGradient(listOf(Color(0xFF2563EB), Color(0xFF93C5FD)))
-        IconMonochromeStyle.CRISTAL -> Brush.linearGradient(
-            listOf(
-                containerColor.copy(alpha = 0.88f),
-                targetBorder.copy(alpha = 0.24f)
-            )
+        IconMonochromeStyle.CLARO -> Brush.linearGradient(listOf(Color(0xFFFFFFFF), Color(0xFFF8FAFC)))
+        IconMonochromeStyle.OSCURO -> Brush.linearGradient(listOf(Color(0xFF09090B), Color(0xFF18181B)))
+        IconMonochromeStyle.AZUL_NOCHE -> Brush.linearGradient(
+            colors = listOf(Color(0xFF0B1120), Color(0xFF1E2038), Color(0xFF312E81)),
+            start = Offset.Zero,
+            end = Offset(140f, 140f)
         )
-        IconMonochromeStyle.AZUL_NOCHE -> Brush.linearGradient(listOf(Color(0xFF1E2030), Color(0xFF312E81)))
-        else -> Brush.linearGradient(listOf(containerColor, containerColor))
+        IconMonochromeStyle.DEGRADADO -> Brush.linearGradient(
+            colors = listOf(Color(0xFF1D4ED8), Color(0xFF3B82F6), Color(0xFF60A5FA)),
+            start = Offset.Zero,
+            end = Offset(140f, 140f)
+        )
+        IconMonochromeStyle.GRADIENTE -> Brush.linearGradient(
+            colors = listOf(Color(0xFF06B6D4), Color(0xFF4F46E5), Color(0xFFEC4899)),
+            start = Offset.Zero,
+            end = Offset(140f, 140f)
+        )
+        IconMonochromeStyle.CRISTAL -> if (isDark) {
+            Brush.linearGradient(
+                colors = listOf(Color(0xFF0F172A), Color(0xFF1A2538), Color(0xFF0369A1)),
+                start = Offset.Zero,
+                end = Offset(140f, 140f)
+            )
+        } else {
+            Brush.linearGradient(
+                colors = listOf(Color(0xFFF0F9FF), Color(0xFFE0F2FE), Color(0xFFBAE6FD)),
+                start = Offset.Zero,
+                end = Offset(140f, 140f)
+            )
+        }
+        IconMonochromeStyle.ELEGANTE -> Brush.linearGradient(
+            colors = listOf(Color(0xFF0B0F19), Color(0xFF1F2937)),
+            start = Offset.Zero,
+            end = Offset(140f, 140f)
+        )
+        IconMonochromeStyle.SIMPLE -> Brush.linearGradient(listOf(containerColor, containerColor))
+    }
+
+    val sheenBrush = when (iconStyle) {
+        IconMonochromeStyle.CRISTAL -> Brush.verticalGradient(
+            listOf(Color.White.copy(alpha = if (isDark) 0.18f else 0.55f), Color.Transparent)
+        )
+        else -> null
+    }
+
+    val borderWidth = when {
+        iconStyle == IconMonochromeStyle.SIMPLE && !isSelected -> 0.dp
+        isSelected -> 2.dp
+        else -> 1.15.dp
     }
 
     Box(
@@ -130,18 +161,21 @@ fun NoviqLogoBadge(
             .size(size)
             .clip(shape)
             .background(bgBrush)
-            .border(BorderStroke(if (isSelected) 2.dp else 1.25.dp, borderColor), shape)
-            .padding(2.dp),
+            .then(
+                if (sheenBrush != null) Modifier.background(sheenBrush) else Modifier
+            )
+            .then(
+                if (borderWidth > 0.dp) Modifier.border(BorderStroke(borderWidth, borderColor), shape) else Modifier
+            )
+            .padding((size * 0.14f).coerceAtLeast(4.dp)),
         contentAlignment = Alignment.Center
     ) {
         Image(
-            painter = painterResource(id = R.drawable.noviq_logo),
+            painter = painterResource(id = R.drawable.noviq_emblem),
             contentDescription = "Logotipo de Noviq",
-            contentScale = ContentScale.Crop,
-            colorFilter = logoFilter,
-            modifier = Modifier
-                .fillMaxSize()
-                .clip(RoundedCornerShape((cornerRadius - 2.dp).coerceAtLeast(6.dp)))
+            contentScale = ContentScale.Fit,
+            colorFilter = ColorFilter.tint(emblemTint),
+            modifier = Modifier.fillMaxSize()
         )
     }
 }

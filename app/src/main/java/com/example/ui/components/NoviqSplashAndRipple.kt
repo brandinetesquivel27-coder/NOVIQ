@@ -227,7 +227,7 @@ fun NoviqSplashMorphOverlay(
                     }
                 )
                 Text(
-                    text = "Tutor educativo · v16.1",
+                    text = "Tutor educativo · v17.6.2 Onyx",
                     style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.primary,
                     modifier = Modifier.graphicsLayer {

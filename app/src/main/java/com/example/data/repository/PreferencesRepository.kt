@@ -289,6 +289,17 @@ data class StorageUsageSummary(
     }
 }
 
+enum class SoundPack(val label: String, val subtitle: String) {
+    MODERN("Moderno (Marimba)", "Sonidos limpios tipo marimba y gota"),
+    CLASSICAL("Clásico (Armónico)", "Acordes acústicos cálidos"),
+    RELAXING("Relajante (Lo-Fi)", "Tonos suaves y calmados de estudio");
+
+    companion object {
+        fun fromRaw(raw: String?): SoundPack =
+            entries.firstOrNull { it.name == raw } ?: MODERN
+    }
+}
+
 data class AppPreferences(
     val themeMode: ThemeMode = ThemeMode.SYSTEM,
     val useDynamicColor: Boolean = true,
@@ -306,6 +317,7 @@ data class AppPreferences(
     val showSourcesAndLinks: Boolean = true,
     val responseRippleSoundEnabled: Boolean = false,
     val hapticFeedbackEnabled: Boolean = true,
+    val soundPack: SoundPack = SoundPack.MODERN,
     val fontStyleId: String = BundledFontStyle.NOVIQ_MODERNO.id,
     val customFontPath: String = "",
     val customFontName: String = "",
@@ -371,6 +383,7 @@ class PreferencesRepository(private val context: Context) {
         val HEY_NOVIQ_HOTWORD = booleanPreferencesKey("hey_noviq_hotword")
         val LEGACY_HEY_NOVIC_HOTWORD = booleanPreferencesKey("hey_novic_hotword")
         val EXTERNAL_WEB_URL = stringPreferencesKey("external_web_url")
+        val SOUND_PACK = stringPreferencesKey("sound_pack")
     }
 
     val preferences: Flow<AppPreferences> = context.noviqPreferencesDataStore.data.map { prefs ->
@@ -411,6 +424,7 @@ class PreferencesRepository(private val context: Context) {
             showSourcesAndLinks = prefs[Keys.SHOW_SOURCES_AND_LINKS] ?: true,
             responseRippleSoundEnabled = prefs[Keys.RESPONSE_RIPPLE_SOUND] ?: false,
             hapticFeedbackEnabled = prefs[Keys.HAPTIC_FEEDBACK_ENABLED] ?: true,
+            soundPack = SoundPack.fromRaw(prefs[Keys.SOUND_PACK]),
             fontStyleId = resolvedFontStyleId,
             customFontPath = validFontPath,
             customFontName = prefs[Keys.CUSTOM_FONT_NAME].orEmpty(),
@@ -502,6 +516,10 @@ class PreferencesRepository(private val context: Context) {
 
     suspend fun setHapticFeedbackEnabled(enabled: Boolean) {
         context.noviqPreferencesDataStore.edit { it[Keys.HAPTIC_FEEDBACK_ENABLED] = enabled }
+    }
+
+    suspend fun setSoundPack(pack: SoundPack) {
+        context.noviqPreferencesDataStore.edit { it[Keys.SOUND_PACK] = pack.name }
     }
 
     suspend fun setFontStyleId(fontStyleId: String) {

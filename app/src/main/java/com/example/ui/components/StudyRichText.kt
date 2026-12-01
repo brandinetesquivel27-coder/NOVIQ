@@ -236,32 +236,47 @@ fun StudyRichText(
                     Surface(
                         shape = RoundedCornerShape(14.dp),
                         color = mathBg,
-                        border = BorderStroke(1.dp, mathBorder),
+                        border = BorderStroke(0.85.dp, mathBorder),
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Column(
-                            modifier = Modifier
-                                .horizontalScroll(rememberScrollState())
-                                .padding(horizontal = 14.dp, vertical = 10.dp),
-                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
-                            block.formula
-                                .lines()
-                                .filter { it.isNotBlank() }
-                                .forEach { formulaLine ->
-                                    Text(
-                                        text = formatMathExpression(
-                                            expr = formulaLine.trim(),
-                                            baseFontSize = 16.sp,
-                                            accentColor = accentColor
-                                        ),
-                                        style = MaterialTheme.typography.bodyLarge.copy(
-                                            fontFamily = FontFamily.Serif,
-                                            fontWeight = FontWeight.Medium
-                                        ),
-                                        color = textColor
-                                    )
-                                }
+                            Surface(
+                                shape = RoundedCornerShape(50),
+                                color = accentColor.copy(alpha = 0.14f)
+                            ) {
+                                Text(
+                                    text = "Fórmula",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    color = accentColor,
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
+                                )
+                            }
+                            Column(
+                                modifier = Modifier.horizontalScroll(rememberScrollState()),
+                                verticalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                block.formula
+                                    .lines()
+                                    .filter { it.isNotBlank() }
+                                    .forEach { formulaLine ->
+                                        Text(
+                                            text = formatMathExpression(
+                                                expr = formulaLine.trim(),
+                                                baseFontSize = 16.sp,
+                                                accentColor = accentColor
+                                            ),
+                                            style = MaterialTheme.typography.bodyLarge.copy(
+                                                fontFamily = FontFamily.Serif,
+                                                fontWeight = FontWeight.Medium
+                                            ),
+                                            color = textColor
+                                        )
+                                    }
+                            }
                         }
                     }
                 }
@@ -869,6 +884,12 @@ private fun replaceLatexTokens(input: String): String {
     val vecRegex = Regex("""\\vec\{([^{}]+)\}""")
     out = vecRegex.replace(out) { "${it.groupValues[1].trim()}\u20D7" }
 
+    val overlineRegex = Regex("""\\overline\{([^{}]+)\}""")
+    out = overlineRegex.replace(out) { "${it.groupValues[1].trim()}\u0304" }
+
+    val hatRegex = Regex("""\\hat\{([^{}]+)\}""")
+    out = hatRegex.replace(out) { "${it.groupValues[1].trim()}\u0302" }
+
     val textRegex = Regex("""\\text\{([^{}]+)\}""")
     out = textRegex.replace(out) { it.groupValues[1] }
 
@@ -893,6 +914,8 @@ private fun replaceLatexTokens(input: String): String {
         "\\infty" to "∞",
         "\\circ" to "°",
         "\\degree" to "°",
+        "\\angle" to "∠",
+        "\\triangle" to "△",
         "\\Delta" to "Δ",
         "\\Sigma" to "Σ",
         "\\Omega" to "Ω",
@@ -915,6 +938,8 @@ private fun replaceLatexTokens(input: String): String {
         "\\right)" to ")",
         "\\left[" to "[",
         "\\right]" to "]",
+        "\\left\\{" to "{",
+        "\\right\\}" to "}",
         "\\," to " ",
         "\\;" to " ",
         "\\!" to ""

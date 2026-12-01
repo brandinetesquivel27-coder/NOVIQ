@@ -26,6 +26,7 @@ import androidx.compose.material.icons.outlined.Forum
 import androidx.compose.material.icons.outlined.Image
 import androidx.compose.material.icons.outlined.RecordVoiceOver
 import androidx.compose.material.icons.outlined.Settings
+import androidx.compose.material.icons.outlined.TrackChanges
 import androidx.compose.material.icons.rounded.AddComment
 import androidx.compose.material.icons.rounded.ChatBubbleOutline
 import androidx.compose.material.icons.rounded.DeleteOutline
@@ -63,6 +64,7 @@ import com.example.ui.theme.LocalLiquidGlassConfig
 enum class DrawerDestination {
     CHAT,
     VOICE,
+    REINFORCEMENT,
     LIBRARY,
     IMAGES,
     PROGRESS,
@@ -120,15 +122,34 @@ fun StudyDrawerContent(
                     cornerRadius = 12.dp
                 )
                 Column(modifier = Modifier.weight(1f)) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Text(
+                            text = studentName,
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f, fill = false)
+                        )
+                        Surface(
+                            shape = RoundedCornerShape(50),
+                            color = MaterialTheme.colorScheme.primary.copy(alpha = 0.14f)
+                        ) {
+                            Text(
+                                text = "17.6.2",
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.primary,
+                                maxLines = 1,
+                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp)
+                            )
+                        }
+                    }
                     Text(
-                        text = studentName,
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.Bold,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                    Text(
-                        text = studentEmail ?: "Cuenta Google activa",
+                        text = studentEmail ?: "Cuenta local · Modo invitado",
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 1,
@@ -200,6 +221,13 @@ fun StudyDrawerContent(
                 selected = currentDestination == DrawerDestination.VOICE,
                 testTag = "drawer_nav_voice",
                 onClick = { onNavigate(DrawerDestination.VOICE) }
+            )
+            DrawerShortcutItem(
+                label = "Refuerzo de materia",
+                icon = Icons.Outlined.TrackChanges,
+                selected = currentDestination == DrawerDestination.REINFORCEMENT,
+                testTag = "drawer_nav_reinforcement",
+                onClick = { onNavigate(DrawerDestination.REINFORCEMENT) }
             )
             DrawerShortcutItem(
                 label = "Biblioteca",
