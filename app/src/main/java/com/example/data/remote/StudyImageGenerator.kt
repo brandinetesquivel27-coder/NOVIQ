@@ -132,7 +132,7 @@ class StudyImageGenerator {
         }
         throw IllegalStateException(
             finalError?.let(::humanizeImageError)
-                ?: "No se pudo generar el esquema visual. Verifica si la facturación Blaze está activa en Firebase o intenta con otra descripción."
+                ?: "No se pudo generar el esquema visual. Verifica la configuración del servicio o intenta con otra descripción."
         )
     }
 
@@ -163,7 +163,7 @@ class StudyImageGenerator {
         val lower = raw.lowercase()
         return when {
             lower.contains("billing") || lower.contains("blaze") ->
-                "La generación de imágenes requiere facturación activa (Blaze) en Firebase para completar esta solicitud."
+                "La generación de imágenes requiere facturación activa en Firebase para completar esta solicitud."
             lower.contains("quota") || lower.contains("429") ->
                 "El generador de esquemas está ocupado en este momento. Intenta en unos segundos."
             lower.contains("app check") || lower.contains("403") ->

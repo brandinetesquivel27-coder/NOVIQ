@@ -387,21 +387,7 @@ class TutorViewModel(
             _pendingUserMessage.value = displayPrompt
 
             try {
-                // 1. Reserve per-user unified percentage quota (6h window + mode-specific recharge)
-                val quotaResult = quotaRepository.consumeTextTurn(currentUserId, quotaMode)
-                if (quotaResult.isFailure) {
-                    val error = quotaResult.exceptionOrNull()
-                    if (error is QuotaExceededException) {
-                        _limitReachedNotice.value = error.message
-                    } else {
-                        _bannerError.value = error?.localizedMessage ?: "No se pudo verificar tu cupo de estudio."
-                        _canRetryLastMessage.value = true
-                    }
-                    return@launch
-                }
-                val updatedUsage = quotaResult.getOrDefault(currentUsage)
-
-                // 2. Ensure an active StudySession exists in Firestore
+                // 1. Ensure an active StudySession exists in Firestore
                 var sessionId = _activeSessionId.value
                 var isFirstTurnInSession = false
                 if (sessionId.isNullOrBlank()) {
@@ -423,7 +409,7 @@ class TutorViewModel(
 
                 val existingMessages = (messagesState.value as? UiState.Success)?.data.orEmpty()
 
-                // 3. Persist the student's message
+                // 2. Persist the student's message
                 val userMsgResult = sessionRepository.appendMessage(
                     userId = currentUserId,
                     sessionId = sessionId,
@@ -441,12 +427,12 @@ class TutorViewModel(
                 }
                 _pendingUserMessage.value = null
 
-                // 4. Stream Noviq's pedagogical response respecting Fast Lite vs Auto Reasoning vs Deep Argon
+                // 3. Stream Noviq's pedagogical response respecting Fast Lite vs Auto Reasoning vs Deep Argon
                 val preferredTier = when {
-                    _deepReasoningEnabled.value && updatedUsage.isModeAvailable(com.example.data.model.QuotaUsageMode.DEEP) -> AutoModelTier.AUTO_DEEP_REASONING
+                    _deepReasoningEnabled.value && currentUsage.isModeAvailable(com.example.data.model.QuotaUsageMode.DEEP) -> AutoModelTier.AUTO_DEEP_REASONING
                     currentEngineMode == com.example.data.repository.AssistantEngineMode.FAST_LITE -> AutoModelTier.AUTO_ECO_LITE
-                    currentEngineMode == com.example.data.repository.AssistantEngineMode.DEEP_ARGON && updatedUsage.generalUsageRatio() < 0.90f -> AutoModelTier.AUTO_DEEP_REASONING
-                    else -> updatedUsage.recommendedTextTier
+                    currentEngineMode == com.example.data.repository.AssistantEngineMode.DEEP_ARGON && currentUsage.generalUsageRatio() < 0.90f -> AutoModelTier.AUTO_DEEP_REASONING
+                    else -> currentUsage.recommendedTextTier
                 }
                 val profile = userProfile.value
                 val request = TutorRequest(
@@ -469,8 +455,13 @@ class TutorViewModel(
                     _streamingReply.value = partial
                 }
 
-                // 5. Persist Noviq's response and update study progress metrics
+                // 4. Consume quota and persist Noviq's response ONLY after AI succeeds cleanly
                 if (finalReply.isNotBlank()) {
+                    quotaRepository.consumeTextTurn(currentUserId, quotaMode).onFailure { err ->
+                        if (err is QuotaExceededException) {
+                            _limitReachedNotice.value = err.message
+                        }
+                    }
                     sessionRepository.appendMessage(
                         userId = currentUserId,
                         sessionId = sessionId,
@@ -485,13 +476,16 @@ class TutorViewModel(
                         messagesDelta = 1L
                     )
                     lastFailedAttempt = null
+                } else {
+                    _bannerError.value = "Noviq no recibió respuesta. No se gastó tu cupo; intenta nuevamente."
+                    _canRetryLastMessage.value = true
                 }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
                 Log.e(TAG, "Error during tutoring exchange", e)
                 _bannerError.value = e.localizedMessage
-                    ?: "No pudimos conectar con Noviq. Revisa tu conexión e inténtalo otra vez."
+                    ?: "No pudimos conectar con Noviq. No se descontó tu cupo; inténtalo otra vez."
                 _canRetryLastMessage.value = true
             } finally {
                 _pendingUserMessage.value = null

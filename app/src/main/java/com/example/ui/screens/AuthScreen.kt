@@ -166,6 +166,7 @@ fun AuthScreen(
 
     var showLanguagePicker by remember { mutableStateOf(false) }
     var showAccessibilityPanel by remember { mutableStateOf(false) }
+    var accountPickerStatus by remember { mutableStateOf<String?>(null) }
 
     // Smooth Pixel-like staggered entrance
     var showHero by remember { mutableStateOf(reduceMotion) }
@@ -209,7 +210,6 @@ fun AuthScreen(
                 credentialManager = credentialManager,
                 onAuthSuccess = {
                     isCheckingSession = false
-                    onAuthSuccess()
                 },
                 onUnauthenticated = {
                     isCheckingSession = false
@@ -244,17 +244,6 @@ fun AuthScreen(
             )
         }
 
-        ProgressiveBlurScrim(
-            isTop = true,
-            height = 64.dp,
-            modifier = Modifier.align(Alignment.TopCenter)
-        )
-        ProgressiveBlurScrim(
-            isTop = false,
-            height = 96.dp,
-            modifier = Modifier.align(Alignment.BottomCenter)
-        )
-
         Column(
             modifier = Modifier
                 .widthIn(max = 560.dp)
@@ -286,15 +275,16 @@ fun AuthScreen(
                     )
                 }
 
-                // 2. Left-aligned bold Pixel-style welcome headline + rotating tagline
+                // 2. Centered expressive welcome headline + rotating tagline
                 AnimatedVisibility(
                     visible = showHeadline,
-                    enter = fadeIn(tween(320, easing = PixelEaseOut)) + slideInVertically(
-                        initialOffsetY = { if (reduceMotion) 0 else it / 5 },
-                        animationSpec = tween(320, easing = PixelEaseOut)
+                    enter = fadeIn(tween(340, easing = PixelEaseOut)) + slideInVertically(
+                        initialOffsetY = { if (reduceMotion) 0 else it / 4 },
+                        animationSpec = spring(dampingRatio = 0.80f, stiffness = Spring.StiffnessMediumLow)
                     )
                 ) {
                     Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(horizontal = 24.dp),
@@ -307,6 +297,7 @@ fun AuthScreen(
                                 letterSpacing = (-0.5).sp
                             ),
                             fontWeight = FontWeight.ExtraBold,
+                            textAlign = androidx.compose.ui.text.style.TextAlign.Center,
                             color = MaterialTheme.colorScheme.onBackground
                         )
 
@@ -316,7 +307,7 @@ fun AuthScreen(
                                 if (reduceMotion) {
                                     fadeIn(tween(0)) togetherWith fadeOut(tween(0))
                                 } else {
-                                    (fadeIn(tween(260)) + slideInVertically { it / 6 }) togetherWith fadeOut(tween(180))
+                                    (fadeIn(tween(280)) + slideInVertically { it / 5 }) togetherWith fadeOut(tween(180))
                                 }
                             },
                             label = "welcome_dynamic_tagline"
@@ -324,6 +315,7 @@ fun AuthScreen(
                             Text(
                                 text = line,
                                 style = MaterialTheme.typography.bodyMedium,
+                                textAlign = androidx.compose.ui.text.style.TextAlign.Center,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
@@ -556,6 +548,39 @@ fun AuthScreen(
                                             )
                                         }
                                     }
+                                }
+                            }
+                        }
+
+                        AnimatedVisibility(
+                            visible = isLoading && accountPickerStatus != null,
+                            enter = fadeIn(tween(220)) + expandVertically(tween(220)),
+                            exit = fadeOut(tween(160)) + shrinkVertically(tween(160))
+                        ) {
+                            Surface(
+                                shape = RoundedCornerShape(18.dp),
+                                color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.72f),
+                                border = BorderStroke(1.dp, primaryColor.copy(alpha = 0.4f)),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("auth_account_selection_banner")
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(14.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                                ) {
+                                    CircularProgressIndicator(
+                                        modifier = Modifier.size(20.dp),
+                                        strokeWidth = 2.4.dp,
+                                        color = primaryColor
+                                    )
+                                    Text(
+                                        text = accountPickerStatus.orEmpty(),
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = MaterialTheme.colorScheme.onPrimaryContainer
+                                    )
                                 }
                             }
                         }
@@ -797,20 +822,24 @@ fun AuthScreen(
                         onClick = {
                             haptics.confirm()
                             errorMessage = null
+                            accountPickerStatus = "Selecciona tu cuenta de Google para continuar…"
                             isLoading = true
                             onGoogleSignInClicked(
                                 context = context,
                                 credentialManager = credentialManager,
                                 onAuthSuccess = {
+                                    accountPickerStatus = "Cuenta verificada · Preparando tu guía de inicio…"
                                     isLoading = false
                                     onAuthSuccess()
                                 },
                                 onAuthError = { msg ->
+                                    accountPickerStatus = null
                                     isLoading = false
                                     errorMessage = msg
                                 },
                                 scope = scope,
                                 onAuthCancelled = {
+                                    accountPickerStatus = null
                                     isLoading = false
                                 }
                             )
@@ -914,7 +943,7 @@ private fun PixelScallopedNoviqHero(
             .height(258.dp),
         contentAlignment = Alignment.Center
     ) {
-        // Rotating glowing scalloped concentric wave rings
+        // Rotating glowing scalloped concentric wave rings (centered)
         Canvas(
             modifier = Modifier
                 .fillMaxSize()
@@ -922,23 +951,23 @@ private fun PixelScallopedNoviqHero(
                     rotationZ = rotationDeg
                 }
         ) {
-            val cx = size.width * 0.56f
-            val cy = size.height * 0.44f
+            val cx = size.width * 0.50f
+            val cy = size.height * 0.46f
             val baseR = size.minDimension * 0.41f
 
             // Ambient lighting glow inside the scalloped circle
             drawCircle(
                 brush = Brush.radialGradient(
                     colors = listOf(
-                        primaryColor.copy(alpha = 0.22f * pulse),
-                        tertiaryColor.copy(alpha = 0.12f * pulse),
+                        primaryColor.copy(alpha = 0.24f * pulse),
+                        tertiaryColor.copy(alpha = 0.14f * pulse),
                         Color.Transparent
                     ),
                     center = Offset(cx, cy),
-                    radius = baseR * 1.32f
+                    radius = baseR * 1.35f
                 ),
                 center = Offset(cx, cy),
-                radius = baseR * 1.32f
+                radius = baseR * 1.35f
             )
 
             buildScallopedRingPath(ringPath1, cx, cy, baseR, amp = baseR * 0.055f, lobes = 12)
@@ -1002,10 +1031,13 @@ private fun PixelScallopedNoviqHero(
             )
         }
 
-        // Breathing Noviq logo centered smoothly inside the scalloped aura
+        // Breathing Noviq logo centered smoothly with gentle floating motion inside the scalloped aura
         Box(
             modifier = Modifier
-                .padding(start = 24.dp, bottom = 14.dp),
+                .padding(bottom = 14.dp)
+                .graphicsLayer {
+                    translationY = if (effectiveReduce) 0f else (pulse - 0.5f) * -10f
+                },
             contentAlignment = Alignment.Center
         ) {
             BreathingNoviqLogo(

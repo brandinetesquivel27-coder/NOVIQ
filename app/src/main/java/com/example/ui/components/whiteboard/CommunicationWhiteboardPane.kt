@@ -101,7 +101,8 @@ fun CommunicationWhiteboardPane(
             items = CommunicationBranch.entries,
             selected = branch,
             labelOf = { it.label },
-            onSelected = { branch = it }
+            onSelected = { branch = it },
+            tagOf = { "comm_branch_${it.name.lowercase()}" }
         )
 
         WhiteboardChipSelector(

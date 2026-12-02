@@ -95,7 +95,8 @@ fun PhysicsWhiteboardPane(
             items = PhysicsDivision.entries,
             selected = division,
             labelOf = { it.label },
-            onSelected = { division = it }
+            onSelected = { division = it },
+            tagOf = { "physics_division_${it.name.lowercase()}" }
         )
 
         when (division) {

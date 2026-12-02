@@ -50,8 +50,12 @@ import com.example.data.model.AchievementBadge
 import com.example.data.model.DailyUsage
 import com.example.data.model.StudyProgressSummary
 import com.example.data.model.UiState
+import com.example.data.repository.CalendarCellShape
+import com.example.data.repository.CalendarColorTheme
+import com.example.data.repository.CalendarDetailMode
 import com.example.ui.components.ExpressiveFloatingPillBar
 import com.example.ui.components.NoviqHighlightedTitle
+import com.example.ui.components.ProgressCalendarCard
 import com.example.ui.components.ProgressiveBlurScrim
 import com.example.ui.components.SoftReliefSurface
 import com.example.ui.components.SubjectDistributionDonutChart
@@ -69,6 +73,12 @@ fun ProgressAchievementsScreen(
     todayUsage: DailyUsage,
     reduceMotion: Boolean,
     onOpenDrawer: () -> Unit,
+    calendarCellShape: CalendarCellShape = CalendarCellShape.ROUNDED_SQUARE,
+    calendarColorTheme: CalendarColorTheme = CalendarColorTheme.ONYX_NEON,
+    calendarDetailMode: CalendarDetailMode = CalendarDetailMode.MINUTES,
+    onChangeCalendarCellShape: (CalendarCellShape) -> Unit = {},
+    onChangeCalendarColorTheme: (CalendarColorTheme) -> Unit = {},
+    onChangeCalendarDetailMode: (CalendarDetailMode) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val progressState by viewModel.progressState.collectAsStateWithLifecycle()
@@ -169,6 +179,22 @@ fun ProgressAchievementsScreen(
                                     .widthIn(min = 145.dp)
                             )
                         }
+                    }
+
+                    // 1b. Customizable Monthly & Yearly Streak Calendar
+                    item {
+                        ProgressCalendarCard(
+                            dayStatsByDate = summary.dayStatsByDate,
+                            currentStreakDays = summary.currentStreakDays,
+                            bestStreakDays = summary.bestStreakDays,
+                            cellShape = calendarCellShape,
+                            colorTheme = calendarColorTheme,
+                            detailMode = calendarDetailMode,
+                            reduceMotion = reduceMotion,
+                            onChangeCellShape = onChangeCalendarCellShape,
+                            onChangeColorTheme = onChangeCalendarColorTheme,
+                            onChangeDetailMode = onChangeCalendarDetailMode
+                        )
                     }
 
                     // 2. Bar Chart: Time Dedicated per Subject

@@ -21,6 +21,7 @@ import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.unit.dp
 import androidx.test.core.app.ApplicationProvider
+import com.example.core.audio.NoviqRingtonesCatalog
 import com.example.core.crash.NoviqCrashGuard
 import com.example.core.icons.LauncherIconManager
 import com.example.core.notifications.StudyNotificationManager
@@ -29,6 +30,7 @@ import com.example.data.model.DailyUsage
 import com.example.data.model.PedagogicalMode
 import com.example.data.model.QuotaUsageMode
 import com.example.data.model.SessionMode
+import com.example.data.model.StudyDayStats
 import com.example.data.model.SubjectArea
 import com.example.data.remote.DynamicWelcomeContent
 import com.example.data.remote.TutorGateway
@@ -36,6 +38,9 @@ import com.example.data.remote.TutorRequest
 import com.example.data.repository.AppPreferences
 import com.example.data.repository.BackupRepository
 import com.example.data.repository.BundledFontStyle
+import com.example.data.repository.CalendarCellShape
+import com.example.data.repository.CalendarColorTheme
+import com.example.data.repository.CalendarDetailMode
 import com.example.data.repository.FontDownloadManager
 import com.example.data.repository.GeminiLiveVoice
 import com.example.data.repository.IconMonochromeStyle
@@ -46,6 +51,7 @@ import com.example.data.repository.StudySessionRepository
 import com.example.data.repository.ThemeMode
 import com.example.data.repository.UpdateCheckRepository
 import com.example.data.repository.UpdateCheckResult
+import com.example.data.repository.VisualVariant
 import com.example.data.repository.WallpaperCategory
 import com.example.data.repository.WallpaperPreset
 import com.example.ui.components.ExpressiveFloatingPillBar
@@ -53,19 +59,26 @@ import com.example.ui.components.GoogleBrandPill
 import com.example.ui.components.InteractiveSubjectBoard
 import com.example.ui.components.NoviqWallpapersSection
 import com.example.ui.components.PreloadedWallpaperCanvas
+import com.example.ui.components.ProgressCalendarCard
 import com.example.ui.components.SoftReliefSurface
 import com.example.ui.components.UsageStatisticsCard
+import com.example.ui.screens.NoviqOnboardingScreen
 import com.example.ui.screens.SettingsAboutSheet
+import com.example.ui.screens.SettingsRingtonesSheet
 import com.example.ui.screens.SettingsUpdatesSheet
 import com.example.ui.screens.SubjectReinforcementScreen
 import com.example.ui.screens.VoiceAudioWaveVisualizer
 import com.example.ui.theme.NoviqTheme
 import com.example.ui.viewmodel.ReinforcementViewModel
 import com.example.ui.viewmodel.SettingsViewModel
+import com.example.ui.viewmodel.TutorViewModel
+import com.example.ui.viewmodel.VoiceViewModel
 import com.example.voice.HeyNoviqHotwordMatcher
 import com.example.voice.VoiceCallState
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
@@ -368,18 +381,19 @@ class ExampleRobolectricTest {
 
         composeTestRule.waitForIdle()
         composeTestRule.onNodeWithTag("interactive_subject_board").assertIsDisplayed()
-        composeTestRule.onNodeWithTag("math_board_functions_tab").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("math_branch_algebra").assertIsDisplayed()
 
         composeTestRule.onNodeWithTag("whiteboard_subject_ciencia_tecnologia").performClick()
         composeTestRule.waitForIdle()
-        composeTestRule.onNodeWithTag("science_board_cell_tab").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("science_division_chemistry").assertIsDisplayed()
 
         composeTestRule.onNodeWithTag("whiteboard_subject_fisica").performClick()
         composeTestRule.waitForIdle()
-        composeTestRule.onNodeWithTag("physics_board_kinematics_tab").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("physics_division_classical").assertIsDisplayed()
 
         composeTestRule.onNodeWithTag("whiteboard_subject_comunicacion").performClick()
         composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("comm_branch_lenguaje").assertIsDisplayed()
         composeTestRule.onNodeWithTag("whiteboard_send_to_chat_button").performScrollTo().performClick()
         composeTestRule.waitForIdle()
 
@@ -421,33 +435,45 @@ class ExampleRobolectricTest {
         composeTestRule.waitForIdle()
         composeTestRule.onNodeWithTag("subject_reinforcement_screen").assertIsDisplayed()
 
-        // Q1 wrong answer (option 1 instead of 0) triggers ErrorDiagnosticCard
-        composeTestRule.onNodeWithTag("reinforcement_option_1").performScrollTo().performClick()
+        // Start Matemática reinforcement session from the 4-subject setup hub
+        composeTestRule.onNodeWithTag("reinforcement_start_matematica").performScrollTo().performClick()
+        composeTestRule.waitForIdle()
+
+        // Wait up to 3s for batch generation to populate the first exercise
+        composeTestRule.waitUntil(timeoutMillis = 3_000L) {
+            vm.uiState.value.currentExercise != null
+        }
+        composeTestRule.waitForIdle()
+
+        val firstExercise = vm.uiState.value.currentExercise!!
+        val wrongIndex = (firstExercise.correctIndex + 1) % firstExercise.options.size
+
+        // Q1 wrong answer triggers ErrorDiagnosticCard
+        composeTestRule.onNodeWithTag("reinforcement_option_$wrongIndex").performScrollTo().performClick()
         composeTestRule.waitForIdle()
         composeTestRule.onNode(hasScrollToIndexAction())
             .performScrollToNode(hasTestTag("reinforcement_error_diagnostic_card"))
         composeTestRule.waitForIdle()
         composeTestRule.onNodeWithTag("reinforcement_error_diagnostic_card").assertIsDisplayed()
-
-        // Correct Q1 (option 0) then advance
-        composeTestRule.onNode(hasScrollToIndexAction())
-            .performScrollToNode(hasTestTag("reinforcement_question_card"))
-        composeTestRule.onNodeWithTag("reinforcement_option_0").performScrollTo().performClick()
-        composeTestRule.waitForIdle()
         composeTestRule.onNodeWithTag("reinforcement_next_button").performScrollTo().performClick()
         composeTestRule.waitForIdle()
 
-        // Q2 correct index is 1
-        composeTestRule.onNodeWithTag("reinforcement_option_1").performScrollTo().performClick()
-        composeTestRule.waitForIdle()
-        composeTestRule.onNodeWithTag("reinforcement_next_button").performScrollTo().performClick()
-        composeTestRule.waitForIdle()
-
-        // Q3 correct index is 1
-        composeTestRule.onNodeWithTag("reinforcement_option_1").performScrollTo().performClick()
-        composeTestRule.waitForIdle()
-        composeTestRule.onNodeWithTag("reinforcement_next_button").performScrollTo().performClick()
-        composeTestRule.waitForIdle()
+        // Complete remaining exercises in the 10-question block
+        val remaining = (vm.uiState.value.targetQuestionCount - 1).coerceAtLeast(1)
+        repeat(remaining) {
+            composeTestRule.waitUntil(timeoutMillis = 3_000L) {
+                vm.uiState.value.currentExercise != null || vm.uiState.value.blockCompleted
+            }
+            if (!vm.uiState.value.blockCompleted) {
+                val ex = vm.uiState.value.currentExercise!!
+                composeTestRule.onNodeWithTag("reinforcement_option_${ex.correctIndex}")
+                    .performScrollTo()
+                    .performClick()
+                composeTestRule.waitForIdle()
+                composeTestRule.onNodeWithTag("reinforcement_next_button").performScrollTo().performClick()
+                composeTestRule.waitForIdle()
+            }
+        }
 
         composeTestRule.onNode(hasScrollToIndexAction())
             .performScrollToNode(hasTestTag("reinforcement_topic_wrapup_card"))
@@ -520,6 +546,10 @@ class ExampleRobolectricTest {
         composeTestRule.onNodeWithTag("updates_onyx_hero_banner").performScrollTo().assertIsDisplayed()
         composeTestRule.onNodeWithText("Noviq v17.6.2 Onyx").assertIsDisplayed()
         composeTestRule.onNodeWithText("Pizarra interactiva por materia").performScrollTo().assertIsDisplayed()
+        composeTestRule.onNodeWithTag("official_web_link_card").performScrollTo().assertIsDisplayed()
+        composeTestRule.onNodeWithText("Página Web: https://noviq-app-officialweb.ai.studio").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("github_repo_input").assertDoesNotExist()
+        composeTestRule.onNodeWithTag("official_web_url_input").assertDoesNotExist()
     }
 
     @Test
@@ -548,7 +578,7 @@ class ExampleRobolectricTest {
         }
 
         composeTestRule.waitForIdle()
-        composeTestRule.onNodeWithText("Google").assertIsDisplayed()
+        composeTestRule.onNodeWithText("Google", substring = true).assertIsDisplayed()
         composeTestRule.onNodeWithText("GitHub").assertIsDisplayed()
         composeTestRule.onNodeWithTag("about_team_card").performScrollTo().assertIsDisplayed()
         composeTestRule.onNodeWithText("BNT X").performScrollTo().assertIsDisplayed()
@@ -557,5 +587,222 @@ class ExampleRobolectricTest {
         composeTestRule.onNodeWithText("CarolMA").performScrollTo().assertIsDisplayed()
         composeTestRule.onNodeWithText("Gelin").performScrollTo().assertIsDisplayed()
     }
+
+    @Test
+    fun `official web url and github releases parser behave accurately`() {
+        assertEquals("https://noviq-app-officialweb.ai.studio", AppPreferences.DEFAULT_EXTERNAL_WEB_URL)
+        assertEquals("TU_USUARIO/TU_REPO", AppPreferences.DEFAULT_GITHUB_REPO)
+
+        val repo = UpdateCheckRepository()
+        assertEquals("octocat/noviq-onyx", repo.extractGithubSlug("https://github.com/octocat/noviq-onyx"))
+        assertEquals("octocat/noviq-onyx", repo.extractGithubSlug("octocat/noviq-onyx/releases"))
+
+        val newerReleaseJson = """
+            {
+              "tag_name": "v18.0.0",
+              "name": "Noviq v18.0.0",
+              "body": "Mejoras de estabilidad y pizarras.",
+              "html_url": "https://github.com/octocat/noviq-onyx/releases/tag/v18.0.0",
+              "assets": [
+                {
+                  "name": "noviq-release.apk",
+                  "browser_download_url": "https://github.com/octocat/noviq-onyx/releases/download/v18.0.0/noviq-release.apk"
+                }
+              ]
+            }
+        """.trimIndent()
+        val parsedNew = repo.parseGithubReleaseJson(
+            body = newerReleaseJson,
+            fallbackUrl = "https://github.com/octocat/noviq-onyx/releases/latest"
+        )
+        assertTrue(parsedNew is UpdateCheckResult.UpdateAvailable)
+        val avail = parsedNew as UpdateCheckResult.UpdateAvailable
+        assertEquals("v18.0.0", avail.latestVersionName)
+        assertEquals(
+            "https://github.com/octocat/noviq-onyx/releases/download/v18.0.0/noviq-release.apk",
+            avail.downloadUrl
+        )
+
+        val sameReleaseJson = """
+            {
+              "tag_name": "v17.6.2",
+              "html_url": "https://github.com/octocat/noviq-onyx/releases/tag/v17.6.2",
+              "assets": []
+            }
+        """.trimIndent()
+        val parsedSame = repo.parseGithubReleaseJson(
+            body = sameReleaseJson,
+            fallbackUrl = "https://github.com/octocat/noviq-onyx/releases/latest"
+        )
+        assertTrue(parsedSame is UpdateCheckResult.UpToDate)
+    }
+
+    @Test
+    fun `ai errors in chat and voice never deduct usage quota`() = runBlocking {
+        val failingGateway = object : TutorGateway {
+            override fun streamTutorResponse(request: TutorRequest): Flow<String> = flow {
+                throw IllegalStateException("Firebase App check token is invalid")
+            }
+
+            override suspend fun generateVoiceReply(request: TutorRequest): String {
+                throw IllegalStateException("Firebase App check token is invalid")
+            }
+
+            override suspend fun generateDynamicWelcome(
+                studentName: String,
+                subject: SubjectArea,
+                timePeriod: String
+            ): DynamicWelcomeContent = DynamicWelcomeContent("Hola", "Sub", listOf("Tema 1"))
+        }
+
+        val sessionRepo = StudySessionRepository(db = null, auth = null)
+        val quotaRepo = QuotaRepository(db = null, auth = null)
+        val progressRepo = ProgressRepository(db = null, auth = null)
+        val guestId = "guest_quota_error_guard"
+
+        val tutorVm = TutorViewModel(
+            sessionRepository = sessionRepo,
+            quotaRepository = quotaRepo,
+            progressRepository = progressRepo,
+            tutorGateway = failingGateway,
+            currentUserId = guestId,
+            initialDisplayName = "Estudiante"
+        )
+        tutorVm.sendMessage("Explícame derivadas paso a paso")
+
+        val deadline = System.currentTimeMillis() + 3_000L
+        while (tutorVm.isSending.value && System.currentTimeMillis() < deadline) {
+            delay(40L)
+        }
+        assertNotNull(tutorVm.bannerError.value)
+        assertEquals(0L, quotaRepo.observeTodayUsage(guestId).first().usedPercent)
+
+        val voiceVm = VoiceViewModel(
+            sessionRepository = sessionRepo,
+            quotaRepository = quotaRepo,
+            progressRepository = progressRepo,
+            tutorGateway = failingGateway,
+            currentUserId = guestId,
+            initialDisplayName = "Estudiante"
+        )
+        voiceVm.processSpokenPrompt("Hola Noviq", onSpeakReply = {})
+        val voiceDeadline = System.currentTimeMillis() + 3_000L
+        while (voiceVm.callState.value == VoiceCallState.THINKING && System.currentTimeMillis() < voiceDeadline) {
+            delay(40L)
+        }
+        assertEquals(VoiceCallState.ERROR, voiceVm.callState.value)
+        assertEquals(0L, quotaRepo.observeTodayUsage(guestId).first().usedPercent)
+    }
+
+    @Test
+    fun `ringtones catalog has 10 tracks with Over The Horizon by BASSCUBE as star track`() {
+        val tracks = NoviqRingtonesCatalog.tracks
+        assertEquals(10, tracks.size)
+        val star = tracks.first()
+        assertTrue(star.isStarTrack)
+        assertEquals("Over The Horizon", star.title)
+        assertEquals("BASSCUBE", star.author)
+        assertEquals("Over The Horizon.mp3", star.fileName)
+        assertNotNull(star.coverResId)
+
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val prefsRepo = PreferencesRepository(context)
+        val sessionRepo = StudySessionRepository(db = null, auth = null)
+        val settingsVm = SettingsViewModel(
+            appContext = context,
+            preferencesRepository = prefsRepo,
+            sessionRepository = sessionRepo,
+            backupRepository = BackupRepository(context, prefsRepo, sessionRepo),
+            updateCheckRepository = UpdateCheckRepository(),
+            fontDownloadManager = FontDownloadManager(context),
+            currentUserId = "guest_local_user",
+            userEmail = null
+        )
+
+        composeTestRule.setContent {
+            NoviqTheme(themeMode = ThemeMode.DARK, reduceMotion = true) {
+                SettingsRingtonesSheet(
+                    reduceMotion = true,
+                    viewModel = settingsVm
+                )
+            }
+        }
+
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("ringtone_item_over_the_horizon").assertIsDisplayed()
+        composeTestRule.onNodeWithText("1. Over The Horizon").assertIsDisplayed()
+        composeTestRule.onNodeWithText("BASSCUBE", substring = true).assertIsDisplayed()
+    }
+
+    @Test
+    fun `progress calendar supports customization controls and month navigation`() {
+        var latestShape = CalendarCellShape.ROUNDED_SQUARE
+        var latestTheme = CalendarColorTheme.ONYX_NEON
+        val sampleDays = mapOf(
+            "2026-12-01" to StudyDayStats(
+                userId = "u1",
+                dateKey = "2026-12-01",
+                mathSeconds = 900L,
+                messagesCount = 4L
+            )
+        )
+
+        composeTestRule.setContent {
+            NoviqTheme(themeMode = ThemeMode.DARK, reduceMotion = true) {
+                ProgressCalendarCard(
+                    dayStatsByDate = sampleDays,
+                    currentStreakDays = 3,
+                    bestStreakDays = 5,
+                    cellShape = latestShape,
+                    colorTheme = latestTheme,
+                    detailMode = CalendarDetailMode.MINUTES,
+                    reduceMotion = true,
+                    onChangeCellShape = { latestShape = it },
+                    onChangeColorTheme = { latestTheme = it },
+                    onChangeDetailMode = {}
+                )
+            }
+        }
+
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("progress_calendar_card").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("calendar_month_year_header").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("calendar_customize_toggle").performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("calendar_customizer_panel").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("calendar_shape_diamond").performClick()
+        composeTestRule.onNodeWithTag("calendar_theme_streak_fire").performClick()
+        composeTestRule.waitForIdle()
+        assertEquals(CalendarCellShape.DIAMOND, latestShape)
+        assertEquals(CalendarColorTheme.STREAK_FIRE, latestTheme)
+    }
+
+    @Test
+    fun `onboarding guide navigates smoothly to Todo listo Noviq esta listo para usarse`() {
+        var finished = false
+        composeTestRule.setContent {
+            NoviqTheme(themeMode = ThemeMode.DARK, reduceMotion = true) {
+                NoviqOnboardingScreen(
+                    studentName = "Lucía",
+                    visualVariant = VisualVariant.SOFT_AURORA,
+                    iconStyle = IconMonochromeStyle.CRISTAL,
+                    reduceMotion = true,
+                    onFinishOnboarding = { finished = true }
+                )
+            }
+        }
+
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("noviq_onboarding_screen").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("onboarding_skip_button").performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("onboarding_ready_title").performScrollTo().assertIsDisplayed()
+        composeTestRule.onNodeWithText("Todo listo, Noviq está listo para usarse").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("onboarding_finish_button").performClick()
+        composeTestRule.waitForIdle()
+        assertTrue(finished)
+    }
 }
+
+
 

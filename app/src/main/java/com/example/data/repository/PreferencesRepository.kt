@@ -300,6 +300,41 @@ enum class SoundPack(val label: String, val subtitle: String) {
     }
 }
 
+enum class CalendarCellShape(val label: String) {
+    CIRCLE("Círculo"),
+    CAPSULE("Cápsula"),
+    ROUNDED_SQUARE("Suave"),
+    DIAMOND("Diamante");
+
+    companion object {
+        fun fromRaw(raw: String?): CalendarCellShape =
+            entries.firstOrNull { it.name == raw } ?: ROUNDED_SQUARE
+    }
+}
+
+enum class CalendarColorTheme(val label: String) {
+    STREAK_FIRE("Fuego Racha"),
+    ONYX_NEON("Onyx Neón"),
+    HEATMAP_EMERALD("Esmeralda"),
+    SUBJECT_COLOR("Por Materia");
+
+    companion object {
+        fun fromRaw(raw: String?): CalendarColorTheme =
+            entries.firstOrNull { it.name == raw } ?: ONYX_NEON
+    }
+}
+
+enum class CalendarDetailMode(val label: String) {
+    CLEAN("Limpio"),
+    MINUTES("Minutos"),
+    BADGES("Insignias");
+
+    companion object {
+        fun fromRaw(raw: String?): CalendarDetailMode =
+            entries.firstOrNull { it.name == raw } ?: MINUTES
+    }
+}
+
 data class AppPreferences(
     val themeMode: ThemeMode = ThemeMode.SYSTEM,
     val useDynamicColor: Boolean = true,
@@ -333,7 +368,12 @@ data class AppPreferences(
     val liveCaptionsEnabled: Boolean = true,
     val weeklyNotificationsEnabled: Boolean = true,
     val heyNoviqHotwordEnabled: Boolean = false,
-    val externalWebUrl: String = DEFAULT_EXTERNAL_WEB_URL
+    val externalWebUrl: String = DEFAULT_EXTERNAL_WEB_URL,
+    val githubRepo: String = DEFAULT_GITHUB_REPO,
+    val onboardingCompleted: Boolean = false,
+    val calendarCellShape: CalendarCellShape = CalendarCellShape.ROUNDED_SQUARE,
+    val calendarColorTheme: CalendarColorTheme = CalendarColorTheme.ONYX_NEON,
+    val calendarDetailMode: CalendarDetailMode = CalendarDetailMode.MINUTES
 ) {
     val reduceMotion: Boolean
         get() = motionLevel == MotionLevel.REDUCED
@@ -342,7 +382,8 @@ data class AppPreferences(
         get() = motionLevel == MotionLevel.MODERATE
 
     companion object {
-        const val DEFAULT_EXTERNAL_WEB_URL = "https://noviq-app.github.io/noviq"
+        const val DEFAULT_EXTERNAL_WEB_URL = "https://noviq-app-officialweb.ai.studio"
+        const val DEFAULT_GITHUB_REPO = "TU_USUARIO/TU_REPO"
     }
 }
 
@@ -383,7 +424,12 @@ class PreferencesRepository(private val context: Context) {
         val HEY_NOVIQ_HOTWORD = booleanPreferencesKey("hey_noviq_hotword")
         val LEGACY_HEY_NOVIC_HOTWORD = booleanPreferencesKey("hey_novic_hotword")
         val EXTERNAL_WEB_URL = stringPreferencesKey("external_web_url")
+        val GITHUB_REPO = stringPreferencesKey("github_repo")
         val SOUND_PACK = stringPreferencesKey("sound_pack")
+        val ONBOARDING_COMPLETED = booleanPreferencesKey("onboarding_completed")
+        val CALENDAR_CELL_SHAPE = stringPreferencesKey("calendar_cell_shape")
+        val CALENDAR_COLOR_THEME = stringPreferencesKey("calendar_color_theme")
+        val CALENDAR_DETAIL_MODE = stringPreferencesKey("calendar_detail_mode")
     }
 
     val preferences: Flow<AppPreferences> = context.noviqPreferencesDataStore.data.map { prefs ->
@@ -444,7 +490,14 @@ class PreferencesRepository(private val context: Context) {
                 ?: false,
             externalWebUrl = prefs[Keys.EXTERNAL_WEB_URL]
                 ?.takeIf { it.isNotBlank() }
-                ?: AppPreferences.DEFAULT_EXTERNAL_WEB_URL
+                ?: AppPreferences.DEFAULT_EXTERNAL_WEB_URL,
+            githubRepo = prefs[Keys.GITHUB_REPO]
+                ?.takeIf { it.isNotBlank() }
+                ?: AppPreferences.DEFAULT_GITHUB_REPO,
+            onboardingCompleted = prefs[Keys.ONBOARDING_COMPLETED] ?: false,
+            calendarCellShape = CalendarCellShape.fromRaw(prefs[Keys.CALENDAR_CELL_SHAPE]),
+            calendarColorTheme = CalendarColorTheme.fromRaw(prefs[Keys.CALENDAR_COLOR_THEME]),
+            calendarDetailMode = CalendarDetailMode.fromRaw(prefs[Keys.CALENDAR_DETAIL_MODE])
         )
     }
 
@@ -639,6 +692,38 @@ class PreferencesRepository(private val context: Context) {
         context.noviqPreferencesDataStore.edit { it[Keys.EXTERNAL_WEB_URL] = normalized }
     }
 
+    suspend fun setGithubRepo(repo: String) {
+        val normalized = normalizeGithubRepoInput(repo).ifBlank { AppPreferences.DEFAULT_GITHUB_REPO }
+        context.noviqPreferencesDataStore.edit { it[Keys.GITHUB_REPO] = normalized }
+    }
+
+    suspend fun setOnboardingCompleted(completed: Boolean) {
+        context.noviqPreferencesDataStore.edit { it[Keys.ONBOARDING_COMPLETED] = completed }
+    }
+
+    suspend fun setCalendarCellShape(shape: CalendarCellShape) {
+        context.noviqPreferencesDataStore.edit { it[Keys.CALENDAR_CELL_SHAPE] = shape.name }
+    }
+
+    suspend fun setCalendarColorTheme(theme: CalendarColorTheme) {
+        context.noviqPreferencesDataStore.edit { it[Keys.CALENDAR_COLOR_THEME] = theme.name }
+    }
+
+    suspend fun setCalendarDetailMode(mode: CalendarDetailMode) {
+        context.noviqPreferencesDataStore.edit { it[Keys.CALENDAR_DETAIL_MODE] = mode.name }
+    }
+
+    private fun normalizeGithubRepoInput(raw: String): String {
+        val trimmed = raw.trim()
+            .removePrefix("https://github.com/")
+            .removePrefix("http://github.com/")
+            .removePrefix("https://api.github.com/repos/")
+            .removeSuffix("/releases/latest")
+            .removeSuffix(".git")
+            .trim('/')
+        return trimmed
+    }
+
     suspend fun calculateStorageUsage(): StorageUsageSummary = withContext(Dispatchers.IO) {
         val imagesSize = dirSize(File(context.filesDir, "noviq_images"))
         val bgSize = dirSize(File(context.filesDir, "noviq_bg")) + dirSize(File(context.filesDir, "noviq_fonts"))
@@ -689,6 +774,7 @@ class PreferencesRepository(private val context: Context) {
             put("weeklyNotificationsEnabled", p.weeklyNotificationsEnabled)
             put("heyNoviqHotwordEnabled", p.heyNoviqHotwordEnabled)
             put("externalWebUrl", p.externalWebUrl)
+            put("githubRepo", p.githubRepo)
         }
     }
 
@@ -732,6 +818,7 @@ class PreferencesRepository(private val context: Context) {
                 prefs[Keys.HEY_NOVIQ_HOTWORD] = obj.optBoolean("heyNovicHotwordEnabled", false)
             }
             obj.optString("externalWebUrl").takeIf { it.isNotBlank() }?.let { prefs[Keys.EXTERNAL_WEB_URL] = it }
+            obj.optString("githubRepo").takeIf { it.isNotBlank() }?.let { prefs[Keys.GITHUB_REPO] = it }
         }
     }
 

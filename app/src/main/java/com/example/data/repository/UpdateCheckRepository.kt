@@ -22,8 +22,9 @@ sealed interface UpdateCheckResult {
 }
 
 /**
- * Checks for the latest Noviq APK release metadata published on the configured official website
- * (expects `<webUrl>/version.json` or `<webUrl>/api/version.json`).
+ * Checks for the latest Noviq APK release metadata from official GitHub Releases
+ * (`https://api.github.com/repos/<owner>/<repo>/releases/latest`) and falls back to
+ * `<webUrl>/version.json` or `<webUrl>/api/version.json`.
  */
 class UpdateCheckRepository(
     private val client: OkHttpClient = OkHttpClient.Builder()
@@ -31,8 +32,37 @@ class UpdateCheckRepository(
         .readTimeout(10, TimeUnit.SECONDS)
         .build()
 ) {
-    suspend fun checkForUpdates(baseWebUrl: String): UpdateCheckResult = withContext(Dispatchers.IO) {
-        val cleanBase = baseWebUrl.trim().trimEnd('/')
+    suspend fun checkForUpdates(
+        baseWebUrl: String,
+        githubRepo: String = AppPreferences.DEFAULT_GITHUB_REPO
+    ): UpdateCheckResult = withContext(Dispatchers.IO) {
+        val cleanBase = baseWebUrl.trim().trimEnd('/').ifBlank {
+            AppPreferences.DEFAULT_EXTERNAL_WEB_URL
+        }
+        val slug = extractGithubSlug(githubRepo)
+
+        // 1. Check official GitHub Releases API when a real owner/repo is configured
+        if (slug != null && !slug.equals(AppPreferences.DEFAULT_GITHUB_REPO, ignoreCase = true)) {
+            val apiUrl = "https://api.github.com/repos/$slug/releases/latest"
+            val ghResult = runCatching {
+                val request = Request.Builder()
+                    .url(apiUrl)
+                    .header("Accept", "application/vnd.github+json")
+                    .header("User-Agent", "NoviqAndroid/${BuildConfig.VERSION_NAME}")
+                    .get()
+                    .build()
+                client.newCall(request).execute().use { resp ->
+                    if (!resp.isSuccessful) return@runCatching null
+                    val body = resp.body?.string().orEmpty()
+                    parseGithubReleaseJson(body, fallbackUrl = "https://github.com/$slug/releases/latest")
+                }
+            }.getOrNull()
+
+            if (ghResult != null) {
+                return@withContext ghResult
+            }
+        }
+
         if (!cleanBase.startsWith("http://") && !cleanBase.startsWith("https://")) {
             return@withContext UpdateCheckResult.Failed(
                 message = "La URL oficial configurada no es válida.",
@@ -40,6 +70,7 @@ class UpdateCheckRepository(
             )
         }
 
+        // 2. Check official web manifest fallback
         val candidates = listOf(
             "$cleanBase/version.json",
             "$cleanBase/api/version.json"
@@ -92,15 +123,77 @@ class UpdateCheckRepository(
             }
         }
 
+        val hintMsg = if (slug == null || slug.equals(AppPreferences.DEFAULT_GITHUB_REPO, ignoreCase = true)) {
+            "Visita la Página Web oficial de Noviq para verificar y descargar nuevas versiones."
+        } else {
+            "No se encontró una versión nueva en este momento; abre la Página Web oficial para verificar."
+        }
         return@withContext UpdateCheckResult.Failed(
-            message = "No se encontró manifiesto automático en la web oficial; puedes abrir el sitio para verificar manualmente.",
+            message = hintMsg,
             fallbackWebUrl = cleanBase
         )
     }
 
-    private fun compareSemVer(remote: String, local: String): Int {
-        val rParts = remote.trimStart('v', 'V').split('.').map { it.toIntOrNull() ?: 0 }
-        val lParts = local.trimStart('v', 'V').split('.').map { it.toIntOrNull() ?: 0 }
+    fun extractGithubSlug(raw: String): String? {
+        val cleaned = raw.trim()
+            .removePrefix("https://github.com/")
+            .removePrefix("http://github.com/")
+            .removePrefix("https://api.github.com/repos/")
+            .removeSuffix("/releases/latest")
+            .removeSuffix("/releases")
+            .removeSuffix(".git")
+            .trim('/')
+        val parts = cleaned.split('/').filter { it.isNotBlank() }
+        return if (parts.size >= 2) "${parts[0]}/${parts[1]}" else null
+    }
+
+    fun parseGithubReleaseJson(
+        body: String,
+        fallbackUrl: String,
+        localVersionName: String = BuildConfig.VERSION_NAME
+    ): UpdateCheckResult? {
+        if (!body.trimStart().startsWith("{")) return null
+        val json = JSONObject(body)
+        val tagName = json.optString("tag_name").trim()
+        val releaseName = json.optString("name").trim()
+        val displayVersion = tagName.ifBlank { releaseName }
+        if (displayVersion.isBlank()) return null
+
+        val htmlUrl = json.optString("html_url").trim().ifBlank { fallbackUrl }
+        val notes = json.optString("body").trim()
+        val assets = json.optJSONArray("assets")
+        var apkDownloadUrl = ""
+        if (assets != null) {
+            for (i in 0 until assets.length()) {
+                val asset = assets.optJSONObject(i) ?: continue
+                val assetName = asset.optString("name").lowercase()
+                val dl = asset.optString("browser_download_url").trim()
+                if (assetName.endsWith(".apk") && dl.isNotBlank()) {
+                    apkDownloadUrl = dl
+                    break
+                }
+            }
+        }
+
+        val isNewer = compareSemVer(displayVersion, localVersionName) > 0
+        return if (isNewer) {
+            UpdateCheckResult.UpdateAvailable(
+                latestVersionName = displayVersion,
+                latestVersionCode = BuildConfig.VERSION_CODE + 1,
+                downloadUrl = apkDownloadUrl.ifBlank { htmlUrl },
+                releaseNotes = notes
+            )
+        } else {
+            UpdateCheckResult.UpToDate(
+                currentVersionName = localVersionName,
+                currentVersionCode = BuildConfig.VERSION_CODE
+            )
+        }
+    }
+
+    internal fun compareSemVer(remote: String, local: String): Int {
+        val rParts = extractVersionDigits(remote)
+        val lParts = extractVersionDigits(local)
         val maxLen = maxOf(rParts.size, lParts.size)
         for (i in 0 until maxLen) {
             val r = rParts.getOrElse(i) { 0 }
@@ -108,5 +201,11 @@ class UpdateCheckRepository(
             if (r != l) return r.compareTo(l)
         }
         return 0
+    }
+
+    private fun extractVersionDigits(raw: String): List<Int> {
+        val token = Regex("""\d+(?:\.\d+)*""").find(raw)?.value.orEmpty()
+        if (token.isBlank()) return listOf(0)
+        return token.split('.').map { it.toIntOrNull() ?: 0 }
     }
 }

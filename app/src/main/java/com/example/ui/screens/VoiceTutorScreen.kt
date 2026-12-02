@@ -102,6 +102,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.layout.ContentScale
@@ -1233,38 +1234,79 @@ fun VoiceAudioWaveVisualizer(
             )
         }
 
-        fun buildRibbon(path: Path, freq: Float, phaseShift: Float, ampScale: Float) {
+        fun buildIntertwinedRibbon(
+            path: Path,
+            freq: Float,
+            phaseDirection: Float,
+            phaseShift: Float,
+            ampScale: Float,
+            weaveCarrier: Float
+        ) {
             path.reset()
-            val steps = 56
+            val steps = 64
             for (step in 0..steps) {
                 val u = step / steps.toFloat()
                 val x = u * w
                 val envelope = sin(u * PI).toFloat()
-                val angle = (u * freq * 2f * PI + phase * 2f * PI + phaseShift).toFloat()
-                val y = cy + sin(angle) * (h * 0.36f) * intensity * ampScale * envelope
+                val primaryAngle = (u * freq * 2f * PI + phase * phaseDirection * 2f * PI + phaseShift).toFloat()
+                val braidMod = sin((u * weaveCarrier + phase * phaseDirection) * PI).toFloat()
+                val y = cy + (sin(primaryAngle) * 0.78f + braidMod * 0.22f) * (h * 0.37f) * intensity * ampScale * envelope
                 if (step == 0) path.moveTo(x, y) else path.lineTo(x, y)
             }
         }
 
-        buildRibbon(wavePathA, freq = 2.2f, phaseShift = 0f, ampScale = 1.0f)
-        buildRibbon(wavePathB, freq = 3.1f, phaseShift = 1.9f, ampScale = 0.72f)
-        buildRibbon(wavePathC, freq = 1.6f, phaseShift = 3.4f, ampScale = 0.55f)
+        buildIntertwinedRibbon(
+            path = wavePathA,
+            freq = 2.3f,
+            phaseDirection = 1f,
+            phaseShift = 0f,
+            ampScale = 1.0f,
+            weaveCarrier = 3.0f
+        )
+        buildIntertwinedRibbon(
+            path = wavePathB,
+            freq = 2.3f,
+            phaseDirection = -1f,
+            phaseShift = PI.toFloat(),
+            ampScale = 0.88f,
+            weaveCarrier = 2.5f
+        )
+        buildIntertwinedRibbon(
+            path = wavePathC,
+            freq = 3.2f,
+            phaseDirection = 1.5f,
+            phaseShift = (PI * 0.55).toFloat(),
+            ampScale = 0.64f,
+            weaveCarrier = 4.0f
+        )
 
         drawPath(
             path = wavePathC,
-            color = secondary.copy(alpha = 0.45f),
-            style = Stroke(width = 3.dp.toPx(), cap = StrokeCap.Round)
+            brush = Brush.horizontalGradient(listOf(secondary.copy(alpha = 0.35f), tertiary.copy(alpha = 0.65f), secondary.copy(alpha = 0.35f))),
+            style = Stroke(width = 2.6.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round)
         )
         drawPath(
             path = wavePathB,
-            color = primary.copy(alpha = 0.72f),
-            style = Stroke(width = 3.5.dp.toPx(), cap = StrokeCap.Round)
+            brush = Brush.horizontalGradient(listOf(tertiary.copy(alpha = 0.72f), primary.copy(alpha = 0.82f), neonCyan.copy(alpha = 0.72f))),
+            style = Stroke(width = 3.4.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round)
         )
         drawPath(
             path = wavePathA,
             brush = Brush.horizontalGradient(listOf(primary, mainColor, tertiary)),
-            style = Stroke(width = 4.5.dp.toPx(), cap = StrokeCap.Round)
+            style = Stroke(width = 4.4.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round)
         )
+
+        // Subtle luminous nodes where the braided ribbons cross the center axis
+        for (nodeIdx in 1..3) {
+            val u = nodeIdx / 4f
+            val nx = u * w
+            val ny = cy + sin((u * 2.3f * 2f * PI + phase * 2f * PI).toFloat()) * (h * 0.16f) * intensity
+            drawCircle(
+                color = mainColor.copy(alpha = 0.38f * intensity),
+                radius = (3.5f + 2f * intensity).dp.toPx(),
+                center = Offset(nx, ny)
+            )
+        }
     }
 }
 

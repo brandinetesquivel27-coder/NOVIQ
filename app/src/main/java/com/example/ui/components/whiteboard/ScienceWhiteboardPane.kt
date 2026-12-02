@@ -33,7 +33,8 @@ fun ScienceWhiteboardPane(
             items = ScienceDivision.entries,
             selected = division,
             labelOf = { it.label },
-            onSelected = { division = it }
+            onSelected = { division = it },
+            tagOf = { "science_division_${it.name.lowercase()}" }
         )
 
         when (division) {

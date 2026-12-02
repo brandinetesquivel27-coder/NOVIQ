@@ -121,6 +121,7 @@ import com.example.ui.screens.AuthScreen
 import com.example.ui.screens.ChatTutorScreen
 import com.example.ui.screens.CustomizationScreen
 import com.example.ui.screens.LibraryAndImagesScreen
+import com.example.ui.screens.NoviqOnboardingScreen
 import com.example.ui.screens.ProgressAchievementsScreen
 import com.example.ui.screens.SettingsSheetType
 import com.example.ui.screens.StudyHubSection
@@ -142,6 +143,12 @@ import com.google.firebase.auth.auth
 import com.google.firebase.firestore.FirebaseFirestore
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+
+private enum class AppFlowStage {
+    AUTH_WELCOME,
+    ONBOARDING_GUIDE,
+    STUDY_SHELL
+}
 
 private enum class NoviqDestination {
     TUTOR,
@@ -217,6 +224,7 @@ private fun NoviqRootApp() {
     var hasEnteredStudySpace by rememberSaveable {
         mutableStateOf(auth?.currentUser != null)
     }
+    var showOnboardingGuide by rememberSaveable { mutableStateOf(false) }
     var pendingQuickEntry by rememberSaveable { mutableStateOf<AuthQuickEntry?>(null) }
     var pendingCrashReport by remember { mutableStateOf(NoviqCrashGuard.peekLastCrash(context)) }
 
@@ -238,7 +246,13 @@ private fun NoviqRootApp() {
         }
     }
 
-    val showStudyShell = (currentUser != null || isGuestMode) && hasEnteredStudySpace
+    val isSignedInOrGuest = currentUser != null || isGuestMode
+    val flowStage = when {
+        !isSignedInOrGuest || !hasEnteredStudySpace -> AppFlowStage.AUTH_WELCOME
+        showOnboardingGuide -> AppFlowStage.ONBOARDING_GUIDE
+        else -> AppFlowStage.STUDY_SHELL
+    }
+    val showStudyShell = flowStage == AppFlowStage.STUDY_SHELL
     val rootScope = rememberCoroutineScope()
     var wakeGlowActive by remember { mutableStateOf(false) }
     var isExitingApp by remember { mutableStateOf(false) }
@@ -311,106 +325,147 @@ private fun NoviqRootApp() {
                     }
             ) {
                 AnimatedContent(
-                    targetState = showStudyShell,
+                    targetState = flowStage,
                     transitionSpec = {
                         if (preferences.reduceMotion) {
                             fadeIn(tween(0)) togetherWith fadeOut(tween(0))
                         } else {
-                            (fadeIn(tween(280)) + scaleIn(initialScale = 0.97f)) togetherWith fadeOut(tween(200))
+                            val forward = targetState.ordinal >= initialState.ordinal
+                            val enter = slideInHorizontally(
+                                initialOffsetX = { if (forward) it / 5 else -it / 5 },
+                                animationSpec = spring(
+                                    dampingRatio = 0.86f,
+                                    stiffness = Spring.StiffnessMediumLow
+                                )
+                            ) + fadeIn(tween(320)) + scaleIn(initialScale = 0.96f)
+                            val exit = slideOutHorizontally(
+                                targetOffsetX = { if (forward) -it / 6 else it / 6 },
+                                animationSpec = tween(220)
+                            ) + fadeOut(tween(200))
+                            enter togetherWith exit
                         }
                     },
-                    label = "auth_root_transition"
-                ) { inStudySpace ->
+                    label = "auth_onboarding_root_transition"
+                ) { stage ->
                     val user = currentUser
-                    if (!inStudySpace || (user == null && !isGuestMode)) {
-                        AuthScreen(
-                            visualVariant = preferences.visualVariant,
-                            iconStyle = preferences.iconStyle,
-                            reduceMotion = preferences.reduceMotion,
-                            studyLanguage = preferences.studyLanguage,
-                            themeMode = preferences.themeMode,
-                            hapticFeedbackEnabled = preferences.hapticFeedbackEnabled,
-                            activeAccount = activeAccount,
-                            onAuthSuccess = {
-                                isGuestMode = false
-                                if (auth?.currentUser != null) {
-                                    hasEnteredStudySpace = false
-                                }
-                            },
-                            onEnterStudySpace = {
-                                pendingQuickEntry = null
-                                hasEnteredStudySpace = true
-                            },
-                            onEnterAsGuest = {
-                                isGuestMode = true
-                                pendingQuickEntry = null
-                                hasEnteredStudySpace = true
-                            },
-                            onSelectStudyLanguage = { lang ->
-                                rootScope.launch { preferencesRepository.setStudyLanguage(lang) }
-                            },
-                            onSelectThemeMode = { mode ->
-                                rootScope.launch { preferencesRepository.setThemeMode(mode) }
-                            },
-                            onToggleHapticFeedback = { enabled ->
-                                rootScope.launch { preferencesRepository.setHapticFeedbackEnabled(enabled) }
-                            },
-                            onToggleReduceMotion = { reduced ->
-                                rootScope.launch {
-                                    preferencesRepository.setMotionLevel(
-                                        if (reduced) MotionLevel.REDUCED else MotionLevel.FULL
-                                    )
-                                }
-                            },
-                            onAskNoviq = {
-                                pendingQuickEntry = AuthQuickEntry.ASK_NOVIQ
-                                hasEnteredStudySpace = true
-                            },
-                            onNewChat = {
-                                pendingQuickEntry = AuthQuickEntry.NEW_CHAT
-                                hasEnteredStudySpace = true
-                            },
-                            onOpenLibrary = {
-                                pendingQuickEntry = AuthQuickEntry.LIBRARY
-                                hasEnteredStudySpace = true
-                            },
-                            onOpenImages = {
-                                pendingQuickEntry = AuthQuickEntry.IMAGES
-                                hasEnteredStudySpace = true
-                            },
-                            onOpenLimits = {
-                                pendingQuickEntry = AuthQuickEntry.LIMITS
-                                hasEnteredStudySpace = true
-                            },
-                            onOpenActivity = {
-                                pendingQuickEntry = AuthQuickEntry.ACTIVITY
-                                hasEnteredStudySpace = true
-                            },
-                            onSignedOut = {
-                                isGuestMode = false
-                                pendingQuickEntry = null
-                                hasEnteredStudySpace = false
-                            }
-                        )
-                    } else {
-                        val effectiveUid = user?.uid ?: "guest_local_user"
-                        key(effectiveUid) {
-                            AuthenticatedNoviqShell(
-                                currentUserId = effectiveUid,
-                                userDisplayName = user?.displayName?.takeIf { it.isNotBlank() } ?: "Estudiante",
-                                userEmail = user?.email,
-                                userPhotoUrl = user?.photoUrl?.toString(),
-                                preferences = preferences,
-                                preferencesRepository = preferencesRepository,
-                                initialQuickEntry = pendingQuickEntry,
-                                onConsumeQuickEntry = { pendingQuickEntry = null },
+                    when (stage) {
+                        AppFlowStage.AUTH_WELCOME -> {
+                            AuthScreen(
+                                visualVariant = preferences.visualVariant,
+                                iconStyle = preferences.iconStyle,
+                                reduceMotion = preferences.reduceMotion,
+                                studyLanguage = preferences.studyLanguage,
+                                themeMode = preferences.themeMode,
+                                hapticFeedbackEnabled = preferences.hapticFeedbackEnabled,
+                                activeAccount = activeAccount,
+                                onAuthSuccess = {
+                                    isGuestMode = false
+                                    pendingQuickEntry = null
+                                    hasEnteredStudySpace = true
+                                    showOnboardingGuide = true
+                                },
+                                onEnterStudySpace = {
+                                    pendingQuickEntry = null
+                                    hasEnteredStudySpace = true
+                                    showOnboardingGuide = !preferences.onboardingCompleted
+                                },
+                                onEnterAsGuest = {
+                                    isGuestMode = true
+                                    pendingQuickEntry = null
+                                    hasEnteredStudySpace = true
+                                    showOnboardingGuide = true
+                                },
+                                onSelectStudyLanguage = { lang ->
+                                    rootScope.launch { preferencesRepository.setStudyLanguage(lang) }
+                                },
+                                onSelectThemeMode = { mode ->
+                                    rootScope.launch { preferencesRepository.setThemeMode(mode) }
+                                },
+                                onToggleHapticFeedback = { enabled ->
+                                    rootScope.launch { preferencesRepository.setHapticFeedbackEnabled(enabled) }
+                                },
+                                onToggleReduceMotion = { reduced ->
+                                    rootScope.launch {
+                                        preferencesRepository.setMotionLevel(
+                                            if (reduced) MotionLevel.REDUCED else MotionLevel.FULL
+                                        )
+                                    }
+                                },
+                                onAskNoviq = {
+                                    pendingQuickEntry = AuthQuickEntry.ASK_NOVIQ
+                                    hasEnteredStudySpace = true
+                                    showOnboardingGuide = false
+                                },
+                                onNewChat = {
+                                    pendingQuickEntry = AuthQuickEntry.NEW_CHAT
+                                    hasEnteredStudySpace = true
+                                    showOnboardingGuide = false
+                                },
+                                onOpenLibrary = {
+                                    pendingQuickEntry = AuthQuickEntry.LIBRARY
+                                    hasEnteredStudySpace = true
+                                    showOnboardingGuide = false
+                                },
+                                onOpenImages = {
+                                    pendingQuickEntry = AuthQuickEntry.IMAGES
+                                    hasEnteredStudySpace = true
+                                    showOnboardingGuide = false
+                                },
+                                onOpenLimits = {
+                                    pendingQuickEntry = AuthQuickEntry.LIMITS
+                                    hasEnteredStudySpace = true
+                                    showOnboardingGuide = false
+                                },
+                                onOpenActivity = {
+                                    pendingQuickEntry = AuthQuickEntry.ACTIVITY
+                                    hasEnteredStudySpace = true
+                                    showOnboardingGuide = false
+                                },
                                 onSignedOut = {
                                     isGuestMode = false
                                     pendingQuickEntry = null
+                                    showOnboardingGuide = false
                                     hasEnteredStudySpace = false
-                                },
-                                onRequestExitApp = { isExitingApp = true }
+                                }
                             )
+                        }
+
+                        AppFlowStage.ONBOARDING_GUIDE -> {
+                            val studentName = user?.displayName?.takeIf { it.isNotBlank() }
+                                ?: if (isGuestMode) "Estudiante Invitado" else "Estudiante"
+                            NoviqOnboardingScreen(
+                                studentName = studentName,
+                                visualVariant = preferences.visualVariant,
+                                iconStyle = preferences.iconStyle,
+                                reduceMotion = preferences.reduceMotion,
+                                onFinishOnboarding = {
+                                    rootScope.launch { preferencesRepository.setOnboardingCompleted(true) }
+                                    showOnboardingGuide = false
+                                }
+                            )
+                        }
+
+                        AppFlowStage.STUDY_SHELL -> {
+                            val effectiveUid = user?.uid ?: "guest_local_user"
+                            key(effectiveUid) {
+                                AuthenticatedNoviqShell(
+                                    currentUserId = effectiveUid,
+                                    userDisplayName = user?.displayName?.takeIf { it.isNotBlank() } ?: "Estudiante",
+                                    userEmail = user?.email,
+                                    userPhotoUrl = user?.photoUrl?.toString(),
+                                    preferences = preferences,
+                                    preferencesRepository = preferencesRepository,
+                                    initialQuickEntry = pendingQuickEntry,
+                                    onConsumeQuickEntry = { pendingQuickEntry = null },
+                                    onSignedOut = {
+                                        isGuestMode = false
+                                        pendingQuickEntry = null
+                                        showOnboardingGuide = false
+                                        hasEnteredStudySpace = false
+                                    },
+                                    onRequestExitApp = { isExitingApp = true }
+                                )
+                            }
                         }
                     }
                 }
@@ -465,7 +520,7 @@ private fun obtainFirestoreSafely(app: android.content.Context): FirebaseFiresto
         if (databaseId.isNotEmpty() && databaseId != "(default)") {
             FirebaseFirestore.getInstance(databaseId)
         } else {
-            FirebaseFirestore.getInstance()
+            null
         }
     }.getOrNull()
 }
@@ -781,6 +836,7 @@ private fun AuthenticatedNoviqShell(
                     progressViewModel = progressViewModel,
                     reinforcementViewModel = reinforcementViewModel,
                     preferences = preferences,
+                    preferencesRepository = preferencesRepository,
                     userEmail = userEmail,
                     userPhotoUrl = userPhotoUrl,
                     todayUsage = todayUsage,
@@ -824,6 +880,7 @@ private fun DestinationContent(
     progressViewModel: ProgressViewModel,
     reinforcementViewModel: ReinforcementViewModel,
     preferences: AppPreferences,
+    preferencesRepository: PreferencesRepository,
     userEmail: String?,
     userPhotoUrl: String?,
     todayUsage: DailyUsage,
@@ -836,6 +893,7 @@ private fun DestinationContent(
     onSignedOut: () -> Unit
 ) {
     val activeTutorSubject by tutorViewModel.selectedSubject.collectAsStateWithLifecycle()
+    val destScope = rememberCoroutineScope()
 
     AnimatedContent(
         targetState = selectedTab,
@@ -945,7 +1003,19 @@ private fun DestinationContent(
                 viewModel = progressViewModel,
                 todayUsage = todayUsage,
                 reduceMotion = preferences.reduceMotion,
-                onOpenDrawer = onOpenDrawer
+                onOpenDrawer = onOpenDrawer,
+                calendarCellShape = preferences.calendarCellShape,
+                calendarColorTheme = preferences.calendarColorTheme,
+                calendarDetailMode = preferences.calendarDetailMode,
+                onChangeCalendarCellShape = { shape ->
+                    destScope.launch { preferencesRepository.setCalendarCellShape(shape) }
+                },
+                onChangeCalendarColorTheme = { theme ->
+                    destScope.launch { preferencesRepository.setCalendarColorTheme(theme) }
+                },
+                onChangeCalendarDetailMode = { mode ->
+                    destScope.launch { preferencesRepository.setCalendarDetailMode(mode) }
+                }
             )
 
             NoviqDestination.SETTINGS -> CustomizationScreen(

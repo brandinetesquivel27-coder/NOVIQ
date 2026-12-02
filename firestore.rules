@@ -131,7 +131,7 @@ service cloud.firestore {
       return data.userId is string && data.userId == userId &&
              data.sender is string && data.sender in ['USER', 'TUTOR'] &&
              data.content is string && data.content.size() >= 1 && data.content.size() <= 8000 &&
-             data.pedagogicalMode is string && data.pedagogicalMode in ['STEP_BY_STEP', 'HINT', 'REASONING_CHECK', 'VOICE_TURN', 'GENERAL'] &&
+             data.pedagogicalMode is string && data.pedagogicalMode in ['STEP_BY_STEP', 'HINT', 'REASONING_CHECK', 'GUIDED_LEARNING', 'VOICE_TURN', 'GENERAL'] &&
              data.hasImageAttachment is bool &&
              data.createdAt is timestamp && data.createdAt <= request.time;
     }

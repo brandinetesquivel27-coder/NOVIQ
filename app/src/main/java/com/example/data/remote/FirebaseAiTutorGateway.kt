@@ -222,7 +222,7 @@ class FirebaseAiTutorGateway : TutorGateway {
                 }
             } catch (e: Exception) {
                 if (accumulated.isNotBlank()) return@flow
-                if (isAttestationError(e)) throw e
+                if (isAttestationError(e)) throw IllegalStateException(friendlyAttestationMessage(), e)
                 Log.w(TAG, "Deep reasoning ($DEEP_REASONING_MODEL_NAME) unavailable/billing-gated; falling back to $PRIMARY_MODEL_NAME", e)
             }
             if (deepSucceeded) return@flow
@@ -319,7 +319,7 @@ class FirebaseAiTutorGateway : TutorGateway {
                 }
                 if (isAttestationError(e)) {
                     Log.e(TAG, "App Check / auth failure on primary stream", e)
-                    throw e
+                    throw IllegalStateException(friendlyAttestationMessage(), e)
                 }
                 Log.w(TAG, "Primary stream failed before first token; failing over to $FAST_FALLBACK_MODEL_NAME", e)
                 needsFallback = true
@@ -374,7 +374,7 @@ class FirebaseAiTutorGateway : TutorGateway {
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                if (isAttestationError(e)) throw e
+                if (isAttestationError(e)) throw IllegalStateException(friendlyAttestationMessage(), e)
                 Log.w(TAG, "Primary voice reply failed; trying $FAST_FALLBACK_MODEL_NAME", e)
             }
         }
@@ -396,6 +396,9 @@ class FirebaseAiTutorGateway : TutorGateway {
             throw e
         } catch (e: Exception) {
             Log.e(TAG, "Voice reply fallback failed", e)
+            if (isAttestationError(e)) {
+                throw IllegalStateException(friendlyAttestationMessage(), e)
+            }
             throw e
         }
     }
@@ -626,8 +629,15 @@ class FirebaseAiTutorGateway : TutorGateway {
 
     private fun isAttestationError(e: Exception): Boolean {
         val msg = e.message.orEmpty().lowercase()
-        return msg.contains("app check") || msg.contains("403") || msg.contains("forbidden")
+        return msg.contains("app check") ||
+            msg.contains("token is invalid") ||
+            msg.contains("attestation") ||
+            msg.contains("403") ||
+            msg.contains("forbidden")
     }
+
+    private fun friendlyAttestationMessage(): String =
+        "No se pudo validar el token de seguridad (App Check) con los servidores de Gemini en este compilado. Revisa tu conexión o reinstala el APK oficial; no se descontó tu cupo."
 
     private fun buildHistoryContents(request: TutorRequest): List<Content> {
         val recent = request.history

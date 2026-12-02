@@ -39,16 +39,15 @@ import androidx.compose.material.icons.rounded.Backup
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.CloudDownload
 import androidx.compose.material.icons.rounded.CloudUpload
-import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.DeleteForever
 import androidx.compose.material.icons.rounded.DeleteSweep
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.GraphicEq
+import androidx.compose.material.icons.rounded.Language
 import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.PlayArrow
-import androidx.compose.material.icons.rounded.QrCode2
 import androidx.compose.material.icons.rounded.RecordVoiceOver
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Save
@@ -84,12 +83,10 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -112,7 +109,6 @@ import com.example.data.repository.VoiceProfile
 import com.example.ui.components.GitHubLogoMark
 import com.example.ui.components.HorizontalScrollFadeRow
 import com.example.ui.components.NoviqLogoBadge
-import com.example.ui.components.QrCodeCard
 import com.example.ui.components.SoftReliefSurface
 import com.example.ui.components.UnifiedQuotaPercentageBar
 import com.example.ui.viewmodel.SettingsViewModel
@@ -124,6 +120,7 @@ import com.google.android.gms.common.api.Scope
 enum class SettingsSheetType {
     APPEARANCE,
     ASSISTANT_VOICES,
+    RINGTONES,
     LIMITS,
     ACTIVITY,
     LANGUAGE_PROFILE,
@@ -1150,16 +1147,13 @@ fun SettingsUpdatesSheet(
     updateState: UpdateCheckResult,
     viewModel: SettingsViewModel
 ) {
-    val clipboard = LocalClipboardManager.current
     val uriHandler = LocalUriHandler.current
-    var webUrlInput by remember(prefs.externalWebUrl) { mutableStateOf(prefs.externalWebUrl) }
-    var copiedNotice by remember { mutableStateOf(false) }
 
     val releaseHighlights = remember {
         listOf(
             "Pizarra interactiva por materia" to "Gráficas de funciones, pirámides 3D, célula, átomos, vectores cinemáticos y organizadores.",
-            "Refuerzo de materia + diagnóstico" to "Ejercicios guiados, clasificación de errores y cierre breve de repaso.",
-            "Fondos Noviq HD descargables" to "Vista previa tipo pantalla de bloqueo/inicio con descarga directa a tu galería.",
+            "Calendario personalizable y guía de inicio" to "Seguimiento diario de racha por mes y año más transición interactiva de bienvenida.",
+            "Tonos de Noviq con reproductor adaptativo" to "10 tonos descargables encabezados por Over The Horizon (BASSCUBE) con ondas al color de la portada.",
             "Estabilidad Android 11+ y Modo invitado" to "Protección de arranque NoviqCrashGuard y funcionamiento fluido sin cuentas bloqueantes."
         )
     }
@@ -1356,43 +1350,68 @@ fun SettingsUpdatesSheet(
                 Surface(shape = RoundedCornerShape(14.dp), color = MaterialTheme.colorScheme.surfaceVariant, modifier = Modifier.fillMaxWidth()) {
                     Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         Text(updateState.message, style = MaterialTheme.typography.bodySmall)
-                        TextButton(onClick = { runCatching { uriHandler.openUri(updateState.fallbackWebUrl) } }) {
+                        TextButton(onClick = { runCatching { uriHandler.openUri(AppPreferences.DEFAULT_EXTERNAL_WEB_URL) } }) {
                             Icon(Icons.Rounded.OpenInNew, contentDescription = null, modifier = Modifier.size(16.dp))
                             Spacer(Modifier.width(4.dp))
-                            Text("Abrir web oficial de Noviq")
+                            Text("Abrir Página Web oficial")
                         }
                     }
                 }
             }
         }
 
-        QrCodeCard(url = prefs.externalWebUrl)
-
-        OutlinedTextField(
-            value = webUrlInput,
-            onValueChange = { webUrlInput = it },
-            label = { Text("URL de la web oficial") },
-            leadingIcon = { Icon(Icons.Rounded.QrCode2, contentDescription = null) },
-            singleLine = true,
-            modifier = Modifier.fillMaxWidth()
-        )
-        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            OutlinedButton(
-                onClick = {
-                    clipboard.setText(AnnotatedString(prefs.externalWebUrl))
-                    copiedNotice = true
-                },
-                modifier = Modifier.weight(1f)
+        // Fixed non-editable Official Website Card (no GitHub repo editor, no QR code)
+        SoftReliefSurface(
+            shape = RoundedCornerShape(18.dp),
+            elevation = 2.dp,
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(18.dp))
+                .clickable {
+                    runCatching { uriHandler.openUri(AppPreferences.DEFAULT_EXTERNAL_WEB_URL) }
+                }
+                .testTag("official_web_link_card")
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(14.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                Icon(Icons.Rounded.ContentCopy, contentDescription = null, modifier = Modifier.size(16.dp))
-                Spacer(Modifier.width(6.dp))
-                Text(if (copiedNotice) "Copiado" else "Copiar URL")
-            }
-            Button(
-                onClick = { viewModel.setExternalWebUrl(webUrlInput) },
-                modifier = Modifier.weight(1f)
-            ) {
-                Text("Actualizar QR")
+                Surface(
+                    shape = CircleShape,
+                    color = MaterialTheme.colorScheme.primaryContainer,
+                    modifier = Modifier.size(40.dp)
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                            imageVector = Icons.Rounded.Language,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                            modifier = Modifier.size(22.dp)
+                        )
+                    }
+                }
+                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text(
+                        text = "Página Web: ${AppPreferences.DEFAULT_EXTERNAL_WEB_URL}",
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                    Text(
+                        text = "Toca para abrir el sitio oficial de Noviq y consultar novedades.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                Icon(
+                    imageVector = Icons.Rounded.OpenInNew,
+                    contentDescription = "Abrir página web oficial",
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(18.dp)
+                )
             }
         }
         Spacer(Modifier.height(16.dp))

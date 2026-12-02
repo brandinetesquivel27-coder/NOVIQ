@@ -170,7 +170,8 @@ fun MathWhiteboardPane(
             items = MathBranch.entries,
             selected = branch,
             labelOf = { it.label },
-            onSelected = { branch = it }
+            onSelected = { branch = it },
+            tagOf = { "math_branch_${it.name.lowercase()}" }
         )
 
         WhiteboardChipSelector(

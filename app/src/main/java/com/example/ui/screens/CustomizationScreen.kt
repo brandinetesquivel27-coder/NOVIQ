@@ -37,6 +37,7 @@ import androidx.compose.material.icons.rounded.Image
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Link
 import androidx.compose.material.icons.rounded.Menu
+import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Shield
@@ -221,6 +222,17 @@ fun CustomizationScreen(
             }
         ),
         SettingsEntrySpec(
+            title = "Tonos de Noviq",
+            subtitle = "10 tonos descargables · Estrella: Over The Horizon — BASSCUBE",
+            keywords = "tonos llamada musica audio descargar reproductor ondas basscube over the horizon portada noviq",
+            icon = Icons.Rounded.MusicNote,
+            testTag = "settings_ringtones",
+            onClick = {
+                haptics.tap()
+                activeSheet = SettingsSheetType.RINGTONES
+            }
+        ),
+        SettingsEntrySpec(
             title = "Límites de uso",
             subtitle = "Uso general: ${todayUsage.displayedUsedPercent()}% (1–100%) · ${todayUsage.formatWindowCountdown()}",
             keywords = "cuota cupo porcentaje recarga horas diario semanal gemini rapido automatico profundo",
@@ -253,11 +265,11 @@ fun CustomizationScreen(
         SettingsEntrySpec(
             title = "Esquemas y fuentes",
             subtitle = if (prefs.aiBillingActive) {
-                "Google Search, Imágenes y YouTube + IA Blaze activa"
+                "Google Search, Imágenes y YouTube · Modo ampliado activo"
             } else {
-                "Google, Imágenes y YouTube activos · Creación IA requiere Blaze"
+                "Google Search, Imágenes y YouTube activos en la app"
             },
-            keywords = "esquemas imagenes google chrome youtube fuentes enlaces facturacion blaze",
+            keywords = "esquemas imagenes google chrome youtube fuentes enlaces facturacion",
             icon = Icons.Rounded.Link,
             testTag = "settings_sources_billing",
             onClick = { activeSheet = SettingsSheetType.SOURCES_BILLING }
@@ -305,8 +317,8 @@ fun CustomizationScreen(
     val aboutEntries = listOf(
         SettingsEntrySpec(
             title = "Actualizaciones y Novedades",
-            subtitle = "Noviq v${BuildConfig.VERSION_NAME} · Novedades, versión y código QR",
-            keywords = "actualizacion version v17.6.2 onyx novedades apk qr web descargar",
+            subtitle = "Noviq v${BuildConfig.VERSION_NAME} · Novedades, versión y página web oficial",
+            keywords = "actualizacion version v17.6.2 onyx novedades apk web descargar",
             icon = Icons.Rounded.SystemUpdate,
             testTag = "settings_updates",
             onClick = { activeSheet = SettingsSheetType.UPDATES }
@@ -628,6 +640,10 @@ fun CustomizationScreen(
                         totalMessages = sessionsList.sumOf { it.messageCount }.toLong()
                     )
                 }
+                SettingsSheetType.RINGTONES -> SettingsRingtonesSheet(
+                    reduceMotion = prefs.reduceMotion,
+                    viewModel = viewModel
+                )
                 SettingsSheetType.LIMITS -> SettingsLimitsSheet(todayUsage = todayUsage)
                 SettingsSheetType.ACTIVITY -> SettingsActivitySheet(
                     sessionsState = sessionsState,

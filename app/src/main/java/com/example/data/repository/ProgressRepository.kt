@@ -62,7 +62,7 @@ class ProgressRepository(
             .document(userId)
             .collection("study_stats")
             .orderBy("dateKey", Query.Direction.DESCENDING)
-            .limit(90)
+            .limit(366)
             .snapshots()
             .map { snapshot ->
                 snapshot.documents.mapNotNull { doc ->
@@ -330,7 +330,8 @@ class ProgressRepository(
             totalDiagrams = totalDiagrams,
             subjectSlices = slices,
             last7Days = last7Days,
-            badges = badges
+            badges = badges,
+            dayStatsByDate = byDate
         )
     }
 

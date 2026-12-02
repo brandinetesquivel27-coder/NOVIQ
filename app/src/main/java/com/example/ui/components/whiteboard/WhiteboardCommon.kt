@@ -18,6 +18,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -100,7 +101,8 @@ fun <T> WhiteboardChipSelector(
     selected: T,
     labelOf: (T) -> String,
     onSelected: (T) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    tagOf: ((T) -> String)? = null
 ) {
     val haptics = LocalNoviqHaptics.current
     val scrollState = rememberScrollState()
@@ -112,6 +114,7 @@ fun <T> WhiteboardChipSelector(
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             items.forEach { item ->
+                val tag = tagOf?.invoke(item)
                 FilterChip(
                     selected = item == selected,
                     onClick = {
@@ -125,7 +128,8 @@ fun <T> WhiteboardChipSelector(
                             softWrap = false,
                             overflow = TextOverflow.Ellipsis
                         )
-                    }
+                    },
+                    modifier = if (tag != null) Modifier.testTag(tag) else Modifier
                 )
             }
         }

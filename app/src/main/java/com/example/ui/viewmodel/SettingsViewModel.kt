@@ -122,8 +122,11 @@ class SettingsViewModel(
     fun checkForUpdates() {
         viewModelScope.launch {
             _updateCheckState.value = UpdateCheckResult.Checking
-            val url = preferences.value.externalWebUrl
-            _updateCheckState.value = updateCheckRepository.checkForUpdates(url)
+            val prefs = preferences.value
+            _updateCheckState.value = updateCheckRepository.checkForUpdates(
+                baseWebUrl = prefs.externalWebUrl,
+                githubRepo = prefs.githubRepo
+            )
         }
     }
 
@@ -360,11 +363,7 @@ class SettingsViewModel(
     fun setAiBillingActive(active: Boolean) {
         viewModelScope.launch {
             preferencesRepository.setAiBillingActive(active)
-            _saveMessage.value = if (active) {
-                "Creación con Gemini Imagen habilitada (asegúrate de tener Blaze activo en Firebase)."
-            } else {
-                "Modo gratuito activo: esquemas web gratuitos sin facturación."
-            }
+            _saveMessage.value = "Esquemas web en Google activos sin costo adicional."
         }
     }
 
@@ -467,6 +466,13 @@ class SettingsViewModel(
         viewModelScope.launch {
             preferencesRepository.setExternalWebUrl(url)
             _saveMessage.value = "Enlace web y código QR actualizados."
+        }
+    }
+
+    fun setGithubRepo(repo: String) {
+        viewModelScope.launch {
+            preferencesRepository.setGithubRepo(repo)
+            _saveMessage.value = "Repositorio GitHub de Releases actualizado."
         }
     }
 

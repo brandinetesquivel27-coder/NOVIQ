@@ -210,21 +210,8 @@ class VoiceViewModel(
 
         viewModelScope.launch {
             try {
-                val quotaResult = quotaRepository.consumeVoiceTurn(currentUserId, QuotaUsageMode.VOICE)
-                if (quotaResult.isFailure) {
-                    val err = quotaResult.exceptionOrNull()
-                    if (err is QuotaExceededException) {
-                        _callState.value = VoiceCallState.LIMIT_REACHED
-                        _statusMessage.value = err.message
-                    } else {
-                        _callState.value = VoiceCallState.ERROR
-                        _statusMessage.value = err?.localizedMessage ?: "No se pudo validar tu cupo de voz."
-                    }
-                    return@launch
-                }
-                val updatedUsage = quotaResult.getOrDefault(todayUsage.value)
-
                 val currentTurns = _turns.value
+                val currentUsage = todayUsage.value
                 _turns.value = currentTurns + VoiceTurnItem(MessageSender.USER, cleanText)
 
                 val historyMessages = currentTurns.map {
@@ -254,9 +241,21 @@ class VoiceViewModel(
                         gradeLevel = profile?.gradeLevel ?: "Secundaria",
                         history = historyMessages,
                         attachedImage = attachedImg,
-                        preferredModelTier = updatedUsage.recommendedVoiceTier
+                        preferredModelTier = currentUsage.recommendedVoiceTier
                     )
                 )
+
+                if (reply.isBlank()) {
+                    throw IllegalStateException("No se recibió respuesta de voz. No se descontó tu cupo.")
+                }
+
+                // Consume quota ONLY after Gemini voice response succeeds
+                quotaRepository.consumeVoiceTurn(currentUserId, QuotaUsageMode.VOICE).onFailure { err ->
+                    if (err is QuotaExceededException) {
+                        _callState.value = VoiceCallState.LIMIT_REACHED
+                        _statusMessage.value = err.message
+                    }
+                }
 
                 progressRepository.recordStudyActivity(
                     userId = currentUserId,
@@ -274,7 +273,7 @@ class VoiceViewModel(
                 Log.e(TAG, "Voice turn failed", e)
                 _callState.value = VoiceCallState.ERROR
                 _statusMessage.value = e.localizedMessage
-                    ?: "Hubo un problema al responder por voz. Inténtalo de nuevo."
+                    ?: "Hubo un problema al responder por voz. No se gastó tu cupo; inténtalo de nuevo."
             }
         }
     }

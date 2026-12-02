@@ -460,7 +460,8 @@ data class StudyProgressSummary(
     val totalDiagrams: Long = 0L,
     val subjectSlices: List<SubjectProgressSlice> = emptyList(),
     val last7Days: List<DailyConsistencyPoint> = emptyList(),
-    val badges: List<AchievementBadge> = emptyList()
+    val badges: List<AchievementBadge> = emptyList(),
+    val dayStatsByDate: Map<String, StudyDayStats> = emptyMap()
 )
 
 @Keep

@@ -18,7 +18,8 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.ui.draw.clip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
@@ -126,8 +127,8 @@ fun Modifier.progressiveEdgeMask(
     }
 
 /**
- * Progressive top/bottom soft blur haze backdrop placed behind floating headers or bottom docks.
- * Combines GPU RenderEffect blur (Android 12+) with a stepped frosted surface veil.
+ * Transparent edge spacer kept for API compatibility while avoiding dark smoky overlays.
+ * Scrollable lists dissolve cleanly via Modifier.progressiveEdgeMask without darkening the wallpaper.
  */
 @Composable
 fun ProgressiveBlurScrim(
@@ -135,62 +136,13 @@ fun ProgressiveBlurScrim(
     modifier: Modifier = Modifier,
     height: Dp = 72.dp
 ) {
-    val isDark = LocalIsDarkTheme.current
-    val surfaceColor = MaterialTheme.colorScheme.background
-    val accentColor = MaterialTheme.colorScheme.primary
-
-    val gradientColors = if (isTop) {
-        listOf(
-            surfaceColor.copy(alpha = if (isDark) 0.45f else 0.55f),
-            surfaceColor.copy(alpha = if (isDark) 0.22f else 0.28f),
-            surfaceColor.copy(alpha = if (isDark) 0.06f else 0.08f),
-            Color.Transparent
-        )
-    } else {
-        listOf(
-            Color.Transparent,
-            surfaceColor.copy(alpha = if (isDark) 0.06f else 0.08f),
-            surfaceColor.copy(alpha = if (isDark) 0.22f else 0.28f),
-            surfaceColor.copy(alpha = if (isDark) 0.45f else 0.55f)
-        )
-    }
-
+    @Suppress("UNUSED_VARIABLE")
+    val unusedIsTop = isTop
     Box(
         modifier = modifier
             .fillMaxWidth()
             .height(height)
-    ) {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(height * 0.78f)
-                    .blur(16.dp)
-                    .background(
-                        Brush.verticalGradient(
-                            colors = if (isTop) {
-                                listOf(
-                                    surfaceColor.copy(alpha = 0.35f),
-                                    accentColor.copy(alpha = if (isDark) 0.04f else 0.03f),
-                                    Color.Transparent
-                                )
-                            } else {
-                                listOf(
-                                    Color.Transparent,
-                                    accentColor.copy(alpha = if (isDark) 0.04f else 0.03f),
-                                    surfaceColor.copy(alpha = 0.35f)
-                                )
-                            }
-                        )
-                    )
-            )
-        }
-        Box(
-            modifier = Modifier
-                .matchParentSize()
-                .background(Brush.verticalGradient(gradientColors))
-        )
-    }
+    )
 }
 
 /**
@@ -199,7 +151,7 @@ fun ProgressiveBlurScrim(
 @Composable
 fun ExpressiveFloatingPillBar(
     modifier: Modifier = Modifier,
-    shape: Shape = RoundedCornerShape(50),
+    shape: Shape = CircleShape,
     containerColor: Color = MaterialTheme.colorScheme.surfaceContainerLow,
     content: @Composable BoxScope.() -> Unit
 ) {
@@ -218,9 +170,9 @@ fun ExpressiveFloatingPillBar(
         shadowElevation = 0.dp,
         border = BorderStroke(
             width = 1.dp,
-            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = if (isDark) 0.36f else 0.55f)
+            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = if (isDark) 0.42f else 0.55f)
         ),
-        modifier = modifier
+        modifier = modifier.clip(shape)
     ) {
         Box(content = content)
     }

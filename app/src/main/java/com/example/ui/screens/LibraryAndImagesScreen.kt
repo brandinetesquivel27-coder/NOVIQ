@@ -453,12 +453,12 @@ private fun LibrarySectionContent(
                                     }
                                     IconButton(
                                         onClick = { onDeleteItem(item.id) },
-                                        modifier = Modifier.size(32.dp)
+                                        modifier = Modifier.minimumInteractiveComponentSize()
                                     ) {
                                         Icon(
                                             imageVector = Icons.Rounded.DeleteOutline,
                                             contentDescription = "Eliminar apunte",
-                                            modifier = Modifier.size(18.dp)
+                                            modifier = Modifier.size(20.dp)
                                         )
                                     }
                                 }

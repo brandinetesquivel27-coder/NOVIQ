@@ -35,11 +35,4 @@
     <string name="quota_limit_friendly_text">Has alcanzado el 100 % de uso de este ciclo (máx. 6 h). Recarga: 1 h 15 min Rápido, 1 h 40 min Auto, 2 h 45 min Profundo.</string>
     <string name="quota_limit_friendly_voice">El ciclo de voz alcanzó el 100 %. Estará disponible de nuevo en 1 hora con 15 minutos.</string>
     <string name="guest_mode">Continuar como invitado</string>
-    <string name="google_app_id" translatable="false">1:409610288280:android:e6588a7d6d32af3cc924ed</string>
-    <string name="google_api_key" translatable="false">AIzaSyBAB3dAPSL29hhYXzZLynlzqPXbILzUE1M</string>
-    <string name="firebase_database_url" translatable="false">https://gen-lang-client-0119028473.firebaseio.com</string>
-    <string name="gcm_defaultSenderId" translatable="false">409610288280</string>
-    <string name="google_storage_bucket" translatable="false">gen-lang-client-0119028473.firebasestorage.app</string>
-    <string name="project_id" translatable="false">gen-lang-client-0119028473</string>
-    <string name="default_web_client_id" translatable="false">409610288280-3ftn8oe2h0lghbotjvtvnjs11nqc4e6l.apps.googleusercontent.com</string>
 </resources>

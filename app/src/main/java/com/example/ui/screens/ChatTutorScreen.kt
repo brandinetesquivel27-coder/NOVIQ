@@ -36,6 +36,7 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
@@ -689,24 +690,12 @@ fun ChatTutorScreen(
                 }
                 }
 
-                // Top & Bottom Progressive Soft Edge Blur behind floating chrome
-                ProgressiveBlurScrim(
-                    isTop = true,
-                    height = 86.dp,
-                    modifier = Modifier.align(Alignment.TopCenter)
-                )
-                ProgressiveBlurScrim(
-                    isTop = false,
-                    height = 42.dp,
-                    modifier = Modifier.align(Alignment.BottomCenter)
-                )
-
                 // Floating M3 Expressive Pill Header
                 ExpressiveFloatingPillBar(
                     modifier = Modifier
                         .align(Alignment.TopCenter)
                         .fillMaxWidth()
-                        .padding(top = 6.dp)
+                        .padding(top = 8.dp, start = 2.dp, end = 2.dp)
                 ) {
                     Row(
                         modifier = Modifier
@@ -1670,99 +1659,143 @@ private fun StudyWelcomeZone(
         }
     }
 
+    var showWelcomeLogo by remember { mutableStateOf(reduceMotion) }
+    var showWelcomeText by remember { mutableStateOf(reduceMotion) }
+    var showWelcomeSubjects by remember { mutableStateOf(reduceMotion) }
+
+    LaunchedEffect(reduceMotion) {
+        if (reduceMotion) {
+            showWelcomeLogo = true
+            showWelcomeText = true
+            showWelcomeSubjects = true
+        } else {
+            showWelcomeLogo = true
+            kotlinx.coroutines.delay(90L)
+            showWelcomeText = true
+            kotlinx.coroutines.delay(90L)
+            showWelcomeSubjects = true
+        }
+    }
+
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .progressiveEdgeMask(topFadeDp = 28.dp, bottomFadeDp = 18.dp)
+            .progressiveEdgeMask(topFadeDp = 24.dp, bottomFadeDp = 16.dp)
             .verticalScroll(rememberScrollState())
-            .padding(top = 84.dp, bottom = 18.dp),
+            .padding(top = 74.dp, bottom = 14.dp),
         verticalArrangement = Arrangement.Center,
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        BreathingNoviqLogo(
-            variant = visualVariant,
-            iconStyle = iconStyle,
-            reduceMotion = reduceMotion,
-            size = 70.dp,
-            cornerRadius = 20.dp
-        )
+        AnimatedVisibility(
+            visible = showWelcomeLogo,
+            enter = fadeIn(tween(340)) + scaleIn(
+                initialScale = if (reduceMotion) 1f else 0.85f,
+                animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessMediumLow)
+            )
+        ) {
+            BreathingNoviqLogo(
+                variant = visualVariant,
+                iconStyle = iconStyle,
+                reduceMotion = reduceMotion,
+                size = 74.dp,
+                cornerRadius = 22.dp
+            )
+        }
 
-        Spacer(modifier = Modifier.height(14.dp))
+        Spacer(modifier = Modifier.height(16.dp))
 
-        AnimatedContent(
-            targetState = dynamicWelcome,
-            transitionSpec = {
-                if (reduceMotion) {
-                    fadeIn(tween(0)) togetherWith fadeOut(tween(0))
-                } else {
-                    fadeIn(tween(340)) togetherWith fadeOut(tween(180))
+        AnimatedVisibility(
+            visible = showWelcomeText,
+            enter = fadeIn(tween(320)) + slideInVertically(
+                initialOffsetY = { if (reduceMotion) 0 else it / 4 },
+                animationSpec = spring(dampingRatio = 0.82f, stiffness = Spring.StiffnessMediumLow)
+            )
+        ) {
+            AnimatedContent(
+                targetState = dynamicWelcome,
+                transitionSpec = {
+                    if (reduceMotion) {
+                        fadeIn(tween(0)) togetherWith fadeOut(tween(0))
+                    } else {
+                        (fadeIn(tween(340)) + slideInVertically { it / 6 }) togetherWith fadeOut(tween(180))
+                    }
+                },
+                label = "dynamic_welcome_text"
+            ) { welcome ->
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 20.dp)
+                ) {
+                    Text(
+                        text = welcome.greeting,
+                        style = MaterialTheme.typography.headlineMedium,
+                        fontWeight = FontWeight.ExtraBold,
+                        color = MaterialTheme.colorScheme.onBackground,
+                        textAlign = TextAlign.Center
+                    )
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Text(
+                        text = welcome.subtitle,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        textAlign = TextAlign.Center,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
+                    )
                 }
-            },
-            label = "dynamic_welcome_text"
-        ) { welcome ->
-            Column(
-                horizontalAlignment = Alignment.CenterHorizontally,
-                modifier = Modifier.padding(horizontal = 16.dp)
-            ) {
-                Text(
-                    text = welcome.greeting,
-                    style = MaterialTheme.typography.headlineMedium,
-                    fontWeight = FontWeight.ExtraBold,
-                    color = MaterialTheme.colorScheme.onBackground,
-                    textAlign = TextAlign.Center
-                )
-                Spacer(modifier = Modifier.height(6.dp))
-                Text(
-                    text = welcome.subtitle,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    textAlign = TextAlign.Center,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis
-                )
             }
         }
 
         Spacer(modifier = Modifier.height(22.dp))
 
-        HorizontalScrollFadeRow(
-            scrollState = welcomeSubjectScroll,
-            modifier = Modifier.fillMaxWidth()
+        AnimatedVisibility(
+            visible = showWelcomeSubjects,
+            enter = fadeIn(tween(320)) + slideInVertically(
+                initialOffsetY = { if (reduceMotion) 0 else it / 3 },
+                animationSpec = spring(dampingRatio = 0.80f, stiffness = Spring.StiffnessMediumLow)
+            )
         ) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .horizontalScroll(welcomeSubjectScroll)
-                    .padding(horizontal = 12.dp),
-                horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterHorizontally)
+            HorizontalScrollFadeRow(
+                scrollState = welcomeSubjectScroll,
+                modifier = Modifier.fillMaxWidth()
             ) {
-                SubjectArea.entries.forEach { subject ->
-                    val selected = selectedSubject == subject
-                    val pillScale by animateFloatAsState(
-                        targetValue = if (selected && !reduceMotion) 1.05f else 1f,
-                        animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy),
-                        label = "welcome_subject_scale"
-                    )
-                    FilterChip(
-                        selected = selected,
-                        onClick = {
-                            haptics.tap()
-                            isMarqueePaused = true
-                            onSelectSubject(subject)
-                        },
-                        label = {
-                            Text(
-                                text = subject.displayName,
-                                style = MaterialTheme.typography.labelLarge,
-                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                                maxLines = 1,
-                                softWrap = false
-                            )
-                        },
-                        modifier = Modifier
-                            .scale(pillScale)
-                            .testTag("subject_chip_${subject.name.lowercase()}")
-                    )
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(welcomeSubjectScroll)
+                        .padding(horizontal = 16.dp),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterHorizontally)
+                ) {
+                    SubjectArea.entries.forEach { subject ->
+                        val selected = selectedSubject == subject
+                        val pillScale by animateFloatAsState(
+                            targetValue = if (selected && !reduceMotion) 1.06f else 1f,
+                            animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy),
+                            label = "welcome_subject_scale"
+                        )
+                        FilterChip(
+                            selected = selected,
+                            onClick = {
+                                haptics.tap()
+                                isMarqueePaused = true
+                                onSelectSubject(subject)
+                            },
+                            label = {
+                                Text(
+                                    text = subject.displayName,
+                                    style = MaterialTheme.typography.labelLarge,
+                                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                    maxLines = 1,
+                                    softWrap = false
+                                )
+                            },
+                            modifier = Modifier
+                                .scale(pillScale)
+                                .testTag("subject_chip_${subject.name.lowercase()}")
+                        )
+                    }
                 }
             }
         }
@@ -1820,10 +1853,10 @@ private fun MessageBubble(
                         fontWeight = FontWeight.Bold
                     )
                     if (!isUser) {
-                        Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(0.dp)) {
                             IconButton(
                                 onClick = onSaveToLibrary,
-                                modifier = Modifier.size(32.dp)
+                                modifier = Modifier.minimumInteractiveComponentSize()
                             ) {
                                 Icon(
                                     imageVector = Icons.Rounded.BookmarkAdd,
@@ -1834,7 +1867,7 @@ private fun MessageBubble(
                             }
                             IconButton(
                                 onClick = onSpeak,
-                                modifier = Modifier.size(32.dp)
+                                modifier = Modifier.minimumInteractiveComponentSize()
                             ) {
                                 Icon(
                                     imageVector = Icons.Rounded.VolumeUp,
@@ -1845,12 +1878,12 @@ private fun MessageBubble(
                             }
                             IconButton(
                                 onClick = onCopy,
-                                modifier = Modifier.size(32.dp)
+                                modifier = Modifier.minimumInteractiveComponentSize()
                             ) {
                                 Icon(
                                     imageVector = Icons.Rounded.ContentCopy,
                                     contentDescription = "Copiar texto",
-                                    modifier = Modifier.size(16.dp),
+                                    modifier = Modifier.size(18.dp),
                                     tint = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                             }
