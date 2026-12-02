@@ -137,10 +137,7 @@ class NoviqRingtonePlayer(
                 isCompleted = true
                 startRequestedAfterSeek = false
                 progressJob?.cancel()
-                val totalDur = runCatching { player.duration }.getOrDefault(_state.value.durationMs).coerceAtLeast(1)
-                _state.update { s ->
-                    s.copy(isPlaying = false, positionMs = totalDur, durationMs = totalDur)
-                }
+                playNext()
             }
 
             context.resources.openRawResourceFd(track.rawResId).use { afd ->
