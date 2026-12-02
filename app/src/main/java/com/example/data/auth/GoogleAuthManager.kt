@@ -62,10 +62,10 @@ fun attemptAutoSignIn(
             return
         }
         val clientId = try {
-            context.getString(R.string.default_web_client_id).trim()
+            val resId = context.resources.getIdentifier("default_web_client_id", "string", context.packageName)
+            if (resId != 0) context.getString(resId).trim() else ""
         } catch (_: Exception) {
-            onUnauthenticated()
-            return
+            ""
         }
 
         if (clientId.isEmpty()) {
@@ -132,10 +132,10 @@ fun onGoogleSignInClicked(
             return
         }
         val clientId = try {
-            context.getString(R.string.default_web_client_id).trim()
+            val resId = context.resources.getIdentifier("default_web_client_id", "string", context.packageName)
+            if (resId != 0) context.getString(resId).trim() else ""
         } catch (_: Exception) {
-            onAuthError("Falta la configuración de Google Sign-In. Puedes usar 'Continuar como invitado'.")
-            return
+            ""
         }
 
         if (clientId.isEmpty()) {
