@@ -136,7 +136,7 @@ fun AuthScreen(
     themeMode: ThemeMode = ThemeMode.SYSTEM,
     hapticFeedbackEnabled: Boolean = true,
     activeAccount: ActiveStudentAccount?,
-    onAuthSuccess: () -> Unit,
+    onAuthSuccess: (ActiveStudentAccount) -> Unit,
     onEnterStudySpace: () -> Unit,
     onEnterAsGuest: () -> Unit = onEnterStudySpace,
     onSelectStudyLanguage: (StudyLanguage) -> Unit = {},
@@ -208,8 +208,9 @@ fun AuthScreen(
             attemptAutoSignIn(
                 context = context,
                 credentialManager = credentialManager,
-                onAuthSuccess = {
+                onAuthSuccess = { account ->
                     isCheckingSession = false
+                    onAuthSuccess(account)
                 },
                 onUnauthenticated = {
                     isCheckingSession = false
@@ -827,10 +828,10 @@ fun AuthScreen(
                             onGoogleSignInClicked(
                                 context = context,
                                 credentialManager = credentialManager,
-                                onAuthSuccess = {
-                                    accountPickerStatus = "Cuenta verificada · Preparando tu guía de inicio…"
+                                onAuthSuccess = { account ->
+                                    accountPickerStatus = "Cuenta ${account.displayName} verificada · Preparando Noviq…"
                                     isLoading = false
-                                    onAuthSuccess()
+                                    onAuthSuccess(account)
                                 },
                                 onAuthError = { msg ->
                                     accountPickerStatus = null

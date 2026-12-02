@@ -2,6 +2,7 @@ package com.example
 
 import android.Manifest
 import android.app.Activity
+import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Bundle
@@ -219,10 +220,24 @@ private fun NoviqRootApp() {
         initialValue = auth?.currentUser
     )
 
+    val cachedAuth = remember {
+        val prefs = context.getSharedPreferences("noviq_auth_state", Context.MODE_PRIVATE)
+        val uid = prefs.getString("uid", null)
+        if (!uid.isNullOrBlank()) {
+            ActiveStudentAccount(
+                uid = uid,
+                displayName = prefs.getString("name", "Estudiante") ?: "Estudiante",
+                email = prefs.getString("email", null),
+                photoUrl = prefs.getString("photo", null)
+            )
+        } else null
+    }
+    var localGoogleAccount by remember { mutableStateOf<ActiveStudentAccount?>(cachedAuth) }
+
     var showLaunchSplash by rememberSaveable { mutableStateOf(true) }
     var isGuestMode by rememberSaveable { mutableStateOf(false) }
     var hasEnteredStudySpace by rememberSaveable {
-        mutableStateOf(auth?.currentUser != null)
+        mutableStateOf(auth?.currentUser != null || cachedAuth != null)
     }
     var showOnboardingGuide by rememberSaveable { mutableStateOf(false) }
     var pendingQuickEntry by rememberSaveable { mutableStateOf<AuthQuickEntry?>(null) }
@@ -243,10 +258,10 @@ private fun NoviqRootApp() {
                 email = user.email,
                 photoUrl = user.photoUrl?.toString()
             )
-        }
+        } ?: localGoogleAccount
     }
 
-    val isSignedInOrGuest = currentUser != null || isGuestMode
+    val isSignedInOrGuest = currentUser != null || localGoogleAccount != null || isGuestMode
     val flowStage = when {
         !isSignedInOrGuest || !hasEnteredStudySpace -> AppFlowStage.AUTH_WELCOME
         showOnboardingGuide -> AppFlowStage.ONBOARDING_GUIDE
@@ -358,7 +373,14 @@ private fun NoviqRootApp() {
                                 themeMode = preferences.themeMode,
                                 hapticFeedbackEnabled = preferences.hapticFeedbackEnabled,
                                 activeAccount = activeAccount,
-                                onAuthSuccess = {
+                                onAuthSuccess = { account ->
+                                    localGoogleAccount = account
+                                    context.getSharedPreferences("noviq_auth_state", Context.MODE_PRIVATE).edit()
+                                        .putString("uid", account.uid)
+                                        .putString("name", account.displayName)
+                                        .putString("email", account.email)
+                                        .putString("photo", account.photoUrl)
+                                        .apply()
                                     isGuestMode = false
                                     pendingQuickEntry = null
                                     hasEnteredStudySpace = true
@@ -422,6 +444,8 @@ private fun NoviqRootApp() {
                                     showOnboardingGuide = false
                                 },
                                 onSignedOut = {
+                                    localGoogleAccount = null
+                                    context.getSharedPreferences("noviq_auth_state", Context.MODE_PRIVATE).edit().clear().apply()
                                     isGuestMode = false
                                     pendingQuickEntry = null
                                     showOnboardingGuide = false
@@ -431,7 +455,8 @@ private fun NoviqRootApp() {
                         }
 
                         AppFlowStage.ONBOARDING_GUIDE -> {
-                            val studentName = user?.displayName?.takeIf { it.isNotBlank() }
+                            val studentName = activeAccount?.displayName?.takeIf { it.isNotBlank() }
+                                ?: user?.displayName?.takeIf { it.isNotBlank() }
                                 ?: if (isGuestMode) "Estudiante Invitado" else "Estudiante"
                             NoviqOnboardingScreen(
                                 studentName = studentName,
@@ -446,18 +471,24 @@ private fun NoviqRootApp() {
                         }
 
                         AppFlowStage.STUDY_SHELL -> {
-                            val effectiveUid = user?.uid ?: "guest_local_user"
+                            val account = activeAccount
+                            val effectiveUid = account?.uid ?: user?.uid ?: "guest_local_user"
+                            val effectiveDisplayName = account?.displayName ?: user?.displayName?.takeIf { it.isNotBlank() } ?: "Estudiante"
+                            val effectiveEmail = account?.email ?: user?.email
+                            val effectivePhotoUrl = account?.photoUrl ?: user?.photoUrl?.toString()
                             key(effectiveUid) {
                                 AuthenticatedNoviqShell(
                                     currentUserId = effectiveUid,
-                                    userDisplayName = user?.displayName?.takeIf { it.isNotBlank() } ?: "Estudiante",
-                                    userEmail = user?.email,
-                                    userPhotoUrl = user?.photoUrl?.toString(),
+                                    userDisplayName = effectiveDisplayName,
+                                    userEmail = effectiveEmail,
+                                    userPhotoUrl = effectivePhotoUrl,
                                     preferences = preferences,
                                     preferencesRepository = preferencesRepository,
                                     initialQuickEntry = pendingQuickEntry,
                                     onConsumeQuickEntry = { pendingQuickEntry = null },
                                     onSignedOut = {
+                                        localGoogleAccount = null
+                                        context.getSharedPreferences("noviq_auth_state", Context.MODE_PRIVATE).edit().clear().apply()
                                         isGuestMode = false
                                         pendingQuickEntry = null
                                         showOnboardingGuide = false
