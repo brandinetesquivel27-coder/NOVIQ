@@ -111,29 +111,31 @@ class VoiceTutorController(
     }
 
     private fun applyTtsVoiceSettings(tts: TextToSpeech) {
-        runCatching {
-            tts.setSpeechRate(speechRate)
-            tts.setPitch(speechPitch)
-            val voices = runCatching { tts.voices }.getOrNull().orEmpty()
-            if (preferredVoiceName.isNotBlank()) {
-                val match = voices.firstOrNull { it.name == preferredVoiceName }
-                if (match != null) {
-                    runCatching { tts.voice = match }
-                    return
+        mainHandler.postDelayed({
+            runCatching {
+                tts.setSpeechRate(speechRate)
+                tts.setPitch(speechPitch)
+                val voices = runCatching { tts.voices }.getOrNull().orEmpty()
+                if (preferredVoiceName.isNotBlank()) {
+                    val match = voices.firstOrNull { it.name == preferredVoiceName }
+                    if (match != null) {
+                        runCatching { tts.voice = match }
+                        return@runCatching
+                    }
+                }
+                // Auto-select the best offline/high-quality Spanish voice available if none explicitly chosen.
+                val bestSpanish = voices
+                    .filter { it.locale?.language?.equals("es", ignoreCase = true) == true }
+                    .sortedWith(
+                        compareByDescending<android.speech.tts.Voice> { !it.isNetworkConnectionRequired }
+                            .thenByDescending { it.quality }
+                    )
+                    .firstOrNull()
+                if (bestSpanish != null) {
+                    runCatching { tts.voice = bestSpanish }
                 }
             }
-            // Auto-select the best offline/high-quality Spanish voice available if none explicitly chosen.
-            val bestSpanish = voices
-                .filter { it.locale?.language?.equals("es", ignoreCase = true) == true }
-                .sortedWith(
-                    compareByDescending<android.speech.tts.Voice> { !it.isNetworkConnectionRequired }
-                        .thenByDescending { it.quality }
-                )
-                .firstOrNull()
-            if (bestSpanish != null) {
-                runCatching { tts.voice = bestSpanish }
-            }
-        }
+        }, 150L)
     }
 
     fun setSpeechRate(rate: Float) {

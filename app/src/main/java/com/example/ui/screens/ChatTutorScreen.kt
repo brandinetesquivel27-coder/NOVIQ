@@ -14,6 +14,7 @@ import android.speech.RecognitionListener
 import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
 import android.speech.tts.TextToSpeech
+import kotlinx.coroutines.delay
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
@@ -273,6 +274,7 @@ fun ChatTutorScreen(
 
     LaunchedEffect(ttsReady, voiceProfile, voiceSpeechRate, voiceName) {
         if (ttsReady && tts != null) {
+            delay(150L)
             runCatching {
                 tts.setSpeechRate(voiceSpeechRate)
                 tts.setPitch(voiceProfile.pitch)
