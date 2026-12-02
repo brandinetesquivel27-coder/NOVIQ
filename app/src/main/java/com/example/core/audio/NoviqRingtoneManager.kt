@@ -40,6 +40,11 @@ class NoviqRingtonePlayer(
 
     private var mediaPlayer: MediaPlayer? = null
     private var progressJob: Job? = null
+    private var isPrepared: Boolean = false
+    private var isCompleted: Boolean = false
+    private var startRequestedAfterSeek: Boolean = false
+    private var lastSeekDispatchMs: Long = 0L
+    private var sessionGeneration: Long = 0L
 
     fun playOrToggle(track: NoviqRingtoneTrack) {
         val current = _state.value.activeTrack
@@ -52,6 +57,18 @@ class NoviqRingtonePlayer(
 
     fun startTrack(track: NoviqRingtoneTrack) {
         releasePlayer()
+        val generation = ++sessionGeneration
+        isPrepared = false
+        isCompleted = false
+        startRequestedAfterSeek = false
+
+        _state.value = RingtonePlaybackState(
+            activeTrack = track,
+            isPlaying = false,
+            positionMs = 0,
+            durationMs = 0
+        )
+
         runCatching {
             val mp = MediaPlayer().apply {
                 setAudioAttributes(
@@ -61,28 +78,77 @@ class NoviqRingtonePlayer(
                         .build()
                 )
             }
-            val afd = context.resources.openRawResourceFd(track.rawResId)
-            afd.use {
-                mp.setDataSource(it.fileDescriptor, it.startOffset, it.length)
-            }
-            mp.prepare()
-            val totalDur = mp.duration.coerceAtLeast(1)
-            mp.setOnCompletionListener {
+            mediaPlayer = mp
+
+            mp.setOnErrorListener { player, _, _ ->
+                if (generation != sessionGeneration || mediaPlayer !== player) {
+                    return@setOnErrorListener true
+                }
+                isPrepared = false
+                isCompleted = false
+                startRequestedAfterSeek = false
                 progressJob?.cancel()
-                _state.update { s ->
-                    s.copy(isPlaying = false, positionMs = totalDur)
+                _state.update { it.copy(isPlaying = false, positionMs = 0) }
+                true
+            }
+
+            mp.setOnPreparedListener { player ->
+                if (generation != sessionGeneration || mediaPlayer !== player) {
+                    return@setOnPreparedListener
+                }
+                isPrepared = true
+                isCompleted = false
+                val totalDur = runCatching { player.duration }.getOrDefault(1).coerceAtLeast(1)
+                runCatching {
+                    player.start()
+                    _state.value = RingtonePlaybackState(
+                        activeTrack = track,
+                        isPlaying = true,
+                        positionMs = 0,
+                        durationMs = totalDur
+                    )
+                    startProgressTicker(generation)
+                }.onFailure {
+                    _state.update { it.copy(isPlaying = false, durationMs = totalDur) }
                 }
             }
-            mp.start()
-            mediaPlayer = mp
-            _state.value = RingtonePlaybackState(
-                activeTrack = track,
-                isPlaying = true,
-                positionMs = 0,
-                durationMs = totalDur
-            )
-            startProgressTicker()
+
+            mp.setOnSeekCompleteListener { player ->
+                if (generation != sessionGeneration || mediaPlayer !== player || !isPrepared) {
+                    return@setOnSeekCompleteListener
+                }
+                if (startRequestedAfterSeek) {
+                    startRequestedAfterSeek = false
+                    isCompleted = false
+                    runCatching {
+                        if (!player.isPlaying) {
+                            player.start()
+                        }
+                        _state.update { it.copy(isPlaying = true) }
+                        startProgressTicker(generation)
+                    }
+                }
+            }
+
+            mp.setOnCompletionListener { player ->
+                if (generation != sessionGeneration || mediaPlayer !== player) {
+                    return@setOnCompletionListener
+                }
+                isCompleted = true
+                startRequestedAfterSeek = false
+                progressJob?.cancel()
+                val totalDur = runCatching { player.duration }.getOrDefault(_state.value.durationMs).coerceAtLeast(1)
+                _state.update { s ->
+                    s.copy(isPlaying = false, positionMs = totalDur, durationMs = totalDur)
+                }
+            }
+
+            context.resources.openRawResourceFd(track.rawResId).use { afd ->
+                mp.setDataSource(afd.fileDescriptor, afd.startOffset, afd.length)
+            }
+            mp.prepareAsync()
         }.onFailure {
+            releasePlayer()
             _state.value = RingtonePlaybackState(
                 activeTrack = track,
                 isPlaying = false,
@@ -97,29 +163,48 @@ class NoviqRingtonePlayer(
             _state.value.activeTrack?.let { startTrack(it) }
             return
         }
+        if (!isPrepared) return
+
+        val generation = sessionGeneration
         runCatching {
-            if (mp.isPlaying) {
+            val currentlyPlaying = runCatching { mp.isPlaying }.getOrDefault(false)
+            if (currentlyPlaying) {
+                startRequestedAfterSeek = false
                 mp.pause()
                 progressJob?.cancel()
-                _state.update { it.copy(isPlaying = false, positionMs = mp.currentPosition) }
+                val pos = runCatching { mp.currentPosition }.getOrDefault(_state.value.positionMs)
+                _state.update { it.copy(isPlaying = false, positionMs = pos) }
+            } else if (isCompleted) {
+                isCompleted = false
+                startRequestedAfterSeek = true
+                _state.update { it.copy(positionMs = 0) }
+                mp.seekTo(0)
             } else {
-                if (mp.currentPosition >= (mp.duration - 150).coerceAtLeast(0)) {
-                    mp.seekTo(0)
-                }
+                startRequestedAfterSeek = false
                 mp.start()
                 _state.update { it.copy(isPlaying = true) }
-                startProgressTicker()
+                startProgressTicker(generation)
             }
         }
     }
 
     fun seekToFraction(fraction: Float) {
         val mp = mediaPlayer ?: return
-        val dur = mp.duration.coerceAtLeast(1)
-        val targetMs = (fraction.coerceIn(0f, 1f) * dur).toInt()
+        if (!isPrepared) return
+
+        val dur = _state.value.durationMs.coerceAtLeast(1)
+        val clamped = fraction.coerceIn(0f, 1f)
+        val targetMs = (clamped * dur).toInt()
+        _state.update { it.copy(positionMs = targetMs, durationMs = dur) }
+
+        val now = System.currentTimeMillis()
+        if (now - lastSeekDispatchMs < 80L && clamped in 0.01f..0.99f) {
+            return
+        }
+        lastSeekDispatchMs = now
+        isCompleted = false
         runCatching {
             mp.seekTo(targetMs)
-            _state.update { it.copy(positionMs = targetMs, durationMs = dur) }
         }
     }
 
@@ -139,19 +224,22 @@ class NoviqRingtonePlayer(
         startTrack(prev)
     }
 
-    private fun startProgressTicker() {
+    private fun startProgressTicker(generation: Long) {
         progressJob?.cancel()
         progressJob = scope.launch {
             while (isActive) {
                 val mp = mediaPlayer
-                if (mp != null && runCatching { mp.isPlaying }.getOrDefault(false)) {
-                    val pos = runCatching { mp.currentPosition }.getOrDefault(0)
-                    val dur = runCatching { mp.duration }.getOrDefault(1).coerceAtLeast(1)
-                    _state.update { it.copy(positionMs = pos, durationMs = dur, isPlaying = true) }
-                } else {
+                if (mp == null || generation != sessionGeneration || !isPrepared || isCompleted) {
                     break
                 }
-                delay(45L)
+                val playing = runCatching { mp.isPlaying }.getOrDefault(false)
+                if (!playing) {
+                    break
+                }
+                val pos = runCatching { mp.currentPosition }.getOrDefault(_state.value.positionMs)
+                val dur = runCatching { mp.duration }.getOrDefault(_state.value.durationMs).coerceAtLeast(1)
+                _state.update { it.copy(positionMs = pos.coerceIn(0, dur), durationMs = dur, isPlaying = true) }
+                delay(50L)
             }
         }
     }
@@ -162,15 +250,30 @@ class NoviqRingtonePlayer(
     }
 
     private fun releasePlayer() {
+        sessionGeneration++
+        val mp = mediaPlayer
+        mediaPlayer = null
+        val wasPrepared = isPrepared
+        isPrepared = false
+        isCompleted = false
+        startRequestedAfterSeek = false
         progressJob?.cancel()
         progressJob = null
-        runCatching {
-            mediaPlayer?.stop()
+
+        if (mp != null) {
+            // Avoid calling stop() unconditionally (which triggers MediaPlayerNative state mismatch logs
+            // when in Idle/Initialized/Preparing/PlaybackCompleted/Error states). release() is valid from all states.
+            runCatching {
+                mp.setOnPreparedListener(null)
+                mp.setOnCompletionListener(null)
+                mp.setOnSeekCompleteListener(null)
+                mp.setOnErrorListener(null)
+                if (wasPrepared && runCatching { mp.isPlaying }.getOrDefault(false)) {
+                    mp.pause()
+                }
+            }
+            runCatching { mp.release() }
         }
-        runCatching {
-            mediaPlayer?.release()
-        }
-        mediaPlayer = null
     }
 }
 

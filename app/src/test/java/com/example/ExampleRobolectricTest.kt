@@ -732,6 +732,11 @@ class ExampleRobolectricTest {
         composeTestRule.onNodeWithTag("ringtone_item_over_the_horizon").assertIsDisplayed()
         composeTestRule.onNodeWithText("1. Over The Horizon").assertIsDisplayed()
         composeTestRule.onNodeWithText("BASSCUBE", substring = true).assertIsDisplayed()
+
+        // Verify clicking play activates the media player card and doesn't throw MediaPlayer state errors
+        composeTestRule.onNodeWithTag("ringtone_play_over_the_horizon").performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("ringtone_media_player").assertIsDisplayed()
     }
 
     @Test
