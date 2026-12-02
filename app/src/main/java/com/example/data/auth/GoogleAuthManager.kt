@@ -39,8 +39,8 @@ const val DEFAULT_GOOGLE_WEB_CLIENT_ID = "409610288280-busfumka9628mjkmq8qa1cv4v
 
 fun resolveGoogleWebClientId(context: Context): String {
     val fromAppR = runCatching {
-        val resId = R.string.default_web_client_id
-        context.getString(resId).trim()
+        val resId = context.resources.getIdentifier("default_web_client_id", "string", context.packageName)
+        if (resId != 0) context.getString(resId).trim() else ""
     }.getOrNull()?.takeIf { it.isNotBlank() }
 
     if (fromAppR != null) return fromAppR
