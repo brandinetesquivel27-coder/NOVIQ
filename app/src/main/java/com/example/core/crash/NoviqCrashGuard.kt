@@ -61,7 +61,7 @@ object NoviqCrashGuard {
                 .take(8)
                 .joinToString("\n") { "at ${it.className.substringAfterLast('.')}.${it.methodName}(${it.fileName}:${it.lineNumber})" }
             val detail = buildString {
-                append("Noviq v17.6.2 Onyx\n")
+                append("Noviq v17.6.3 Onyx\n")
                 append(summary)
                 if (traceSnippet.isNotBlank()) {
                     append("\n")

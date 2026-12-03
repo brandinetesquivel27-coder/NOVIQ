@@ -49,7 +49,7 @@ import kotlin.math.PI
 import kotlin.math.sin
 
 /**
- * Material Design 3 Expressive motion physics tokens for Noviq v17.6.2 Onyx.
+ * Material Design 3 Expressive motion physics tokens for Noviq v17.6.3 Onyx.
  */
 object ExpressiveMotion {
     fun spatialFast() = spring<Float>(

@@ -1234,7 +1234,7 @@ fun SettingsUpdatesSheet(
                             UpdateCheckResult.Checking -> "Verificando…"
                             is UpdateCheckResult.UpToDate -> "Al día"
                             is UpdateCheckResult.UpdateAvailable -> "Nueva"
-                            else -> "v17.6.2"
+                            else -> "v17.6.3"
                         }
                         Surface(
                             shape = RoundedCornerShape(50),

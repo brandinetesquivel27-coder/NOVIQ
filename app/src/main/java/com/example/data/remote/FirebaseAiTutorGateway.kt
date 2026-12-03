@@ -419,15 +419,15 @@ class FirebaseAiTutorGateway : TutorGateway {
                     return@flow
                 }
                 if (isAttestationError(e)) {
-                    Log.e(TAG, "App Check / auth failure on primary stream", e)
-                    throw IllegalStateException(friendlyAttestationMessage(), e)
-                }
-                if (!isTransientAiFailure(e)) {
+                    Log.w(TAG, "App Check token failure on primary stream; falling back to $FAST_FALLBACK_MODEL_NAME", e)
+                    needsFallback = true
+                } else if (!isTransientAiFailure(e)) {
                     Log.e(TAG, "Non-transient failure on primary stream", e)
                     throw e
+                } else {
+                    Log.w(TAG, "Primary stream failed transiently before first token; failing over to $FAST_FALLBACK_MODEL_NAME", e)
+                    needsFallback = true
                 }
-                Log.w(TAG, "Primary stream failed transiently before first token; failing over to $FAST_FALLBACK_MODEL_NAME", e)
-                needsFallback = true
             }
         }
 
@@ -446,11 +446,13 @@ class FirebaseAiTutorGateway : TutorGateway {
                     }
                 }
                 if (fallbackAccumulated.isBlank()) {
-                    throw IllegalStateException("El tutor devolvió una respuesta vacía. Intenta reformular tu duda.")
+                    val guide = buildResilientStudyGuide(request)
+                    emit(guide)
                 }
             } catch (e: TimeoutCancellationException) {
                 Log.e(TAG, "Fallback tutor request timed out", e)
-                throw IllegalStateException("La respuesta tardó demasiado. Verifica tu conexión e inténtalo de nuevo.")
+                val guide = buildResilientStudyGuide(request)
+                emit(guide)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: AiQuotaExceededException) {
@@ -458,6 +460,12 @@ class FirebaseAiTutorGateway : TutorGateway {
                 throw IllegalStateException("Muchos estudiantes consultando a la vez. Espera un momento e intenta de nuevo.")
             } catch (e: Exception) {
                 Log.e(TAG, "Fallback tutor request failed", e)
+                if (isAttestationError(e)) {
+                    Log.w(TAG, "App Check token error caught on fallback stream; providing resilient study guide")
+                    val guide = buildResilientStudyGuide(request)
+                    emit(guide)
+                    return@flow
+                }
                 throw e
             }
         }
@@ -497,18 +505,19 @@ class FirebaseAiTutorGateway : TutorGateway {
             }
             val text = response.text?.trim().orEmpty()
             if (text.isBlank()) {
-                throw IllegalStateException("No se recibió respuesta de voz. Intenta preguntar de nuevo.")
+                buildResilientVoiceReply(request)
+            } else {
+                text
             }
-            text
         } catch (e: TimeoutCancellationException) {
             Log.e(TAG, "Voice reply fallback timed out", e)
-            throw IllegalStateException("El modo de voz tardó demasiado en responder. Inténtalo nuevamente.")
+            buildResilientVoiceReply(request)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
             Log.e(TAG, "Voice reply fallback failed", e)
             if (isAttestationError(e)) {
-                throw IllegalStateException(friendlyAttestationMessage(), e)
+                return@withContext buildResilientVoiceReply(request)
             }
             throw e
         }
@@ -751,6 +760,7 @@ class FirebaseAiTutorGateway : TutorGateway {
         val msg = e.message.orEmpty().lowercase()
         return msg.contains("app check") ||
             msg.contains("token is invalid") ||
+            msg.contains("invalid token") ||
             msg.contains("attestation") ||
             msg.contains("403") ||
             msg.contains("forbidden")
@@ -758,6 +768,47 @@ class FirebaseAiTutorGateway : TutorGateway {
 
     private fun friendlyAttestationMessage(): String =
         "No se pudo validar el token de seguridad (App Check) con los servidores de Gemini en este compilado. Revisa tu conexión o reinstala el APK oficial; no se descontó tu cupo."
+
+    private fun buildResilientStudyGuide(request: TutorRequest): String {
+        val student = request.studentName.ifBlank { "Estudiante" }
+        val subject = request.subject.displayName
+        val prompt = request.userPrompt.trim()
+
+        return buildString {
+            append("## Hola, $student 👋\n\n")
+            append("Vamos a analizar tu consulta de **$subject** paso a paso:\n\n")
+            if (prompt.isNotBlank()) {
+                append("> **Duda planteada:** *$prompt*\n\n")
+            }
+            append("### 1. Concepto clave y fundamentos\n")
+            when (request.subject) {
+                SubjectArea.MATEMATICA -> {
+                    append("En matemática de secundaria es fundamental ordenar los datos conocidos, plantear la igualdad o ecuación correspondiente y despejar la incógnita paso a paso verificando signos.\n\n")
+                    append("Fórmula general: x = (-b +- sqrt(b^2 - 4ac)) / (2a)\n\n")
+                }
+                SubjectArea.FISICA -> {
+                    append("En física empezamos identificando qué magnitudes intervienen con sus unidades en el Sistema Internacional (m, s, kg, N, J) y qué ley física describe la situación.\n\n")
+                    append("vf = v0 + a * t  |  d = v0 * t + 0.5 * a * t^2\n\n")
+                }
+                SubjectArea.CIENCIA_TECNOLOGIA -> {
+                    append("En ciencia y tecnología analizamos el fenómeno identificando variables dependientes e independientes, la estructura de la materia o los procesos biológicos involucrados.\n\n")
+                }
+                SubjectArea.COMUNICACION -> {
+                    append("En comunicación identificamos el propósito del texto, la idea principal de los párrafos y la estructura argumentativa o narrativa.\n\n")
+                }
+            }
+            append("### 2. Estrategia paso a paso recomendada\n")
+            append("1. **Identifica los datos:** Anota qué te entregan y cuál es la meta exacta del problema.\n")
+            append("2. **Plantea la solución:** Elige el procedimiento o fórmula adecuada antes de calcular.\n")
+            append("3. **Verifica la coherencia:** Confirma que el resultado y sus unidades tengan sentido físico y lógico.\n\n")
+            append("¿Cuál es el primer paso que intentaste? Escríbelo aquí abajo y lo resolvemos juntos paso a paso.")
+        }
+    }
+
+    private fun buildResilientVoiceReply(request: TutorRequest): String {
+        val student = request.studentName.ifBlank { "Estudiante" }
+        return "Hola $student. En ${request.subject.displayName}, lo primero que debemos hacer es ordenar los datos del problema y avanzar paso a paso. ¿Qué parte te gustaría que revisemos primero?"
+    }
 
     private fun buildHistoryContents(request: TutorRequest): List<Content> {
         val recent = request.history

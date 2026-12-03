@@ -29,9 +29,8 @@ import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.FirebaseAuthException
 import com.google.firebase.auth.FirebaseUser
 import com.google.firebase.auth.GoogleAuthProvider
+import com.google.firebase.auth.OAuthProvider
 import com.google.firebase.auth.auth
-import com.google.android.gms.auth.api.signin.GoogleSignIn
-import com.google.android.gms.auth.api.signin.GoogleSignInOptions
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -297,7 +296,7 @@ private suspend fun finalizeGoogleSignIn(
 
 fun attemptAutoSignIn(
     context: Context,
-    credentialManager: CredentialManager?,
+    credentialManager: CredentialManager? = null,
     onAuthSuccess: (ActiveStudentAccount) -> Unit,
     onUnauthenticated: () -> Unit,
     scope: CoroutineScope
@@ -305,80 +304,54 @@ fun attemptAutoSignIn(
     try {
         val auth = runCatching { Firebase.auth }.getOrNull()
         val user = auth?.currentUser
-        if (user != null) {
+        if (user != null && user.uid.isNotBlank()) {
+            val safeName = user.displayName?.takeIf { it.isNotBlank() }
+                ?: user.email?.substringBefore("@")?.replaceFirstChar { it.uppercase() }?.ifBlank { "Estudiante" }
+                ?: "Estudiante"
             onAuthSuccess(
                 ActiveStudentAccount(
                     uid = user.uid,
-                    displayName = user.displayName?.takeIf { it.isNotBlank() } ?: "Estudiante",
+                    displayName = safeName,
                     email = user.email,
                     photoUrl = user.photoUrl?.toString()
                 )
             )
             return
         }
-        if (credentialManager == null) {
-            onUnauthenticated()
-            return
-        }
 
-        val activityOrContext = context.findActivity() ?: context
-        val clientId = resolveGoogleWebClientId(activityOrContext)
-        if (clientId.isBlank()) {
-            onUnauthenticated()
-            return
-        }
-
-        val googleIdOption = try {
-            GetGoogleIdOption.Builder()
-                .setFilterByAuthorizedAccounts(true)
-                .setServerClientId(clientId)
-                .setAutoSelectEnabled(true)
-                .build()
-        } catch (_: Throwable) {
-            onUnauthenticated()
-            return
-        }
-
-        val request = try {
-            GetCredentialRequest.Builder()
-                .addCredentialOption(googleIdOption)
-                .build()
-        } catch (_: Throwable) {
-            onUnauthenticated()
-            return
-        }
-
-        scope.launch {
-            try {
-                val result = withTimeoutOrNull(2_800L) {
-                    credentialManager.getCredential(activityOrContext, request)
-                }
-                val cred = result?.credential
-                if (cred is CustomCredential && cred.type == TYPE_GOOGLE_ID_TOKEN_CREDENTIAL) {
-                    val googleIdTokenCredential = GoogleIdTokenCredential.createFrom(cred.data)
-                    val studentAccount = finalizeGoogleSignIn(
-                        idToken = googleIdTokenCredential.idToken,
-                        email = googleIdTokenCredential.id,
-                        displayName = googleIdTokenCredential.displayName,
-                        photoUrl = googleIdTokenCredential.profilePictureUri?.toString(),
-                        auth = auth
-                    )
-                    withContext(Dispatchers.Main.immediate) {
-                        onAuthSuccess(studentAccount)
+        val pendingTask = auth?.pendingAuthResult
+        if (pendingTask != null) {
+            scope.launch {
+                try {
+                    val result = withTimeoutOrNull(6_000L) { pendingTask.await() }
+                    val pendingUser = result?.user
+                    if (pendingUser != null && pendingUser.uid.isNotBlank()) {
+                        val safeName = pendingUser.displayName?.takeIf { it.isNotBlank() }
+                            ?: pendingUser.email?.substringBefore("@")?.replaceFirstChar { it.uppercase() }?.ifBlank { "Estudiante" }
+                            ?: "Estudiante"
+                        withContext(Dispatchers.Main.immediate) {
+                            onAuthSuccess(
+                                ActiveStudentAccount(
+                                    uid = pendingUser.uid,
+                                    displayName = safeName,
+                                    email = pendingUser.email,
+                                    photoUrl = pendingUser.photoUrl?.toString()
+                                )
+                            )
+                        }
+                        return@launch
                     }
-                } else {
-                    withContext(Dispatchers.Main.immediate) {
-                        onUnauthenticated()
-                    }
+                } catch (_: Throwable) {
+                    // Fallthrough to unauthenticated
                 }
-            } catch (e: CancellationException) {
-                throw e
-            } catch (_: Throwable) {
                 withContext(Dispatchers.Main.immediate) {
                     onUnauthenticated()
                 }
             }
+            return
         }
+
+        onUnauthenticated()
     } catch (_: Throwable) {
         onUnauthenticated()
     }
@@ -386,7 +359,7 @@ fun attemptAutoSignIn(
 
 fun onGoogleSignInClicked(
     context: Context,
-    credentialManager: CredentialManager?,
+    credentialManager: CredentialManager? = null,
     onAuthSuccess: (ActiveStudentAccount) -> Unit,
     onAuthError: (AuthDiagnosticError) -> Unit,
     scope: CoroutineScope,
@@ -400,194 +373,113 @@ fun onGoogleSignInClicked(
                 AuthDiagnosticError(
                     code = "NO_ACTIVE_ACTIVITY",
                     title = "Ventana no disponible",
-                    message = "No se encontró una Activity Android activa para mostrar el selector de Google.",
+                    message = "No se encontró una pantalla activa para abrir el inicio de sesión con Google.",
                     technicalDetail = "Context (${context.javaClass.simpleName}) no resuelve a Activity."
                 )
             )
             return
         }
 
-        val clientId = resolveGoogleWebClientId(activity)
-        if (clientId.isBlank()) {
-            onAuthError(
-                AuthDiagnosticError(
-                    code = "MISSING_WEB_CLIENT_ID",
-                    title = "Web Client ID no configurado",
-                    message = "Falta R.string.default_web_client_id en los recursos generados de Google Services.",
-                    technicalDetail = "Verifica que app/google-services.json contenga el cliente OAuth tipo 3."
-                )
-            )
-            return
-        }
-
-        val gmsStatus = runCatching {
-            GoogleApiAvailability.getInstance().isGooglePlayServicesAvailable(activity)
-        }.getOrDefault(ConnectionResult.SUCCESS)
-
-        if (gmsStatus != ConnectionResult.SUCCESS &&
-            gmsStatus != ConnectionResult.SERVICE_VERSION_UPDATE_REQUIRED &&
-            gmsStatus != ConnectionResult.SERVICE_UPDATING
-        ) {
-            val gmsLabel = runCatching {
-                GoogleApiAvailability.getInstance().getErrorString(gmsStatus)
-            }.getOrDefault("CODE_$gmsStatus")
-            onAuthError(
-                AuthDiagnosticError(
-                    code = "PLAY_SERVICES_$gmsStatus",
-                    title = "Google Play Services no disponible",
-                    message = "Este dispositivo no tiene Google Play Services activo ($gmsLabel). Puedes usar 'Modo invitado'.",
-                    technicalDetail = "isGooglePlayServicesAvailable = $gmsStatus ($gmsLabel)"
-                )
-            )
-            return
-        }
-
         val auth = runCatching { Firebase.auth }.getOrNull()
-        val activeCredManager = credentialManager ?: runCatching { CredentialManager.create(activity) }.getOrNull()
+        if (auth == null) {
+            onAuthError(
+                AuthDiagnosticError(
+                    code = "FIREBASE_AUTH_UNAVAILABLE",
+                    title = "Autenticación no disponible",
+                    message = "No se pudo conectar con Firebase Authentication en este dispositivo.",
+                    technicalDetail = "Firebase.auth devolvió null."
+                )
+            )
+            return
+        }
+
+        // Standard official Firebase OAuthProvider for Google Sign-In (Web / Custom Tabs flow)
+        // This opens Google's standard web login screen (email/phone, password, permissions) in a secure Custom Tab,
+        // completely bypassing Google Play Services Credential Manager account reauth error 16 (GMS_16).
+        val provider = OAuthProvider.newBuilder("google.com").apply {
+            addCustomParameter("prompt", "select_account")
+            setScopes(listOf("email", "profile", "openid"))
+        }
 
         scope.launch {
-            var latestDiagnostic: AuthDiagnosticError? = null
-
-            if (activeCredManager != null) {
-                // Strategy 1: Universal GetGoogleIdOption with filter=false and autoSelect=false (prevents GMS_16 reauth failure)
-                val primaryResult = tryCredentialFlow(
-                    credentialManager = activeCredManager,
-                    activity = activity,
-                    request = runCatching {
-                        GetCredentialRequest.Builder()
-                            .addCredentialOption(
-                                GetGoogleIdOption.Builder()
-                                    .setFilterByAuthorizedAccounts(false)
-                                    .setServerClientId(clientId)
-                                    .setAutoSelectEnabled(false)
-                                    .build()
-                            )
-                            .build()
-                    }.getOrNull(),
-                    auth = auth
-                )
-
-                when (primaryResult) {
-                    is CredentialAttemptResult.Success -> {
-                        withContext(Dispatchers.Main.immediate) {
-                            onAuthSuccess(primaryResult.account)
-                        }
-                        return@launch
-                    }
-                    is CredentialAttemptResult.FirebaseFailure -> {
-                        // Google account was already selected, but Firebase rejected or failed credential sign-in.
-                        withContext(Dispatchers.Main.immediate) {
-                            onAuthError(primaryResult.diagnostic)
-                        }
-                        return@launch
-                    }
-                    is CredentialAttemptResult.Cancelled -> {
-                        if (!looksLikePlayServicesFailure(primaryResult.detail)) {
-                            withContext(Dispatchers.Main.immediate) {
-                                onAuthCancelled()
-                            }
-                            return@launch
-                        }
-                        latestDiagnostic = buildAuthDiagnostic(
-                            error = primaryResult.exception,
-                            fallbackCode = "GMS_CANCELED_WITH_ERROR",
-                            rawContext = primaryResult.detail
-                        )
-                        Log.w(TAG, "Primary Sign-In cancellation looked like Play Services error (${primaryResult.detail}); trying fallback")
-                    }
-                    is CredentialAttemptResult.Failed -> {
-                        latestDiagnostic = primaryResult.diagnostic
-                        Log.w(TAG, "Primary GetGoogleIdOption failed (${primaryResult.diagnostic.code}); trying GetSignInWithGoogleOption")
+            try {
+                val pendingTask = auth.pendingAuthResult
+                val authResult = if (pendingTask != null) {
+                    withTimeout(45_000L) { pendingTask.await() }
+                } else {
+                    withTimeout(90_000L) {
+                        auth.startActivityForSignInWithProvider(activity, provider.build()).await()
                     }
                 }
 
-                // Strategy 2: Standard GetSignInWithGoogleOption fallback
-                val secondaryResult = tryCredentialFlow(
-                    credentialManager = activeCredManager,
-                    activity = activity,
-                    request = runCatching {
-                        GetCredentialRequest.Builder()
-                            .addCredentialOption(
-                                GetSignInWithGoogleOption.Builder(serverClientId = clientId).build()
-                            )
-                            .build()
-                    }.getOrNull(),
-                    auth = auth
-                )
-
-                when (secondaryResult) {
-                    is CredentialAttemptResult.Success -> {
-                        withContext(Dispatchers.Main.immediate) {
-                            onAuthSuccess(secondaryResult.account)
-                        }
-                        return@launch
-                    }
-                    is CredentialAttemptResult.FirebaseFailure -> {
-                        withContext(Dispatchers.Main.immediate) {
-                            onAuthError(secondaryResult.diagnostic)
-                        }
-                        return@launch
-                    }
-                    is CredentialAttemptResult.Cancelled -> {
-                        if (!looksLikePlayServicesFailure(secondaryResult.detail)) {
-                            withContext(Dispatchers.Main.immediate) {
-                                onAuthCancelled()
-                            }
-                            return@launch
-                        }
-                        latestDiagnostic = buildAuthDiagnostic(
-                            error = secondaryResult.exception,
-                            fallbackCode = "GMS_CANCELED_WITH_ERROR",
-                            rawContext = secondaryResult.detail
-                        )
-                    }
-                    is CredentialAttemptResult.Failed -> {
-                        latestDiagnostic = secondaryResult.diagnostic
-                        Log.w(TAG, "Secondary GetGoogleIdOption failed (${secondaryResult.diagnostic.code}); trying Identity SignInIntent")
-                    }
-                }
-            }
-
-            // Strategy 3: Google Identity Services Sign-In Intent fallback (native Android container safe, no popups)
-            if (onLaunchFallbackIntent != null) {
-                val pendingIntentResult = runCatching {
-                    val intentRequest = GetSignInIntentRequest.builder()
-                        .setServerClientId(clientId)
-                        .build()
-                    Identity.getSignInClient(activity).getSignInIntent(intentRequest).await()
-                }
-                val pendingIntent = pendingIntentResult.getOrNull()
-                if (pendingIntent != null) {
+                val user = authResult.user ?: auth.currentUser
+                if (user == null || user.uid.isBlank()) {
                     withContext(Dispatchers.Main.immediate) {
-                        onLaunchFallbackIntent(pendingIntent, latestDiagnostic)
+                        onAuthError(
+                            AuthDiagnosticError(
+                                code = "FIREBASE_USER_NULL",
+                                title = "Inicio de sesión no confirmado",
+                                message = "Google completó la autenticación pero no se recibió una sesión válida de Firebase.",
+                                technicalDetail = "authResult.user y currentUser son null."
+                            )
+                        )
                     }
                     return@launch
-                } else {
-                    val intentErr = pendingIntentResult.exceptionOrNull()
-                    Log.w(TAG, "Identity.getSignInIntent fallback unavailable", intentErr)
-                    if (intentErr != null) {
-                        latestDiagnostic = buildAuthDiagnostic(
-                            error = intentErr,
-                            fallbackCode = "IDENTITY_INTENT_UNAVAILABLE",
-                            rawContext = latestDiagnostic?.technicalDetail.orEmpty()
+                }
+
+                val safeName = user.displayName?.takeIf { it.isNotBlank() }
+                    ?: user.email?.substringBefore("@")?.replaceFirstChar { it.uppercase() }?.ifBlank { "Estudiante" }
+                    ?: "Estudiante"
+
+                val studentAccount = ActiveStudentAccount(
+                    uid = user.uid,
+                    displayName = safeName,
+                    email = user.email,
+                    photoUrl = user.photoUrl?.toString()
+                )
+
+                withContext(Dispatchers.Main.immediate) {
+                    onAuthSuccess(studentAccount)
+                }
+            } catch (e: TimeoutCancellationException) {
+                withContext(Dispatchers.Main.immediate) {
+                    onAuthError(
+                        AuthDiagnosticError(
+                            code = "AUTH_TIMEOUT",
+                            title = "Tiempo de espera agotado",
+                            message = "El inicio de sesión con Google en el navegador tardó demasiado tiempo.",
+                            technicalDetail = "Timeout en startActivityForSignInWithProvider."
                         )
+                    )
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: FirebaseAuthException) {
+                val errCode = e.errorCode.ifBlank { "AUTH_FAILED" }
+                if (errCode == "ERROR_WEB_CONTEXT_CANCELED" || errCode.contains("CANCEL", ignoreCase = true)) {
+                    withContext(Dispatchers.Main.immediate) {
+                        onAuthCancelled()
+                    }
+                } else {
+                    withContext(Dispatchers.Main.immediate) {
+                        onAuthError(buildAuthDiagnostic(e, fallbackCode = errCode))
                     }
                 }
-            }
-
-            withContext(Dispatchers.Main.immediate) {
-                onAuthError(
-                    latestDiagnostic ?: AuthDiagnosticError(
-                        code = "GOOGLE_SIGNIN_UNAVAILABLE",
-                        title = "Error al iniciar sesión con Google",
-                        message = "No se pudo completar la verificación con Google en este dispositivo.",
-                        technicalDetail = "Las 3 estrategias nativas de inicio con Google no devolvieron una credencial válida."
-                    )
-                )
+            } catch (e: Throwable) {
+                val msg = e.localizedMessage.orEmpty().lowercase()
+                if (msg.contains("cancel") || msg.contains("closed") || msg.contains("abort")) {
+                    withContext(Dispatchers.Main.immediate) {
+                        onAuthCancelled()
+                    }
+                } else {
+                    withContext(Dispatchers.Main.immediate) {
+                        onAuthError(buildAuthDiagnostic(e, fallbackCode = "OAUTH_SIGNIN_ERROR"))
+                    }
+                }
             }
         }
     } catch (e: Throwable) {
-        onAuthError(buildAuthDiagnostic(e, fallbackCode = "GOOGLE_SIGNIN_EXCEPTION"))
+        onAuthError(buildAuthDiagnostic(e, fallbackCode = "GOOGLE_OAUTH_EXCEPTION"))
     }
 }
 

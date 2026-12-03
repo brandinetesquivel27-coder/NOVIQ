@@ -202,7 +202,7 @@ fun CustomizationScreen(
         SettingsEntrySpec(
             title = "Apariencia y fuentes",
             subtitle = "Tema ${prefs.themeMode.label}, ícono ${prefs.iconStyle.label}, fuentes y 36 fondos",
-            keywords = "tema oscuro claro fuente tipografia descargar vibracion haptica relieve 3d fondos paisajes arte animales musica universo planetas saturno urano tierra luna jupiter via lactea icono blanco negro noviq v17.6.2 onyx descargar hd",
+            keywords = "tema oscuro claro fuente tipografia descargar vibracion haptica relieve 3d fondos paisajes arte animales musica universo planetas saturno urano tierra luna jupiter via lactea icono blanco negro noviq v17.6.3 onyx descargar hd",
             icon = Icons.Rounded.Palette,
             testTag = "settings_appearance",
             onClick = {
@@ -318,7 +318,7 @@ fun CustomizationScreen(
         SettingsEntrySpec(
             title = "Actualizaciones y Novedades",
             subtitle = "Noviq v${BuildConfig.VERSION_NAME} · Novedades, versión y página web oficial",
-            keywords = "actualizacion version v17.6.2 onyx novedades apk web descargar",
+            keywords = "actualizacion version v17.6.3 onyx novedades apk web descargar",
             icon = Icons.Rounded.SystemUpdate,
             testTag = "settings_updates",
             onClick = { activeSheet = SettingsSheetType.UPDATES }

@@ -110,7 +110,7 @@ class ExampleRobolectricTest {
         val appName = context.getString(R.string.app_name)
         assertEquals("Noviq", appName)
         assertEquals("Google", context.getString(R.string.powered_by_google))
-        assertEquals("17.6.2 Onyx", BuildConfig.VERSION_NAME)
+        assertEquals("17.6.3 Onyx", BuildConfig.VERSION_NAME)
     }
 
     @Test
@@ -332,7 +332,7 @@ class ExampleRobolectricTest {
         val recorded = NoviqCrashGuard.peekLastCrash(context)
         assertNotNull(recorded)
         assertTrue(recorded!!.summary.contains("IllegalStateException"))
-        assertTrue(recorded.detail.contains("Noviq v17.6.2 Onyx"))
+        assertTrue(recorded.detail.contains("Noviq v17.6.3 Onyx"))
         NoviqCrashGuard.clear(context)
         assertNull(NoviqCrashGuard.peekLastCrash(context))
 
@@ -549,7 +549,7 @@ class ExampleRobolectricTest {
 
         composeTestRule.waitForIdle()
         composeTestRule.onNodeWithTag("updates_onyx_hero_banner").performScrollTo().assertIsDisplayed()
-        composeTestRule.onNodeWithText("Noviq v17.6.2 Onyx").assertIsDisplayed()
+        composeTestRule.onNodeWithText("Noviq v17.6.3 Onyx").assertIsDisplayed()
         composeTestRule.onNodeWithText("Pizarra interactiva por materia").performScrollTo().assertIsDisplayed()
         composeTestRule.onNodeWithTag("official_web_link_card").performScrollTo().assertIsDisplayed()
         composeTestRule.onNodeWithText("Página Web: https://noviq-app-officialweb.ai.studio").assertIsDisplayed()

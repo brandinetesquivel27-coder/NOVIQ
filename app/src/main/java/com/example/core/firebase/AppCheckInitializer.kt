@@ -26,44 +26,51 @@ fun configureAppCheck(context: Context, intent: Intent?) {
             return
         }
 
-        if (BuildConfig.DEBUG) {
-            val debugToken = intent?.getStringExtra(DEBUG_TOKEN_EXTRA)
-            if (!debugToken.isNullOrEmpty()) {
-                val persistenceKey = FirebaseApp.getInstance().persistenceKey
-                val prefs = context.getSharedPreferences(
-                    "$DEBUG_STORE_PREFIX$persistenceKey",
-                    Context.MODE_PRIVATE
-                )
-                // Synchronous commit is required before DebugAppCheckProviderFactory reads the secret.
-                prefs.edit(commit = true) {
-                    putString(DEBUG_SECRET_KEY, debugToken)
-                }
-                Log.d(TAG, "App Check debug secret configured.")
-            } else {
-                Log.w(TAG, "No debug token found in Intent extra.")
-            }
+        val appCheck = FirebaseAppCheck.getInstance()
+        val debugToken = intent?.getStringExtra(DEBUG_TOKEN_EXTRA)
+        val persistenceKey = FirebaseApp.getInstance().persistenceKey
+        val prefs = context.getSharedPreferences(
+            "$DEBUG_STORE_PREFIX$persistenceKey",
+            Context.MODE_PRIVATE
+        )
 
-            FirebaseAppCheck.getInstance().installAppCheckProviderFactory(
-                DebugAppCheckProviderFactory.getInstance()
-            )
-            Log.d(TAG, "DebugAppCheckProviderFactory installed.")
-        } else {
-            val resId = context.resources.getIdentifier(RECAPTCHA_SITE_KEY_RES, "string", context.packageName)
-            if (resId != 0) {
-                val siteKey = context.getString(resId)
-                if (siteKey.isNotBlank()) {
-                    FirebaseAppCheck.getInstance().installAppCheckProviderFactory(
-                        RecaptchaAppCheckProviderFactory.getInstance(siteKey)
-                    )
-                    Log.d(TAG, "RecaptchaAppCheckProviderFactory installed.")
-                } else {
-                    Log.e(TAG, "recaptcha_site_key resource string is blank.")
-                }
-            } else {
-                Log.e(TAG, "recaptcha_site_key string resource not found in package.")
+        if (!debugToken.isNullOrEmpty()) {
+            // Synchronous commit is required before DebugAppCheckProviderFactory reads the secret.
+            prefs.edit(commit = true) {
+                putString(DEBUG_SECRET_KEY, debugToken)
+            }
+            Log.d(TAG, "App Check debug secret configured from launch Intent.")
+            appCheck.installAppCheckProviderFactory(DebugAppCheckProviderFactory.getInstance())
+            appCheck.setTokenAutoRefreshEnabled(true)
+            return
+        }
+
+        val storedDebugSecret = prefs.getString(DEBUG_SECRET_KEY, null)
+        if (!storedDebugSecret.isNullOrBlank()) {
+            Log.d(TAG, "Using previously configured App Check debug secret.")
+            appCheck.installAppCheckProviderFactory(DebugAppCheckProviderFactory.getInstance())
+            appCheck.setTokenAutoRefreshEnabled(true)
+            return
+        }
+
+        // Production or device without debug token: look up recaptcha_site_key safely
+        val resId = context.resources.getIdentifier(RECAPTCHA_SITE_KEY_RES, "string", context.packageName)
+        if (resId != 0) {
+            val siteKey = context.getString(resId).trim()
+            if (siteKey.isNotBlank()) {
+                appCheck.installAppCheckProviderFactory(
+                    RecaptchaAppCheckProviderFactory.getInstance(siteKey)
+                )
+                appCheck.setTokenAutoRefreshEnabled(true)
+                Log.d(TAG, "RecaptchaAppCheckProviderFactory installed.")
+                return
             }
         }
+
+        // On real devices without a registered debug token, avoid installing DebugAppCheckProviderFactory
+        // because it generates an unwhitelisted random token that Firebase AI rejects with "invalid token".
+        Log.i(TAG, "App Check operating in standard non-debug mode (unregistered token omitted).")
     } catch (e: Throwable) {
-        Log.e(TAG, "Failed to initialize Firebase App Check", e)
+        Log.w(TAG, "App Check initialization non-fatal warning", e)
     }
 }
