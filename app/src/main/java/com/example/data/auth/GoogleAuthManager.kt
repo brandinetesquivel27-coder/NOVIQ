@@ -447,14 +447,18 @@ fun onGoogleSignInClicked(
             var latestDiagnostic: AuthDiagnosticError? = null
 
             if (activeCredManager != null) {
-                // Strategy 1: Standard Material Sign-In With Google via Credential Manager (strictly 1 option per request)
+                // Strategy 1: Universal GetGoogleIdOption with filter=false and autoSelect=false (prevents GMS_16 reauth failure)
                 val primaryResult = tryCredentialFlow(
                     credentialManager = activeCredManager,
                     activity = activity,
                     request = runCatching {
                         GetCredentialRequest.Builder()
                             .addCredentialOption(
-                                GetSignInWithGoogleOption.Builder(serverClientId = clientId).build()
+                                GetGoogleIdOption.Builder()
+                                    .setFilterByAuthorizedAccounts(false)
+                                    .setServerClientId(clientId)
+                                    .setAutoSelectEnabled(false)
+                                    .build()
                             )
                             .build()
                     }.getOrNull(),
@@ -491,22 +495,18 @@ fun onGoogleSignInClicked(
                     }
                     is CredentialAttemptResult.Failed -> {
                         latestDiagnostic = primaryResult.diagnostic
-                        Log.w(TAG, "Primary GetSignInWithGoogleOption failed (${primaryResult.diagnostic.code}); trying GetGoogleIdOption")
+                        Log.w(TAG, "Primary GetGoogleIdOption failed (${primaryResult.diagnostic.code}); trying GetSignInWithGoogleOption")
                     }
                 }
 
-                // Strategy 2: Universal GetGoogleIdOption (compatible across OEM ROMs / older GMS builds)
+                // Strategy 2: Standard GetSignInWithGoogleOption fallback
                 val secondaryResult = tryCredentialFlow(
                     credentialManager = activeCredManager,
                     activity = activity,
                     request = runCatching {
                         GetCredentialRequest.Builder()
                             .addCredentialOption(
-                                GetGoogleIdOption.Builder()
-                                    .setFilterByAuthorizedAccounts(false)
-                                    .setServerClientId(clientId)
-                                    .setAutoSelectEnabled(false)
-                                    .build()
+                                GetSignInWithGoogleOption.Builder(serverClientId = clientId).build()
                             )
                             .build()
                     }.getOrNull(),
