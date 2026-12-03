@@ -250,20 +250,21 @@ enum class VoiceProfile(
 }
 
 enum class GeminiLiveVoice(
+    val apiVoiceName: String,
     val label: String,
     val subtitle: String,
     val pitch: Float,
     val defaultRate: Float
 ) {
-    KORE("Kore (Natural)", "Voz cálida, clara y equilibrada estilo Gemini Live", 1.02f, 1.0f),
-    ZEPHYR("Zephyr (Brillante)", "Entonación fresca y amigable para dialogar", 1.08f, 1.04f),
-    PUCK("Puck (Dinámica)", "Ágil y expresiva para repaso rápido", 1.05f, 1.10f),
-    CHARON("Charon (Profunda)", "Timbre grave y sereno para explicaciones largas", 0.85f, 0.96f),
-    AOEDE("Aoede (Melódica)", "Suave, didáctica y pausada en español", 1.00f, 0.94f);
+    KORE("Kore", "Kore (Natural)", "Voz cálida, clara y equilibrada estilo Gemini Live", 1.02f, 1.0f),
+    ZEPHYR("Zephyr", "Zephyr (Brillante)", "Entonación fresca y amigable para dialogar", 1.08f, 1.04f),
+    PUCK("Puck", "Puck (Dinámica)", "Ágil y expresiva para repaso rápido", 1.05f, 1.10f),
+    CHARON("Charon", "Charon (Profunda)", "Timbre grave y sereno para explicaciones largas", 0.85f, 0.96f),
+    AOEDE("Aoede", "Aoede (Melódica)", "Suave, didáctica y pausada en español", 1.00f, 0.94f);
 
     companion object {
         fun fromRaw(raw: String?): GeminiLiveVoice =
-            entries.firstOrNull { it.name == raw } ?: KORE
+            entries.firstOrNull { it.name == raw || it.apiVoiceName.equals(raw, ignoreCase = true) } ?: KORE
     }
 }
 
@@ -373,7 +374,9 @@ data class AppPreferences(
     val onboardingCompleted: Boolean = false,
     val calendarCellShape: CalendarCellShape = CalendarCellShape.ROUNDED_SQUARE,
     val calendarColorTheme: CalendarColorTheme = CalendarColorTheme.ONYX_NEON,
-    val calendarDetailMode: CalendarDetailMode = CalendarDetailMode.MINUTES
+    val calendarDetailMode: CalendarDetailMode = CalendarDetailMode.MINUTES,
+    val fontScale: Float = 1.0f,
+    val highContrastEnabled: Boolean = false
 ) {
     val reduceMotion: Boolean
         get() = motionLevel == MotionLevel.REDUCED
@@ -430,6 +433,8 @@ class PreferencesRepository(private val context: Context) {
         val CALENDAR_CELL_SHAPE = stringPreferencesKey("calendar_cell_shape")
         val CALENDAR_COLOR_THEME = stringPreferencesKey("calendar_color_theme")
         val CALENDAR_DETAIL_MODE = stringPreferencesKey("calendar_detail_mode")
+        val FONT_SCALE = floatPreferencesKey("font_scale")
+        val HIGH_CONTRAST_ENABLED = booleanPreferencesKey("high_contrast_enabled")
     }
 
     val preferences: Flow<AppPreferences> = context.noviqPreferencesDataStore.data.map { prefs ->
@@ -497,7 +502,9 @@ class PreferencesRepository(private val context: Context) {
             onboardingCompleted = prefs[Keys.ONBOARDING_COMPLETED] ?: false,
             calendarCellShape = CalendarCellShape.fromRaw(prefs[Keys.CALENDAR_CELL_SHAPE]),
             calendarColorTheme = CalendarColorTheme.fromRaw(prefs[Keys.CALENDAR_COLOR_THEME]),
-            calendarDetailMode = CalendarDetailMode.fromRaw(prefs[Keys.CALENDAR_DETAIL_MODE])
+            calendarDetailMode = CalendarDetailMode.fromRaw(prefs[Keys.CALENDAR_DETAIL_MODE]),
+            fontScale = (prefs[Keys.FONT_SCALE] ?: 1.0f).coerceIn(0.85f, 1.35f),
+            highContrastEnabled = prefs[Keys.HIGH_CONTRAST_ENABLED] ?: false
         )
     }
 
@@ -713,6 +720,18 @@ class PreferencesRepository(private val context: Context) {
         context.noviqPreferencesDataStore.edit { it[Keys.CALENDAR_DETAIL_MODE] = mode.name }
     }
 
+    suspend fun setFontScale(scale: Float) {
+        context.noviqPreferencesDataStore.edit {
+            it[Keys.FONT_SCALE] = scale.coerceIn(0.85f, 1.35f)
+        }
+    }
+
+    suspend fun setHighContrastEnabled(enabled: Boolean) {
+        context.noviqPreferencesDataStore.edit {
+            it[Keys.HIGH_CONTRAST_ENABLED] = enabled
+        }
+    }
+
     private fun normalizeGithubRepoInput(raw: String): String {
         val trimmed = raw.trim()
             .removePrefix("https://github.com/")
@@ -775,6 +794,8 @@ class PreferencesRepository(private val context: Context) {
             put("heyNoviqHotwordEnabled", p.heyNoviqHotwordEnabled)
             put("externalWebUrl", p.externalWebUrl)
             put("githubRepo", p.githubRepo)
+            put("fontScale", p.fontScale.toDouble())
+            put("highContrastEnabled", p.highContrastEnabled)
         }
     }
 
@@ -819,6 +840,8 @@ class PreferencesRepository(private val context: Context) {
             }
             obj.optString("externalWebUrl").takeIf { it.isNotBlank() }?.let { prefs[Keys.EXTERNAL_WEB_URL] = it }
             obj.optString("githubRepo").takeIf { it.isNotBlank() }?.let { prefs[Keys.GITHUB_REPO] = it }
+            if (obj.has("fontScale")) prefs[Keys.FONT_SCALE] = obj.optDouble("fontScale", 1.0).toFloat().coerceIn(0.85f, 1.35f)
+            if (obj.has("highContrastEnabled")) prefs[Keys.HIGH_CONTRAST_ENABLED] = obj.optBoolean("highContrastEnabled", false)
         }
     }
 

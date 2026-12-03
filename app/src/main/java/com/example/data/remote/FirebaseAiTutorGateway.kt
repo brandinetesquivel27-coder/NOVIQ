@@ -9,12 +9,17 @@ import com.example.data.model.PedagogicalMode
 import com.example.data.model.SubjectArea
 import com.google.firebase.Firebase
 import com.google.firebase.FirebaseApp
+import com.google.firebase.ai.GenerativeModel
 import com.google.firebase.ai.ai
 import com.google.firebase.ai.type.Content
 import com.google.firebase.ai.type.QuotaExceededException as AiQuotaExceededException
+import com.google.firebase.ai.type.RequestTimeoutException
 import com.google.firebase.ai.type.Schema
+import com.google.firebase.ai.type.ServerException
+import com.google.firebase.ai.type.ThinkingLevel
 import com.google.firebase.ai.type.content
 import com.google.firebase.ai.type.generationConfig
+import com.google.firebase.ai.type.thinkingConfig
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.TimeoutCancellationException
@@ -32,13 +37,27 @@ import kotlinx.coroutines.withTimeout
 import org.json.JSONObject
 
 private const val TAG = "FirebaseAiTutorGateway"
-private const val PRIMARY_MODEL_NAME = "gemini-3.8-flash"
+private const val PRIMARY_MODEL_NAME = "gemini-4-hydrogen"
 private const val FAST_FALLBACK_MODEL_NAME = "gemini-3.5-flash-lite"
 private const val DEEP_REASONING_MODEL_NAME = "gemini-4-argon"
-private const val FIRST_TOKEN_TIMEOUT_MS = 22_000L
+private const val PRIMARY_TIMEOUT_MS = 25_000L
 private const val STREAM_TOTAL_TIMEOUT_MS = 58_000L
 private const val FALLBACK_TIMEOUT_MS = 35_000L
-private const val WELCOME_TIMEOUT_MS = 12_000L
+private const val WELCOME_PRIMARY_TIMEOUT_MS = 14_000L
+
+private val TRANSIENT_HTTP_REGEX = Regex("\\b(?:429|503|504)\\b")
+private val NON_TRANSIENT_HTTP_REGEX = Regex("\\b(?:400|401|403)\\b")
+private val TRANSIENT_PHRASES = listOf(
+    "unavailable",
+    "overloaded",
+    "high demand",
+    "resource exhausted",
+    "resource_exhausted",
+    "quota",
+    "rate limit",
+    "too many requests",
+    "deadline exceeded"
+)
 
 private class FirstTokenTimeoutException : CancellationException("First token timed out")
 
@@ -55,7 +74,10 @@ class FirebaseAiTutorGateway : TutorGateway {
             generationConfig = generationConfig {
                 temperature = 0.70f
                 topP = 0.92f
-                maxOutputTokens = 1600
+                maxOutputTokens = 2048
+                thinkingConfig = thinkingConfig {
+                    thinkingLevel = ThinkingLevel.LOW
+                }
             },
             systemInstruction = content {
                 text(buildBaseSystemInstruction())
@@ -69,7 +91,10 @@ class FirebaseAiTutorGateway : TutorGateway {
             generationConfig = generationConfig {
                 temperature = 0.58f
                 topP = 0.90f
-                maxOutputTokens = 2200
+                maxOutputTokens = 3072
+                thinkingConfig = thinkingConfig {
+                    thinkingLevel = ThinkingLevel.LOW
+                }
             },
             systemInstruction = content {
                 text(buildBaseSystemInstruction())
@@ -83,7 +108,10 @@ class FirebaseAiTutorGateway : TutorGateway {
             generationConfig = generationConfig {
                 temperature = 0.70f
                 topP = 0.92f
-                maxOutputTokens = 1280
+                maxOutputTokens = 1536
+                thinkingConfig = thinkingConfig {
+                    thinkingLevel = ThinkingLevel.MINIMAL
+                }
             },
             systemInstruction = content {
                 text(buildBaseSystemInstruction())
@@ -110,9 +138,12 @@ class FirebaseAiTutorGateway : TutorGateway {
             generationConfig = generationConfig {
                 temperature = 0.95f
                 topP = 0.95f
-                maxOutputTokens = 320
+                maxOutputTokens = 4096
                 responseMimeType = "application/json"
                 responseSchema = welcomeSchema
+                thinkingConfig = thinkingConfig {
+                    thinkingLevel = ThinkingLevel.MINIMAL
+                }
             }
         )
     }
@@ -140,9 +171,12 @@ class FirebaseAiTutorGateway : TutorGateway {
             generationConfig = generationConfig {
                 temperature = 0.75f
                 topP = 0.92f
-                maxOutputTokens = 650
+                maxOutputTokens = 4096
                 responseMimeType = "application/json"
                 responseSchema = reinforcementSchema
+                thinkingConfig = thinkingConfig {
+                    thinkingLevel = ThinkingLevel.MINIMAL
+                }
             }
         )
     }
@@ -164,11 +198,77 @@ class FirebaseAiTutorGateway : TutorGateway {
             generationConfig = generationConfig {
                 temperature = 0.85f
                 topP = 0.94f
-                maxOutputTokens = 3200
+                maxOutputTokens = 8192
                 responseMimeType = "application/json"
                 responseSchema = reinforcementBatchSchema
+                thinkingConfig = thinkingConfig {
+                    thinkingLevel = ThinkingLevel.LOW
+                }
             }
         )
+    }
+
+    private val reinforcementBatchFallbackModel by lazy {
+        Firebase.ai.generativeModel(
+            modelName = FAST_FALLBACK_MODEL_NAME,
+            generationConfig = generationConfig {
+                temperature = 0.85f
+                topP = 0.94f
+                maxOutputTokens = 8192
+                responseMimeType = "application/json"
+                responseSchema = reinforcementBatchSchema
+                thinkingConfig = thinkingConfig {
+                    thinkingLevel = ThinkingLevel.MINIMAL
+                }
+            }
+        )
+    }
+
+    private fun isTransientAiFailure(e: Exception): Boolean {
+        if (e is RequestTimeoutException || e is AiQuotaExceededException) {
+            return true
+        }
+        if (e is ServerException) {
+            val message = e.message.orEmpty().lowercase()
+            if ("app check" in message || NON_TRANSIENT_HTTP_REGEX.containsMatchIn(message)) {
+                return false
+            }
+            return TRANSIENT_HTTP_REGEX.containsMatchIn(message) ||
+                TRANSIENT_PHRASES.any { phrase -> phrase in message }
+        }
+        return false
+    }
+
+    private suspend fun collectJsonStreamWithFallback(
+        primary: GenerativeModel,
+        fallback: GenerativeModel,
+        prompt: String,
+        primaryTimeoutMs: Long = PRIMARY_TIMEOUT_MS,
+        fallbackTimeoutMs: Long = FALLBACK_TIMEOUT_MS
+    ): String {
+        suspend fun collect(model: GenerativeModel): String {
+            val sb = StringBuilder()
+            model.generateContentStream(prompt).collect { chunk ->
+                val delta = chunk.text
+                if (!delta.isNullOrEmpty()) {
+                    sb.append(delta)
+                }
+            }
+            return sb.toString()
+        }
+
+        try {
+            return withTimeout(primaryTimeoutMs) { collect(primary) }
+        } catch (e: TimeoutCancellationException) {
+            currentCoroutineContext().ensureActive()
+            Log.w(TAG, "Primary structured stream timed out; falling back", e)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            if (!isTransientAiFailure(e)) throw e
+            Log.w(TAG, "Primary structured stream hit transient failure; falling back", e)
+        }
+        return withTimeout(fallbackTimeoutMs) { collect(fallback) }
     }
 
     override fun streamTutorResponse(request: TutorRequest): Flow<String> = flow {
@@ -179,7 +279,7 @@ class FirebaseAiTutorGateway : TutorGateway {
         val promptContent = buildTurnContent(request)
         val accumulated = StringBuilder()
 
-        // 1. Deep STEM Reasoning Mode (gemini-4-argon) with automatic fallback to Flash/Lite
+        // 1. Deep STEM Reasoning Mode (gemini-4-argon) with automatic fallback to Hydrogen/Lite
         if (request.preferredModelTier == AutoModelTier.AUTO_DEEP_REASONING) {
             var deepSucceeded = false
             try {
@@ -188,7 +288,7 @@ class FirebaseAiTutorGateway : TutorGateway {
                 withTimeout(STREAM_TOTAL_TIMEOUT_MS) {
                     coroutineScope {
                         val firstChunkWatchdog = launch {
-                            delay(FIRST_TOKEN_TIMEOUT_MS)
+                            delay(PRIMARY_TIMEOUT_MS)
                             if (!receivedFirstChunk) {
                                 this@coroutineScope.cancel(FirstTokenTimeoutException())
                             }
@@ -223,7 +323,7 @@ class FirebaseAiTutorGateway : TutorGateway {
             } catch (e: Exception) {
                 if (accumulated.isNotBlank()) return@flow
                 if (isAttestationError(e)) throw IllegalStateException(friendlyAttestationMessage(), e)
-                Log.w(TAG, "Deep reasoning ($DEEP_REASONING_MODEL_NAME) unavailable/billing-gated; falling back to $PRIMARY_MODEL_NAME", e)
+                Log.w(TAG, "Deep reasoning ($DEEP_REASONING_MODEL_NAME) unavailable; falling back to $PRIMARY_MODEL_NAME", e)
             }
             if (deepSucceeded) return@flow
         }
@@ -252,13 +352,14 @@ class FirebaseAiTutorGateway : TutorGateway {
                 Log.e(TAG, "Quota exceeded on auto-scaled stream", e)
                 throw IllegalStateException("El servicio está con mucha demanda ahora. Intenta de nuevo en unos segundos.")
             } catch (e: Exception) {
-                Log.w(TAG, "Auto-scaled stream failed; falling back to unary", e)
+                if (isAttestationError(e) || !isTransientAiFailure(e)) throw e
+                Log.w(TAG, "Auto-scaled stream hit transient error; falling back to unary", e)
             }
         }
 
         var needsFallback = request.preferredModelTier == AutoModelTier.AUTO_ECO_LITE
 
-        // 3. Primary multimodal streaming model (gemini-3.8-flash)
+        // 3. Primary multimodal streaming model (gemini-4-hydrogen)
         if (!needsFallback) {
             try {
                 val chat = primaryModel.startChat(history = history)
@@ -267,7 +368,7 @@ class FirebaseAiTutorGateway : TutorGateway {
                 withTimeout(STREAM_TOTAL_TIMEOUT_MS) {
                     coroutineScope {
                         val firstChunkWatchdog = launch {
-                            delay(FIRST_TOKEN_TIMEOUT_MS)
+                            delay(PRIMARY_TIMEOUT_MS)
                             if (!receivedFirstChunk) {
                                 this@coroutineScope.cancel(FirstTokenTimeoutException())
                             }
@@ -297,7 +398,7 @@ class FirebaseAiTutorGateway : TutorGateway {
                 }
             } catch (e: FirstTokenTimeoutException) {
                 currentCoroutineContext().ensureActive()
-                Log.w(TAG, "Primary stream produced no chunks in ${FIRST_TOKEN_TIMEOUT_MS}ms; switching to $FAST_FALLBACK_MODEL_NAME")
+                Log.w(TAG, "Primary stream produced no chunks in ${PRIMARY_TIMEOUT_MS}ms; switching to $FAST_FALLBACK_MODEL_NAME")
                 needsFallback = true
             } catch (e: TimeoutCancellationException) {
                 currentCoroutineContext().ensureActive()
@@ -321,23 +422,32 @@ class FirebaseAiTutorGateway : TutorGateway {
                     Log.e(TAG, "App Check / auth failure on primary stream", e)
                     throw IllegalStateException(friendlyAttestationMessage(), e)
                 }
-                Log.w(TAG, "Primary stream failed before first token; failing over to $FAST_FALLBACK_MODEL_NAME", e)
+                if (!isTransientAiFailure(e)) {
+                    Log.e(TAG, "Non-transient failure on primary stream", e)
+                    throw e
+                }
+                Log.w(TAG, "Primary stream failed transiently before first token; failing over to $FAST_FALLBACK_MODEL_NAME", e)
                 needsFallback = true
             }
         }
 
-        // 4. Unary fast fallback (gemini-3.5-flash-lite)
+        // 4. Streaming fast fallback (gemini-3.5-flash-lite)
         if (needsFallback) {
             try {
                 val fallbackChat = fastFallbackModel.startChat(history = history)
-                val fallbackResponse = withTimeout(FALLBACK_TIMEOUT_MS) {
-                    fallbackChat.sendMessage(promptContent)
+                val fallbackAccumulated = StringBuilder()
+                withTimeout(FALLBACK_TIMEOUT_MS) {
+                    fallbackChat.sendMessageStream(promptContent).collect { chunk ->
+                        val chunkText = chunk.text.orEmpty()
+                        if (chunkText.isNotEmpty()) {
+                            fallbackAccumulated.append(chunkText)
+                            emit(fallbackAccumulated.toString())
+                        }
+                    }
                 }
-                val fallbackText = fallbackResponse.text?.trim().orEmpty()
-                if (fallbackText.isBlank()) {
+                if (fallbackAccumulated.isBlank()) {
                     throw IllegalStateException("El tutor devolvió una respuesta vacía. Intenta reformular tu duda.")
                 }
-                emit(fallbackText)
             } catch (e: TimeoutCancellationException) {
                 Log.e(TAG, "Fallback tutor request timed out", e)
                 throw IllegalStateException("La respuesta tardó demasiado. Verifica tu conexión e inténtalo de nuevo.")
@@ -363,7 +473,7 @@ class FirebaseAiTutorGateway : TutorGateway {
         if (request.preferredModelTier != AutoModelTier.AUTO_ECO_LITE) {
             try {
                 val chat = primaryModel.startChat(history = history)
-                val response = withTimeout(FIRST_TOKEN_TIMEOUT_MS) {
+                val response = withTimeout(PRIMARY_TIMEOUT_MS) {
                     chat.sendMessage(promptContent)
                 }
                 val text = response.text?.trim().orEmpty()
@@ -375,7 +485,8 @@ class FirebaseAiTutorGateway : TutorGateway {
                 throw e
             } catch (e: Exception) {
                 if (isAttestationError(e)) throw IllegalStateException(friendlyAttestationMessage(), e)
-                Log.w(TAG, "Primary voice reply failed; trying $FAST_FALLBACK_MODEL_NAME", e)
+                if (!isTransientAiFailure(e)) throw e
+                Log.w(TAG, "Primary voice reply hit transient failure; trying $FAST_FALLBACK_MODEL_NAME", e)
             }
         }
 
@@ -423,10 +534,13 @@ class FirebaseAiTutorGateway : TutorGateway {
         """.trimIndent()
 
         return@withContext try {
-            val response = withTimeout(WELCOME_TIMEOUT_MS) {
-                welcomeModel.generateContent(prompt)
+            val jsonText = withTimeout(WELCOME_PRIMARY_TIMEOUT_MS) {
+                val sb = StringBuilder()
+                welcomeModel.generateContentStream(prompt).collect { chunk ->
+                    chunk.text?.let { sb.append(it) }
+                }
+                sb.toString()
             }
-            val jsonText = response.text.orEmpty()
             val obj = JSONObject(jsonText)
             val greeting = obj.optString("greeting").trim()
             val subtitle = obj.optString("subtitle").trim()
@@ -473,10 +587,14 @@ class FirebaseAiTutorGateway : TutorGateway {
         """.trimIndent()
 
         return@withContext try {
-            val response = withTimeout(WELCOME_TIMEOUT_MS) {
-                reinforcementModel.generateContent(prompt)
+            val jsonText = withTimeout(PRIMARY_TIMEOUT_MS) {
+                val sb = StringBuilder()
+                reinforcementModel.generateContentStream(prompt).collect { chunk ->
+                    chunk.text?.let { sb.append(it) }
+                }
+                sb.toString()
             }
-            val obj = JSONObject(response.text.orEmpty())
+            val obj = JSONObject(jsonText)
             val question = obj.optString("question").trim()
             val arr = obj.optJSONArray("options")
             val options = buildList {
@@ -542,10 +660,12 @@ class FirebaseAiTutorGateway : TutorGateway {
         }
 
         return@withContext try {
-            val response = withTimeout(FALLBACK_TIMEOUT_MS) {
-                reinforcementBatchModel.generateContent(prompt)
-            }
-            val root = JSONObject(response.text.orEmpty())
+            val jsonText = collectJsonStreamWithFallback(
+                primary = reinforcementBatchModel,
+                fallback = reinforcementBatchFallbackModel,
+                prompt = prompt
+            )
+            val root = JSONObject(jsonText)
             val arr = root.optJSONArray("exercises") ?: return@withContext emptyList()
             val defaultCat = when (subject) {
                 SubjectArea.MATEMATICA -> ErrorDiagnosticCategory.SIGN_ERROR

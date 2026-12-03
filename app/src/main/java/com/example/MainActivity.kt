@@ -297,6 +297,24 @@ private fun NoviqRootApp() {
     }
 
     LaunchedEffect(currentUser?.uid) {
+        val signedInUser = currentUser
+        if (signedInUser != null && !hasEnteredStudySpace && !isGuestMode) {
+            val resolvedAccount = ActiveStudentAccount(
+                uid = signedInUser.uid,
+                displayName = signedInUser.displayName?.takeIf { it.isNotBlank() } ?: "Estudiante",
+                email = signedInUser.email,
+                photoUrl = signedInUser.photoUrl?.toString()
+            )
+            localGoogleAccount = resolvedAccount
+            context.getSharedPreferences("noviq_auth_state", Context.MODE_PRIVATE).edit()
+                .putString("uid", resolvedAccount.uid)
+                .putString("name", resolvedAccount.displayName)
+                .putString("email", resolvedAccount.email)
+                .putString("photo", resolvedAccount.photoUrl)
+                .commit()
+            hasEnteredStudySpace = true
+            showOnboardingGuide = !preferences.onboardingCompleted
+        }
         HeyNoviqWakeState.wakeTriggerFlow.collect {
             if (currentUser != null) {
                 hasEnteredStudySpace = true
@@ -319,7 +337,9 @@ private fun NoviqRootApp() {
         reduceMotion = preferences.reduceMotion,
         hapticFeedbackEnabled = preferences.hapticFeedbackEnabled,
         fontStyleId = preferences.fontStyleId,
-        customFontPath = preferences.customFontPath
+        customFontPath = preferences.customFontPath,
+        fontScale = preferences.fontScale,
+        highContrastEnabled = preferences.highContrastEnabled
     ) {
         AmbientStudyBackground(
             backgroundStyle = preferences.backgroundStyle,
@@ -372,6 +392,9 @@ private fun NoviqRootApp() {
                                 studyLanguage = preferences.studyLanguage,
                                 themeMode = preferences.themeMode,
                                 hapticFeedbackEnabled = preferences.hapticFeedbackEnabled,
+                                fontScale = preferences.fontScale,
+                                highContrastEnabled = preferences.highContrastEnabled,
+                                fontStyleId = preferences.fontStyleId,
                                 activeAccount = activeAccount,
                                 onAuthSuccess = { account ->
                                     localGoogleAccount = account
@@ -380,11 +403,11 @@ private fun NoviqRootApp() {
                                         .putString("name", account.displayName)
                                         .putString("email", account.email)
                                         .putString("photo", account.photoUrl)
-                                        .apply()
+                                        .commit()
                                     isGuestMode = false
                                     pendingQuickEntry = null
                                     hasEnteredStudySpace = true
-                                    showOnboardingGuide = true
+                                    showOnboardingGuide = !preferences.onboardingCompleted
                                 },
                                 onEnterStudySpace = {
                                     pendingQuickEntry = null
@@ -395,7 +418,7 @@ private fun NoviqRootApp() {
                                     isGuestMode = true
                                     pendingQuickEntry = null
                                     hasEnteredStudySpace = true
-                                    showOnboardingGuide = true
+                                    showOnboardingGuide = !preferences.onboardingCompleted
                                 },
                                 onSelectStudyLanguage = { lang ->
                                     rootScope.launch { preferencesRepository.setStudyLanguage(lang) }
@@ -412,6 +435,15 @@ private fun NoviqRootApp() {
                                             if (reduced) MotionLevel.REDUCED else MotionLevel.FULL
                                         )
                                     }
+                                },
+                                onSelectFontScale = { scale ->
+                                    rootScope.launch { preferencesRepository.setFontScale(scale) }
+                                },
+                                onToggleHighContrast = { enabled ->
+                                    rootScope.launch { preferencesRepository.setHighContrastEnabled(enabled) }
+                                },
+                                onSelectFontStyleId = { styleId ->
+                                    rootScope.launch { preferencesRepository.setFontStyleId(styleId) }
                                 },
                                 onAskNoviq = {
                                     pendingQuickEntry = AuthQuickEntry.ASK_NOVIQ
@@ -445,7 +477,7 @@ private fun NoviqRootApp() {
                                 },
                                 onSignedOut = {
                                     localGoogleAccount = null
-                                    context.getSharedPreferences("noviq_auth_state", Context.MODE_PRIVATE).edit().clear().apply()
+                                    context.getSharedPreferences("noviq_auth_state", Context.MODE_PRIVATE).edit().clear().commit()
                                     isGuestMode = false
                                     pendingQuickEntry = null
                                     showOnboardingGuide = false
@@ -488,7 +520,7 @@ private fun NoviqRootApp() {
                                     onConsumeQuickEntry = { pendingQuickEntry = null },
                                     onSignedOut = {
                                         localGoogleAccount = null
-                                        context.getSharedPreferences("noviq_auth_state", Context.MODE_PRIVATE).edit().clear().apply()
+                                        context.getSharedPreferences("noviq_auth_state", Context.MODE_PRIVATE).edit().clear().commit()
                                         isGuestMode = false
                                         pendingQuickEntry = null
                                         showOnboardingGuide = false
@@ -982,6 +1014,7 @@ private fun DestinationContent(
                 liveVoicePreset = preferences.liveVoicePreset,
                 liveVoiceSpeechRate = preferences.liveVoiceSpeechRate,
                 liveVoiceName = preferences.liveVoiceName,
+                onSelectLiveVoicePreset = { settingsViewModel.setLiveVoicePreset(it) },
                 liveCaptionsEnabled = preferences.liveCaptionsEnabled,
                 onToggleCaptions = { settingsViewModel.setLiveCaptionsEnabled(it) },
                 reduceMotion = preferences.reduceMotion,

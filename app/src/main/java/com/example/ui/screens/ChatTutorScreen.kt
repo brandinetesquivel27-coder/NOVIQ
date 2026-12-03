@@ -67,7 +67,9 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.MenuBook
 import androidx.compose.material.icons.automirrored.rounded.Send
+import androidx.compose.material.icons.automirrored.rounded.VolumeUp
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.AddComment
 import androidx.compose.material.icons.rounded.AddPhotoAlternate
@@ -77,21 +79,24 @@ import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.DataUsage
 import androidx.compose.material.icons.rounded.Draw
+import androidx.compose.material.icons.rounded.Functions
 import androidx.compose.material.icons.rounded.Image
 import androidx.compose.material.icons.rounded.Lightbulb
 import androidx.compose.material.icons.rounded.Menu
-import androidx.compose.material.icons.rounded.MenuBook
 import androidx.compose.material.icons.rounded.Mic
+import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PhotoCamera
 import androidx.compose.material.icons.rounded.PhotoLibrary
+import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Psychology
 import androidx.compose.material.icons.rounded.RecordVoiceOver
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.School
 import androidx.compose.material.icons.rounded.Stop
+import androidx.compose.material.icons.rounded.Timer
 import androidx.compose.material.icons.rounded.TrackChanges
 import androidx.compose.material.icons.rounded.TravelExplore
-import androidx.compose.material.icons.rounded.VolumeUp
+import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
@@ -99,6 +104,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
@@ -110,6 +116,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -222,6 +229,22 @@ fun ChatTutorScreen(
     var selectedConceptTerm by remember { mutableStateOf<String?>(null) }
     var showUsageSheet by remember { mutableStateOf(false) }
     var showSubjectBoardSheet by remember { mutableStateOf(false) }
+    var showStudyToolsSheet by remember { mutableStateOf(false) }
+    var pomodoroTotalSeconds by remember { mutableIntStateOf(25 * 60) }
+    var pomodoroRemainingSeconds by remember { mutableIntStateOf(25 * 60) }
+    var pomodoroRunning by remember { mutableStateOf(false) }
+
+    LaunchedEffect(pomodoroRunning) {
+        while (pomodoroRunning && pomodoroRemainingSeconds > 0) {
+            delay(1_000L)
+            pomodoroRemainingSeconds -= 1
+            if (pomodoroRemainingSeconds <= 0) {
+                pomodoroRunning = false
+                haptics.confirm()
+                NoviqAudioFeedback.playGentleWaterDropChime()
+            }
+        }
+    }
 
     LaunchedEffect(copiedNotice) {
         if (copiedNotice) {
@@ -252,11 +275,11 @@ fun ChatTutorScreen(
                 if (status == TextToSpeech.SUCCESS) {
                     runCatching {
                         val locales = listOf(
-                            Locale("es", "PE"),
-                            Locale("es", "419"),
-                            Locale("es", "MX"),
-                            Locale("es", "ES"),
-                            Locale("es")
+                            Locale.forLanguageTag("es-419"),
+                            Locale.forLanguageTag("es-PE"),
+                            Locale.forLanguageTag("es-MX"),
+                            Locale.forLanguageTag("es-ES"),
+                            Locale.forLanguageTag("es")
                         )
                         for (loc in locales) {
                             val res = instance?.setLanguage(loc)
@@ -835,6 +858,31 @@ fun ChatTutorScreen(
                         },
                         modifier = Modifier.testTag("open_reinforcement_chip")
                     )
+                    val pomodoroLabel = if (pomodoroRunning || pomodoroRemainingSeconds < pomodoroTotalSeconds) {
+                        val mins = pomodoroRemainingSeconds / 60
+                        val secs = pomodoroRemainingSeconds % 60
+                        String.format(Locale.forLanguageTag("es-419"), "%02d:%02d", mins, secs)
+                    } else {
+                        "Enfoque"
+                    }
+                    FilterChip(
+                        selected = showStudyToolsSheet || pomodoroRunning,
+                        onClick = {
+                            haptics.tap()
+                            showStudyToolsSheet = true
+                        },
+                        leadingIcon = {
+                            Icon(
+                                imageVector = Icons.Rounded.Timer,
+                                contentDescription = null,
+                                modifier = Modifier.size(16.dp)
+                            )
+                        },
+                        label = {
+                            Text(pomodoroLabel, style = MaterialTheme.typography.labelMedium, maxLines = 1, softWrap = false)
+                        },
+                        modifier = Modifier.testTag("open_study_tools_chip")
+                    )
                     listOf(
                         PedagogicalMode.STEP_BY_STEP,
                         PedagogicalMode.GUIDED_LEARNING,
@@ -843,7 +891,7 @@ fun ChatTutorScreen(
                     ).forEach { mode ->
                         val icon = when (mode) {
                             PedagogicalMode.STEP_BY_STEP -> Icons.Rounded.School
-                            PedagogicalMode.GUIDED_LEARNING -> Icons.Rounded.MenuBook
+                            PedagogicalMode.GUIDED_LEARNING -> Icons.AutoMirrored.Rounded.MenuBook
                             PedagogicalMode.HINT -> Icons.Rounded.Lightbulb
                             else -> Icons.Rounded.Psychology
                         }
@@ -1358,7 +1406,7 @@ fun ChatTutorScreen(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
-                        Icon(Icons.Rounded.MenuBook, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                        Icon(Icons.AutoMirrored.Rounded.MenuBook, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
                         Column(modifier = Modifier.weight(1f)) {
                             Text("Aprendizaje guiado", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
                             Text("Preguntas socráticas paso a paso para dominar el tema", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -1431,6 +1479,32 @@ fun ChatTutorScreen(
                         .clickable {
                             haptics.tap()
                             showMediaSheet = false
+                            showStudyToolsSheet = true
+                        }
+                        .testTag("sheet_study_tools_button")
+                ) {
+                    Row(
+                        modifier = Modifier.padding(14.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        Icon(Icons.Rounded.Timer, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("Pomodoro y formulario rápido", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                            Text("Temporizador de estudio y fórmulas clave de ${selectedSubject.shortName}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                    }
+                }
+
+                Surface(
+                    shape = RoundedCornerShape(16.dp),
+                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
+                    contentColor = MaterialTheme.colorScheme.onSurface,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable {
+                            haptics.tap()
+                            showMediaSheet = false
                             showUsageSheet = true
                         }
                 ) {
@@ -1447,6 +1521,210 @@ fun ChatTutorScreen(
                     }
                 }
                 Spacer(modifier = Modifier.height(14.dp))
+            }
+        }
+    }
+
+    if (showStudyToolsSheet) {
+        val studyToolsSheetState = androidx.compose.material3.rememberModalBottomSheetState(
+            skipPartiallyExpanded = true
+        )
+        ModalBottomSheet(
+            onDismissRequest = { showStudyToolsSheet = false },
+            sheetState = studyToolsSheetState
+        ) {
+            val formattedClock = remember(pomodoroRemainingSeconds) {
+                val mins = pomodoroRemainingSeconds / 60
+                val secs = pomodoroRemainingSeconds % 60
+                String.format(Locale.forLanguageTag("es-419"), "%02d:%02d", mins, secs)
+            }
+            val quickFormulas = remember(selectedSubject) {
+                when (selectedSubject) {
+                    SubjectArea.MATEMATICA -> listOf(
+                        "Fórmula general cuadrática" to "x = (-b ± √(b² - 4ac)) / (2a)",
+                        "Teorema de Pitágoras" to "a² + b² = c² (en triángulo rectángulo)",
+                        "Pendiente entre dos puntos" to "m = (y₂ - y₁) / (x₂ - x₁)"
+                    )
+                    SubjectArea.FISICA -> listOf(
+                        "MRUV — Posición y aceleración" to "d = v₀·t + ½·a·t²  |  v_f = v₀ + a·t",
+                        "Segunda Ley de Newton" to "F = m · a  (en Newtons)",
+                        "Energía cinética y potencial" to "Ec = ½·m·v²  |  Ep = m·g·h"
+                    )
+                    SubjectArea.CIENCIA_TECNOLOGIA -> listOf(
+                        "Escala de pH" to "pH = -log₁₀[H⁺]  (<7 ácido, 7 neutro, >7 básico)",
+                        "Molaridad de disolución" to "M = n (moles de soluto) / V (litros)",
+                        "Ley de Ohm eléctrica" to "V = I · R  (Voltios = Amperios × Ohmios)"
+                    )
+                    SubjectArea.COMUNICACION -> listOf(
+                        "Estructura de ensayo argumentativo" to "Tesis clara + 2 o 3 argumentos con respaldo + conclusión",
+                        "Tildación general" to "Agudas (n, s, vocal), graves (no n/s/vocal), esdrújulas siempre",
+                        "Figuras literarias clave" to "Metáfora, símil (como), hipérbole, anáfora y personificación"
+                    )
+                }
+            }
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = 20.dp, vertical = 12.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp)
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Timer,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary
+                    )
+                    Text(
+                        text = "Herramientas de estudio",
+                        style = MaterialTheme.typography.titleLarge,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+
+                SoftReliefSurface(
+                    shape = RoundedCornerShape(20.dp),
+                    elevation = 2.dp,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(16.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        Text(
+                            text = "Temporizador Pomodoro",
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            modifier = Modifier.horizontalScroll(rememberScrollState())
+                        ) {
+                            listOf(
+                                "Enfoque 25m" to (25 * 60),
+                                "Repaso 15m" to (15 * 60),
+                                "Descanso 5m" to (5 * 60)
+                            ).forEach { (label, seconds) ->
+                                FilterChip(
+                                    selected = pomodoroTotalSeconds == seconds,
+                                    onClick = {
+                                        haptics.tap()
+                                        pomodoroRunning = false
+                                        pomodoroTotalSeconds = seconds
+                                        pomodoroRemainingSeconds = seconds
+                                    },
+                                    label = { Text(label, maxLines = 1, softWrap = false) }
+                                )
+                            }
+                        }
+                        Text(
+                            text = formattedClock,
+                            style = MaterialTheme.typography.displaySmall,
+                            fontWeight = FontWeight.ExtraBold,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Button(
+                                onClick = {
+                                    haptics.tap()
+                                    if (pomodoroRemainingSeconds <= 0) {
+                                        pomodoroRemainingSeconds = pomodoroTotalSeconds
+                                    }
+                                    pomodoroRunning = !pomodoroRunning
+                                },
+                                shape = RoundedCornerShape(14.dp),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .testTag("pomodoro_toggle_button")
+                            ) {
+                                Icon(
+                                    imageVector = if (pomodoroRunning) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Spacer(Modifier.width(6.dp))
+                                Text(if (pomodoroRunning) "Pausar" else "Iniciar")
+                            }
+                            OutlinedButton(
+                                onClick = {
+                                    haptics.tap()
+                                    pomodoroRunning = false
+                                    pomodoroRemainingSeconds = pomodoroTotalSeconds
+                                },
+                                shape = RoundedCornerShape(14.dp),
+                                modifier = Modifier.testTag("pomodoro_reset_button")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Refresh,
+                                    contentDescription = "Reiniciar temporizador",
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Spacer(Modifier.width(6.dp))
+                                Text("Reiniciar")
+                            }
+                        }
+                    }
+                }
+
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Functions,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary
+                    )
+                    Text(
+                        text = "Formulario rápido (${selectedSubject.shortName})",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+
+                quickFormulas.forEachIndexed { index, (title, formula) ->
+                    Surface(
+                        shape = RoundedCornerShape(16.dp),
+                        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
+                        contentColor = MaterialTheme.colorScheme.onSurface,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable {
+                                haptics.tap()
+                                inputText = "Explícame paso a paso y dame un ejercicio con: $title ($formula)"
+                                showStudyToolsSheet = false
+                            }
+                            .testTag("quick_formula_card_$index")
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(14.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Text(
+                                text = title,
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.primary
+                            )
+                            Text(
+                                text = formula,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                        }
+                    }
+                }
+                Spacer(modifier = Modifier.height(16.dp))
             }
         }
     }
@@ -1872,7 +2150,7 @@ private fun MessageBubble(
                                 modifier = Modifier.minimumInteractiveComponentSize()
                             ) {
                                 Icon(
-                                    imageVector = Icons.Rounded.VolumeUp,
+                                    imageVector = Icons.AutoMirrored.Rounded.VolumeUp,
                                     contentDescription = "Escuchar explicación",
                                     modifier = Modifier.size(18.dp),
                                     tint = MaterialTheme.colorScheme.onSurfaceVariant

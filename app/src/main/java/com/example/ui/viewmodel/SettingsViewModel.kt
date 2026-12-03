@@ -304,6 +304,18 @@ class SettingsViewModel(
         }
     }
 
+    fun setFontScale(scale: Float) {
+        viewModelScope.launch {
+            preferencesRepository.setFontScale(scale)
+        }
+    }
+
+    fun setHighContrastEnabled(enabled: Boolean) {
+        viewModelScope.launch {
+            preferencesRepository.setHighContrastEnabled(enabled)
+        }
+    }
+
     fun downloadAndApplyFontPack(pack: DownloadableFontPack) {
         if (_downloadingFontPackId.value != null) return
         viewModelScope.launch {

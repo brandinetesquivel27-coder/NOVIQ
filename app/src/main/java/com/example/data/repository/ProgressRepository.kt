@@ -223,7 +223,7 @@ class ProgressRepository(
         )
 
         val dateFmt = SimpleDateFormat("yyyy-MM-dd", Locale.US)
-        val dayShortFmt = SimpleDateFormat("EEE", Locale("es", "ES"))
+        val dayShortFmt = SimpleDateFormat("EEE", Locale.forLanguageTag("es-ES"))
         val last7Days = (6 downTo 0).map { offset ->
             val cal = Calendar.getInstance().apply {
                 add(Calendar.DAY_OF_YEAR, -offset)

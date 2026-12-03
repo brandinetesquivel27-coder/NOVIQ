@@ -63,11 +63,11 @@ class VoiceTutorController(
                     val tts = textToSpeech ?: return@TextToSpeech
                     runCatching {
                         val preferredLocales = listOf(
-                            Locale("es", "PE"),
-                            Locale("es", "419"),
-                            Locale("es", "MX"),
-                            Locale("es", "ES"),
-                            Locale("es")
+                            Locale.forLanguageTag("es-PE"),
+                            Locale.forLanguageTag("es-419"),
+                            Locale.forLanguageTag("es-MX"),
+                            Locale.forLanguageTag("es-ES"),
+                            Locale.forLanguageTag("es")
                         )
                         for (locale in preferredLocales) {
                             val res = tts.setLanguage(locale)

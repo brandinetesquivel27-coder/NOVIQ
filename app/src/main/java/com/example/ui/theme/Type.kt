@@ -106,97 +106,100 @@ fun fontFamilyPairFor(
 fun buildNoviqTypography(
     fontStyleId: String = BundledFontStyle.NOVIQ_MODERNO.id,
     customFontPath: String = "",
-    downloadedFontFile: File? = null
+    downloadedFontFile: File? = null,
+    fontScale: Float = 1.0f
 ): Typography {
+    val scale = fontScale.coerceIn(0.85f, 1.35f)
+    fun s(spValue: Float) = (spValue * scale).sp
     val (displayFamily, bodyFamily) = fontFamilyPairFor(fontStyleId, customFontPath, downloadedFontFile)
     return Typography(
         displayMedium = TextStyle(
             fontFamily = displayFamily,
             fontWeight = FontWeight.ExtraBold,
-            fontSize = 38.sp,
-            lineHeight = 44.sp,
+            fontSize = s(38f),
+            lineHeight = s(44f),
             letterSpacing = (-0.6).sp
         ),
         displaySmall = TextStyle(
             fontFamily = displayFamily,
             fontWeight = FontWeight.ExtraBold,
-            fontSize = 32.sp,
-            lineHeight = 38.sp,
+            fontSize = s(32f),
+            lineHeight = s(38f),
             letterSpacing = (-0.5).sp
         ),
         headlineLarge = TextStyle(
             fontFamily = displayFamily,
             fontWeight = FontWeight.ExtraBold,
-            fontSize = 28.sp,
-            lineHeight = 34.sp,
+            fontSize = s(28f),
+            lineHeight = s(34f),
             letterSpacing = (-0.35).sp
         ),
         headlineMedium = TextStyle(
             fontFamily = displayFamily,
             fontWeight = FontWeight.ExtraBold,
-            fontSize = 24.sp,
-            lineHeight = 30.sp,
+            fontSize = s(24f),
+            lineHeight = s(30f),
             letterSpacing = (-0.25).sp
         ),
         headlineSmall = TextStyle(
             fontFamily = displayFamily,
             fontWeight = FontWeight.Bold,
-            fontSize = 21.sp,
-            lineHeight = 27.sp
+            fontSize = s(21f),
+            lineHeight = s(27f)
         ),
         titleLarge = TextStyle(
             fontFamily = displayFamily,
             fontWeight = FontWeight.Bold,
-            fontSize = 19.sp,
-            lineHeight = 25.sp
+            fontSize = s(19f),
+            lineHeight = s(25f)
         ),
         titleMedium = TextStyle(
             fontFamily = bodyFamily,
             fontWeight = FontWeight.Bold,
-            fontSize = 16.sp,
-            lineHeight = 22.sp
+            fontSize = s(16f),
+            lineHeight = s(22f)
         ),
         titleSmall = TextStyle(
             fontFamily = bodyFamily,
             fontWeight = FontWeight.Bold,
-            fontSize = 14.sp,
-            lineHeight = 20.sp
+            fontSize = s(14f),
+            lineHeight = s(20f)
         ),
         bodyLarge = TextStyle(
             fontFamily = bodyFamily,
             fontWeight = FontWeight.Normal,
-            fontSize = 16.sp,
-            lineHeight = 24.sp
+            fontSize = s(16f),
+            lineHeight = s(24f)
         ),
         bodyMedium = TextStyle(
             fontFamily = bodyFamily,
             fontWeight = FontWeight.Normal,
-            fontSize = 14.sp,
-            lineHeight = 21.sp
+            fontSize = s(14f),
+            lineHeight = s(21f)
         ),
         bodySmall = TextStyle(
             fontFamily = bodyFamily,
             fontWeight = FontWeight.Normal,
-            fontSize = 12.sp,
-            lineHeight = 17.sp
+            fontSize = s(12f),
+            lineHeight = s(17f)
         ),
         labelLarge = TextStyle(
             fontFamily = bodyFamily,
             fontWeight = FontWeight.SemiBold,
-            fontSize = 14.sp,
-            lineHeight = 20.sp
+            fontSize = s(14f),
+            lineHeight = s(20f)
         ),
         labelMedium = TextStyle(
             fontFamily = bodyFamily,
             fontWeight = FontWeight.Medium,
-            fontSize = 12.sp,
-            lineHeight = 16.sp
+            fontSize = s(12f),
+            lineHeight = s(16f)
         ),
         labelSmall = TextStyle(
             fontFamily = bodyFamily,
             fontWeight = FontWeight.Medium,
-            fontSize = 11.sp,
-            lineHeight = 14.sp
+            fontSize = s(11f),
+            lineHeight = s(14f)
         )
     )
 }

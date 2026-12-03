@@ -17,6 +17,7 @@ import com.example.data.repository.ProgressRepository
 import com.example.data.repository.QuotaExceededException
 import com.example.data.repository.QuotaRepository
 import com.example.data.repository.StudySessionRepository
+import com.example.voice.LiveConnectionState
 import com.example.voice.VoiceCallState
 import com.google.firebase.firestore.FirebaseFirestoreException
 import kotlinx.coroutines.CancellationException
@@ -47,6 +48,12 @@ class VoiceViewModel(
     private val _callState = MutableStateFlow(VoiceCallState.IDLE)
     val callState: StateFlow<VoiceCallState> = _callState.asStateFlow()
 
+    private val _liveConnectionState = MutableStateFlow(LiveConnectionState.DISCONNECTED)
+    val liveConnectionState: StateFlow<LiveConnectionState> = _liveConnectionState.asStateFlow()
+
+    private val _liveEngineBadge = MutableStateFlow("Gemini Live 4")
+    val liveEngineBadge: StateFlow<String> = _liveEngineBadge.asStateFlow()
+
     private val _selectedSubject = MutableStateFlow(SubjectArea.FISICA)
     val selectedSubject: StateFlow<SubjectArea> = _selectedSubject.asStateFlow()
 
@@ -73,6 +80,11 @@ class VoiceViewModel(
 
     private val _isScreenShareActive = MutableStateFlow(false)
     val isScreenShareActive: StateFlow<Boolean> = _isScreenShareActive.asStateFlow()
+
+    private var activeLiveTurnRecordedQuota = false
+
+    val currentStudentDisplayName: String
+        get() = userProfile.value?.displayName?.takeIf { it.isNotBlank() } ?: initialDisplayName
 
     private val userProfile: StateFlow<UserProfile?> = sessionRepository.observeUserProfile(currentUserId)
         .catch { error ->
@@ -106,6 +118,89 @@ class VoiceViewModel(
         _selectedSubject.value = subject
     }
 
+    fun onLiveStateChanged(state: LiveConnectionState, badgeText: String) {
+        _liveConnectionState.value = state
+        _liveEngineBadge.value = badgeText
+        when (state) {
+            LiveConnectionState.CONNECTING -> {
+                _statusMessage.value = null
+                _callState.value = VoiceCallState.THINKING
+            }
+            LiveConnectionState.LIVE_ACTIVE -> {
+                _statusMessage.value = null
+                _callState.value = VoiceCallState.LISTENING
+                activeLiveTurnRecordedQuota = false
+            }
+            LiveConnectionState.DISCONNECTED -> {
+                _amplitude.value = 0f
+                if (_callState.value != VoiceCallState.LIMIT_REACHED && _callState.value != VoiceCallState.ERROR) {
+                    _callState.value = VoiceCallState.IDLE
+                }
+            }
+            LiveConnectionState.FALLBACK_TURN -> Unit
+        }
+    }
+
+    fun onLiveUserTranscriptChunk(chunk: String) {
+        if (chunk.isBlank()) return
+        _statusMessage.value = null
+        _callState.value = VoiceCallState.LISTENING
+        activeLiveTurnRecordedQuota = false
+
+        val current = _turns.value
+        val last = current.lastOrNull()
+        val updated = if (last != null && last.sender == MessageSender.USER) {
+            current.dropLast(1) + last.copy(text = mergeTranscriptText(last.text, chunk))
+        } else {
+            current + VoiceTurnItem(MessageSender.USER, chunk.trim())
+        }
+        _turns.value = updated
+        _partialTranscript.value = updated.lastOrNull { it.sender == MessageSender.USER }?.text.orEmpty()
+    }
+
+    fun onLiveModelTranscriptChunk(chunk: String) {
+        if (chunk.isBlank()) return
+        _partialTranscript.value = ""
+        _callState.value = VoiceCallState.SPEAKING
+
+        val current = _turns.value
+        val last = current.lastOrNull()
+        _turns.value = if (last != null && last.sender == MessageSender.TUTOR) {
+            current.dropLast(1) + last.copy(text = mergeTranscriptText(last.text, chunk))
+        } else {
+            current + VoiceTurnItem(MessageSender.TUTOR, chunk.trim())
+        }
+
+        if (!activeLiveTurnRecordedQuota) {
+            activeLiveTurnRecordedQuota = true
+            viewModelScope.launch {
+                quotaRepository.consumeVoiceTurn(currentUserId, QuotaUsageMode.VOICE).onFailure { err ->
+                    if (err is QuotaExceededException) {
+                        _callState.value = VoiceCallState.LIMIT_REACHED
+                        _statusMessage.value = err.message
+                    }
+                }
+                progressRepository.recordStudyActivity(
+                    userId = currentUserId,
+                    subject = _selectedSubject.value,
+                    additionalSeconds = 20L,
+                    voiceTurnsDelta = 1L
+                )
+            }
+        }
+    }
+
+    private fun mergeTranscriptText(existing: String, incoming: String): String {
+        val inc = incoming.trim()
+        if (inc.isEmpty()) return existing
+        if (existing.isEmpty()) return inc
+        if (inc.startsWith(existing)) return inc
+        val needsSpace = !existing.endsWith(" ") &&
+            !inc.startsWith(",") && !inc.startsWith(".") &&
+            !inc.startsWith("!") && !inc.startsWith("?")
+        return if (needsSpace) "$existing $inc" else "$existing$inc"
+    }
+
     fun onListeningStarted() {
         _statusMessage.value = null
         _partialTranscript.value = ""
@@ -113,7 +208,7 @@ class VoiceViewModel(
     }
 
     fun onListeningStopped() {
-        if (_callState.value == VoiceCallState.LISTENING) {
+        if (_callState.value == VoiceCallState.LISTENING && _liveConnectionState.value != LiveConnectionState.LIVE_ACTIVE) {
             _callState.value = VoiceCallState.IDLE
         }
         _amplitude.value = 0f
@@ -178,6 +273,7 @@ class VoiceViewModel(
         _turns.value = emptyList()
         _partialTranscript.value = ""
         _statusMessage.value = null
+        activeLiveTurnRecordedQuota = false
         clearAttachment()
         _isScreenShareActive.value = false
         if (_callState.value != VoiceCallState.LIMIT_REACHED) {

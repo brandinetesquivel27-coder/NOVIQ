@@ -39,9 +39,11 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.Contrast
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.FontDownload
+import androidx.compose.material.icons.rounded.FormatSize
 import androidx.compose.material.icons.rounded.PhotoLibrary
 import androidx.compose.material.icons.rounded.UploadFile
 import androidx.compose.material.icons.rounded.Vibration
@@ -188,6 +190,81 @@ fun SettingsAppearanceSheetContent(
                 },
                 modifier = Modifier.testTag("dynamic_color_switch")
             )
+        }
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Row(
+                modifier = Modifier.weight(1f),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Contrast,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary
+                )
+                Column {
+                    Text("Modo alto contraste", style = MaterialTheme.typography.titleSmall)
+                    Text(
+                        text = "Refuerza bordes, fondos puros y lectura nítida en toda la app.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+            Switch(
+                checked = prefs.highContrastEnabled,
+                onCheckedChange = {
+                    haptics.tap()
+                    viewModel.setHighContrastEnabled(it)
+                },
+                modifier = Modifier.testTag("settings_high_contrast_switch")
+            )
+        }
+
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            Icon(
+                imageVector = Icons.Rounded.FormatSize,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.size(18.dp)
+            )
+            Text(
+                text = "Tamaño de texto global",
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.SemiBold
+            )
+        }
+        val textScaleOptions = listOf(
+            0.90f to "Compacto",
+            1.00f to "Normal",
+            1.15f to "Grande",
+            1.30f to "Extra"
+        )
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            textScaleOptions.forEach { (scaleValue, label) ->
+                FilterChip(
+                    selected = kotlin.math.abs(prefs.fontScale - scaleValue) < 0.04f,
+                    onClick = {
+                        haptics.tap()
+                        viewModel.setFontScale(scaleValue)
+                    },
+                    label = { Text(label, maxLines = 1, softWrap = false) },
+                    modifier = Modifier
+                        .weight(1f)
+                        .testTag("settings_font_scale_${label.lowercase()}")
+                )
+            }
         }
 
         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f))

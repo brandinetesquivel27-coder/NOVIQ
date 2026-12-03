@@ -132,7 +132,9 @@ import com.example.ui.components.UsageStatisticsSheet
 import com.example.ui.components.progressiveEdgeMask
 import com.example.ui.viewmodel.VoiceTurnItem
 import com.example.ui.viewmodel.VoiceViewModel
+import com.example.voice.GeminiLiveVoiceEngine
 import com.example.voice.HeyNoviqWakeState
+import com.example.voice.LiveConnectionState
 import com.example.voice.VoiceCallState
 import com.example.voice.VoiceTutorController
 import kotlinx.coroutines.launch
@@ -150,6 +152,7 @@ fun VoiceTutorScreen(
     liveVoicePreset: GeminiLiveVoice = GeminiLiveVoice.KORE,
     liveVoiceSpeechRate: Float = 1.0f,
     liveVoiceName: String = "",
+    onSelectLiveVoicePreset: (GeminiLiveVoice) -> Unit = {},
     liveCaptionsEnabled: Boolean = true,
     onToggleCaptions: (Boolean) -> Unit = {},
     reduceMotion: Boolean,
@@ -165,6 +168,8 @@ fun VoiceTutorScreen(
     val uiScope = rememberCoroutineScope()
 
     val callState by viewModel.callState.collectAsStateWithLifecycle()
+    val liveConnectionState by viewModel.liveConnectionState.collectAsStateWithLifecycle()
+    val liveEngineBadge by viewModel.liveEngineBadge.collectAsStateWithLifecycle()
     val selectedSubject by viewModel.selectedSubject.collectAsStateWithLifecycle()
     val partialTranscript by viewModel.partialTranscript.collectAsStateWithLifecycle()
     val turns by viewModel.turns.collectAsStateWithLifecycle()
@@ -173,6 +178,7 @@ fun VoiceTutorScreen(
     val todayUsage by viewModel.todayUsage.collectAsStateWithLifecycle()
     val attachedImage by viewModel.attachedImage.collectAsStateWithLifecycle()
     val attachedContextLabel by viewModel.attachedContextLabel.collectAsStateWithLifecycle()
+    val attachedDocumentSummary by viewModel.attachedDocumentSummary.collectAsStateWithLifecycle()
     val isScreenShareActive by viewModel.isScreenShareActive.collectAsStateWithLifecycle()
 
     var hasAudioPermission by remember {
@@ -210,6 +216,42 @@ fun VoiceTutorScreen(
         controller
     }
 
+    val geminiLiveEngine = remember(viewModel, voiceController) {
+        GeminiLiveVoiceEngine(
+            onStateChanged = { liveState, badge ->
+                viewModel.onLiveStateChanged(liveState, badge)
+            },
+            onUserTranscriptChunk = { chunk ->
+                viewModel.onLiveUserTranscriptChunk(chunk)
+            },
+            onModelTranscriptChunk = { chunk ->
+                viewModel.onLiveModelTranscriptChunk(chunk)
+            },
+            onWaveAmplitude = { amp ->
+                viewModel.onAmplitudeChanged(amp)
+            },
+            onFallbackRequired = {
+                if (viewModel.checkVoiceLimitBeforeListening()) {
+                    voiceController.startListening()
+                }
+            }
+        )
+    }
+
+    fun startPreferredVoiceConversation(voiceOverride: GeminiLiveVoice = liveVoicePreset) {
+        if (!viewModel.checkVoiceLimitBeforeListening()) return
+        voiceController.stopListening()
+        voiceController.stopSpeaking()
+        uiScope.launch { NoviqAudioFeedback.playDictationCue(starting = true) }
+        geminiLiveEngine.startLiveSession(
+            voicePreset = voiceOverride,
+            subject = selectedSubject,
+            studentName = viewModel.currentStudentDisplayName,
+            attachedBitmap = attachedImage,
+            documentSummary = attachedDocumentSummary
+        )
+    }
+
     LaunchedEffect(liveVoiceSpeechRate, liveVoicePreset, liveVoiceName, voiceSpeechRate, voiceProfile, voiceName) {
         voiceController.setVoiceConfig(
             rate = liveVoiceSpeechRate.takeIf { it > 0f } ?: voiceSpeechRate,
@@ -218,11 +260,20 @@ fun VoiceTutorScreen(
         )
     }
 
-    DisposableEffect(voiceController) {
+    DisposableEffect(voiceController, geminiLiveEngine) {
         HeyNoviqWakeState.setInAppMicBusy(true)
         onDispose {
             HeyNoviqWakeState.setInAppMicBusy(false)
+            geminiLiveEngine.release()
             voiceController.release()
+        }
+    }
+
+    LaunchedEffect(attachedImage, attachedDocumentSummary) {
+        if (liveConnectionState == LiveConnectionState.LIVE_ACTIVE &&
+            (attachedImage != null || !attachedDocumentSummary.isNullOrBlank())
+        ) {
+            geminiLiveEngine.sendContextAttachment(attachedImage, attachedDocumentSummary)
         }
     }
 
@@ -230,7 +281,7 @@ fun VoiceTutorScreen(
         if (autoListenOnWake) {
             onConsumeAutoListen()
             if (hasAudioPermission && viewModel.checkVoiceLimitBeforeListening()) {
-                voiceController.startListening()
+                startPreferredVoiceConversation()
             }
         }
     }
@@ -240,10 +291,7 @@ fun VoiceTutorScreen(
     ) { granted ->
         hasAudioPermission = granted
         if (granted) {
-            if (viewModel.checkVoiceLimitBeforeListening()) {
-                uiScope.launch { NoviqAudioFeedback.playDictationCue(starting = true) }
-                voiceController.startListening()
-            }
+            startPreferredVoiceConversation()
         } else {
             viewModel.onSpeechError("Necesitamos acceso al micrófono para conversar por voz. También puedes escribir abajo si lo prefieres.")
         }
@@ -392,9 +440,17 @@ fun VoiceTutorScreen(
                                 overflow = TextOverflow.Ellipsis
                             )
                             Text(
-                                text = "${liveVoicePreset.label} · ${todayUsage.recommendedVoiceTier.displayName}",
+                                text = when (liveConnectionState) {
+                                    LiveConnectionState.LIVE_ACTIVE -> liveEngineBadge
+                                    LiveConnectionState.CONNECTING -> "Conectando Gemini Live 4…"
+                                    else -> "Gemini Live 4 · ${liveVoicePreset.apiVoiceName}"
+                                },
                                 style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                color = if (liveConnectionState == LiveConnectionState.LIVE_ACTIVE) {
+                                    MaterialTheme.colorScheme.primary
+                                } else {
+                                    MaterialTheme.colorScheme.onSurfaceVariant
+                                },
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
@@ -435,6 +491,46 @@ fun VoiceTutorScreen(
                             usedPercent = usedPct,
                             isWarning = usedPct >= 85 || !todayUsage.isModeAvailable(QuotaUsageMode.VOICE),
                             onClick = { showUsageSheet = true }
+                        )
+                    }
+                }
+            }
+
+            // Gemini Live 4 Voice Preset Strip (Kore, Zephyr, Puck, Charon, Aoede)
+            val voicePresetScroll = rememberScrollState()
+            HorizontalScrollFadeRow(
+                scrollState = voicePresetScroll,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(bottom = 4.dp)
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(voicePresetScroll),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    GeminiLiveVoice.entries.forEach { preset ->
+                        val selected = liveVoicePreset == preset
+                        FilterChip(
+                            selected = selected,
+                            onClick = {
+                                haptics.tap()
+                                onSelectLiveVoicePreset(preset)
+                                if (liveConnectionState == LiveConnectionState.LIVE_ACTIVE && hasAudioPermission) {
+                                    startPreferredVoiceConversation(voiceOverride = preset)
+                                }
+                            },
+                            label = {
+                                Text(
+                                    text = "Voz ${preset.apiVoiceName}",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                    maxLines = 1,
+                                    softWrap = false
+                                )
+                            },
+                            modifier = Modifier.testTag("voice_preset_${preset.name.lowercase()}")
                         )
                     }
                 }
@@ -831,8 +927,10 @@ fun VoiceTutorScreen(
                 }
             }
 
-            // Optional typed turn fallback if speech recognizer isn't available on device/emulator
-            if (!voiceController.isRecognitionAvailable && effectiveState != VoiceCallState.LIMIT_REACHED) {
+            // Optional typed turn fallback / Live message injection bar
+            if ((!voiceController.isRecognitionAvailable || liveConnectionState == LiveConnectionState.LIVE_ACTIVE) &&
+                effectiveState != VoiceCallState.LIMIT_REACHED
+            ) {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -843,7 +941,16 @@ fun VoiceTutorScreen(
                     OutlinedTextField(
                         value = fallbackText,
                         onValueChange = { fallbackText = it },
-                        placeholder = { Text("Simular turno de voz…", style = MaterialTheme.typography.bodySmall) },
+                        placeholder = {
+                            Text(
+                                text = if (liveConnectionState == LiveConnectionState.LIVE_ACTIVE) {
+                                    "Enviar texto a Gemini Live 4…"
+                                } else {
+                                    "Simular turno de voz…"
+                                },
+                                style = MaterialTheme.typography.bodySmall
+                            )
+                        },
                         singleLine = true,
                         modifier = Modifier.weight(1f)
                     )
@@ -852,8 +959,13 @@ fun VoiceTutorScreen(
                             val prompt = fallbackText.trim()
                             if (prompt.isNotBlank()) {
                                 fallbackText = ""
-                                viewModel.processSpokenPrompt(prompt) { reply ->
-                                    voiceController.speak(reply)
+                                if (liveConnectionState == LiveConnectionState.LIVE_ACTIVE) {
+                                    viewModel.onLiveUserTranscriptChunk(prompt)
+                                    geminiLiveEngine.sendTypedOrContextTurn(prompt)
+                                } else {
+                                    viewModel.processSpokenPrompt(prompt) { reply ->
+                                        voiceController.speak(reply)
+                                    }
                                 }
                             }
                         }
@@ -877,10 +989,11 @@ fun VoiceTutorScreen(
                 FilledTonalIconButton(
                     onClick = {
                         haptics.tap()
+                        geminiLiveEngine.stopLiveSession()
                         voiceController.stopSpeaking()
                         viewModel.onSpeakingFinished()
                     },
-                    enabled = effectiveState == VoiceCallState.SPEAKING,
+                    enabled = effectiveState == VoiceCallState.SPEAKING || liveConnectionState == LiveConnectionState.LIVE_ACTIVE,
                     modifier = Modifier
                         .size(48.dp)
                         .testTag("voice_mute_button")
@@ -894,6 +1007,7 @@ fun VoiceTutorScreen(
                 FilledTonalIconButton(
                     onClick = {
                         haptics.tap()
+                        geminiLiveEngine.stopLiveSession()
                         voiceController.stopListening()
                         voiceController.stopSpeaking()
                         viewModel.clearConversation()
@@ -909,15 +1023,17 @@ fun VoiceTutorScreen(
                 }
 
                 // Main Talk / Stop Mic Button
+                val isMicActive = effectiveState == VoiceCallState.LISTENING ||
+                    liveConnectionState == LiveConnectionState.LIVE_ACTIVE
                 val micScale by animateFloatAsState(
-                    targetValue = if (effectiveState == VoiceCallState.LISTENING && !reduceMotion) 1.08f else 1f,
+                    targetValue = if (isMicActive && !reduceMotion) 1.08f else 1f,
                     animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy),
                     label = "voice_mic_scale"
                 )
                 val micContainerColor by animateColorAsState(
-                    targetValue = when (effectiveState) {
-                        VoiceCallState.LISTENING -> MaterialTheme.colorScheme.error
-                        VoiceCallState.LIMIT_REACHED -> MaterialTheme.colorScheme.surfaceVariant
+                    targetValue = when {
+                        isMicActive -> MaterialTheme.colorScheme.error
+                        effectiveState == VoiceCallState.LIMIT_REACHED -> MaterialTheme.colorScheme.surfaceVariant
                         else -> MaterialTheme.colorScheme.primary
                     },
                     animationSpec = if (reduceMotion) tween(0) else tween(240),
@@ -948,43 +1064,48 @@ fun VoiceTutorScreen(
                     IconButton(
                         onClick = {
                             haptics.confirm()
-                            when (effectiveState) {
-                                VoiceCallState.LISTENING -> {
+                            when {
+                                liveConnectionState == LiveConnectionState.LIVE_ACTIVE ||
+                                    liveConnectionState == LiveConnectionState.CONNECTING -> {
+                                    uiScope.launch { NoviqAudioFeedback.playDictationCue(starting = false) }
+                                    geminiLiveEngine.stopLiveSession()
+                                }
+                                effectiveState == VoiceCallState.LISTENING -> {
                                     uiScope.launch { NoviqAudioFeedback.playDictationCue(starting = false) }
                                     voiceController.stopListening()
                                 }
-                                VoiceCallState.SPEAKING -> {
+                                effectiveState == VoiceCallState.SPEAKING -> {
                                     voiceController.stopSpeaking()
-                                    if (viewModel.checkVoiceLimitBeforeListening()) {
-                                        uiScope.launch { NoviqAudioFeedback.playDictationCue(starting = true) }
-                                        voiceController.startListening()
+                                    if (hasAudioPermission) {
+                                        startPreferredVoiceConversation()
+                                    } else {
+                                        permissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
                                     }
                                 }
-                                VoiceCallState.THINKING,
-                                VoiceCallState.LIMIT_REACHED -> Unit
+                                effectiveState == VoiceCallState.THINKING ||
+                                    effectiveState == VoiceCallState.LIMIT_REACHED -> Unit
                                 else -> {
                                     if (!hasAudioPermission) {
                                         permissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
-                                    } else if (viewModel.checkVoiceLimitBeforeListening()) {
-                                        uiScope.launch { NoviqAudioFeedback.playDictationCue(starting = true) }
-                                        voiceController.startListening()
+                                    } else {
+                                        startPreferredVoiceConversation()
                                     }
                                 }
                             }
                         },
-                        enabled = effectiveState != VoiceCallState.THINKING &&
+                        enabled = (effectiveState != VoiceCallState.THINKING || liveConnectionState == LiveConnectionState.CONNECTING) &&
                             effectiveState != VoiceCallState.LIMIT_REACHED,
                         modifier = Modifier
                             .fillMaxSize()
                             .testTag("voice_mic_button")
                     ) {
                         Icon(
-                            imageVector = if (effectiveState == VoiceCallState.LISTENING) {
+                            imageVector = if (isMicActive) {
                                 Icons.Rounded.Stop
                             } else {
                                 Icons.Rounded.Mic
                             },
-                            contentDescription = if (effectiveState == VoiceCallState.LISTENING) {
+                            contentDescription = if (isMicActive) {
                                 "Detener micrófono"
                             } else {
                                 "Hablar con Noviq"
@@ -998,6 +1119,7 @@ fun VoiceTutorScreen(
                 FilledTonalButton(
                     onClick = {
                         haptics.confirm()
+                        geminiLiveEngine.stopLiveSession()
                         voiceController.stopListening()
                         voiceController.stopSpeaking()
                         viewModel.clearConversation()

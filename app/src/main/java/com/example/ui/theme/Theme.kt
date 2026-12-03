@@ -61,6 +61,8 @@ fun NoviqTheme(
     hapticFeedbackEnabled: Boolean = true,
     fontStyleId: String = BundledFontStyle.NOVIQ_MODERNO.id,
     customFontPath: String = "",
+    fontScale: Float = 1.0f,
+    highContrastEnabled: Boolean = false,
     content: @Composable () -> Unit
 ) {
     val context = LocalContext.current
@@ -81,7 +83,7 @@ fun NoviqTheme(
     }
 
     // Enforce adaptive crisp white typography in dark mode and deep black typography in light mode.
-    val targetScheme = enforceAdaptiveTypographyContrast(rawScheme, useDark)
+    val targetScheme = enforceAdaptiveTypographyContrast(rawScheme, useDark, highContrastEnabled)
 
     val animatedScheme = if (reduceMotion) {
         targetScheme
@@ -90,12 +92,13 @@ fun NoviqTheme(
     }
 
     val fontManager = remember(context) { FontDownloadManager(context.applicationContext) }
-    val activeTypography = remember(fontStyleId, customFontPath) {
+    val activeTypography = remember(fontStyleId, customFontPath, fontScale) {
         val downloaded = fontManager.resolveDownloadedFile(fontStyleId)
         buildNoviqTypography(
             fontStyleId = fontStyleId,
             customFontPath = customFontPath,
-            downloadedFontFile = downloaded
+            downloadedFontFile = downloaded,
+            fontScale = fontScale
         )
     }
 
@@ -124,14 +127,28 @@ fun NoviqTheme(
     }
 }
 
-private fun enforceAdaptiveTypographyContrast(scheme: ColorScheme, useDark: Boolean): ColorScheme {
+private fun enforceAdaptiveTypographyContrast(
+    scheme: ColorScheme,
+    useDark: Boolean,
+    highContrastEnabled: Boolean
+): ColorScheme {
     return if (useDark) {
-        val safePrimary = if (scheme.primary.luminance() < 0.35f) Color(0xFF93C5FD) else scheme.primary
+        val safePrimary = when {
+            highContrastEnabled -> Color(0xFF93C5FD)
+            scheme.primary.luminance() < 0.35f -> Color(0xFF93C5FD)
+            else -> scheme.primary
+        }
         val safeOnPrimary = if (safePrimary.luminance() > 0.45f) Color.Black else Color.White
         val safeOnSecondary = if (scheme.secondary.luminance() > 0.45f) Color.Black else Color.White
         val safeOnTertiary = if (scheme.tertiary.luminance() > 0.45f) Color.Black else Color.White
         val safeOnError = if (scheme.error.luminance() > 0.45f) Color.Black else Color.White
-        val safePrimaryContainer = if (scheme.primaryContainer.luminance() > 0.25f) Color(0xFF1E293B) else scheme.primaryContainer
+        val safePrimaryContainer = if (highContrastEnabled) {
+            Color(0xFF102A4C)
+        } else if (scheme.primaryContainer.luminance() > 0.25f) {
+            Color(0xFF1E293B)
+        } else {
+            scheme.primaryContainer
+        }
         val safeSecondaryContainer = if (scheme.secondaryContainer.luminance() > 0.25f) Color(0xFF1E2430) else scheme.secondaryContainer
         val safeTertiaryContainer = if (scheme.tertiaryContainer.luminance() > 0.25f) Color(0xFF172534) else scheme.tertiaryContainer
         val safeErrorContainer = if (scheme.errorContainer.luminance() > 0.25f) Color(0xFF4C1D24) else scheme.errorContainer
@@ -149,20 +166,33 @@ private fun enforceAdaptiveTypographyContrast(scheme: ColorScheme, useDark: Bool
             onTertiaryContainer = Color.White,
             errorContainer = safeErrorContainer,
             onErrorContainer = Color.White,
+            background = if (highContrastEnabled) Color.Black else scheme.background,
             onBackground = Color.White,
+            surface = if (highContrastEnabled) Color(0xFF0A0D14) else scheme.surface,
             onSurface = Color.White,
-            onSurfaceVariant = Color(0xFFF3F6FC)
+            surfaceVariant = if (highContrastEnabled) Color(0xFF171E2E) else scheme.surfaceVariant,
+            onSurfaceVariant = if (highContrastEnabled) Color.White else Color(0xFFF3F6FC),
+            outline = if (highContrastEnabled) Color(0xFFD6E4FF) else scheme.outline,
+            outlineVariant = if (highContrastEnabled) Color(0xFF8FA8D0) else scheme.outlineVariant
         )
     } else {
-        val safeOnPrimary = if (scheme.primary.luminance() > 0.45f) Color.Black else Color.White
+        val safePrimary = if (highContrastEnabled) Color(0xFF1D4ED8) else scheme.primary
+        val safeOnPrimary = if (safePrimary.luminance() > 0.45f) Color.Black else Color.White
         val safeOnSecondary = if (scheme.secondary.luminance() > 0.45f) Color.Black else Color.White
         val safeOnTertiary = if (scheme.tertiary.luminance() > 0.45f) Color.Black else Color.White
         val safeOnError = if (scheme.error.luminance() > 0.45f) Color.Black else Color.White
-        val safePrimaryContainer = if (scheme.primaryContainer.luminance() < 0.55f) Color(0xFFE0ECFF) else scheme.primaryContainer
+        val safePrimaryContainer = if (highContrastEnabled) {
+            Color(0xFFDBEAFE)
+        } else if (scheme.primaryContainer.luminance() < 0.55f) {
+            Color(0xFFE0ECFF)
+        } else {
+            scheme.primaryContainer
+        }
         val safeSecondaryContainer = if (scheme.secondaryContainer.luminance() < 0.55f) Color(0xFFE9EEF7) else scheme.secondaryContainer
         val safeTertiaryContainer = if (scheme.tertiaryContainer.luminance() < 0.55f) Color(0xFFE0F2FE) else scheme.tertiaryContainer
         val safeErrorContainer = if (scheme.errorContainer.luminance() < 0.55f) Color(0xFFFEE2E2) else scheme.errorContainer
         scheme.copy(
+            primary = safePrimary,
             onPrimary = safeOnPrimary,
             onSecondary = safeOnSecondary,
             onTertiary = safeOnTertiary,
@@ -175,9 +205,14 @@ private fun enforceAdaptiveTypographyContrast(scheme: ColorScheme, useDark: Bool
             onTertiaryContainer = Color.Black,
             errorContainer = safeErrorContainer,
             onErrorContainer = Color.Black,
+            background = if (highContrastEnabled) Color.White else scheme.background,
             onBackground = Color.Black,
+            surface = if (highContrastEnabled) Color.White else scheme.surface,
             onSurface = Color.Black,
-            onSurfaceVariant = Color(0xFF14171D)
+            surfaceVariant = if (highContrastEnabled) Color(0xFFE7ECF5) else scheme.surfaceVariant,
+            onSurfaceVariant = if (highContrastEnabled) Color.Black else Color(0xFF14171D),
+            outline = if (highContrastEnabled) Color(0xFF111827) else scheme.outline,
+            outlineVariant = if (highContrastEnabled) Color(0xFF475569) else scheme.outlineVariant
         )
     }
 }

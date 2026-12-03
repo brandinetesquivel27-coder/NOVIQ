@@ -26,6 +26,7 @@ import com.example.core.crash.NoviqCrashGuard
 import com.example.core.icons.LauncherIconManager
 import com.example.core.notifications.StudyNotificationManager
 import com.example.core.wallpapers.NoviqWallpaperDesign
+import com.example.data.auth.resolveGoogleWebClientId
 import com.example.data.model.DailyUsage
 import com.example.data.model.PedagogicalMode
 import com.example.data.model.QuotaUsageMode
@@ -47,6 +48,7 @@ import com.example.data.repository.IconMonochromeStyle
 import com.example.data.repository.PreferencesRepository
 import com.example.data.repository.ProgressRepository
 import com.example.data.repository.QuotaRepository
+import com.example.data.repository.StudyLanguage
 import com.example.data.repository.StudySessionRepository
 import com.example.data.repository.ThemeMode
 import com.example.data.repository.UpdateCheckRepository
@@ -62,6 +64,8 @@ import com.example.ui.components.PreloadedWallpaperCanvas
 import com.example.ui.components.ProgressCalendarCard
 import com.example.ui.components.SoftReliefSurface
 import com.example.ui.components.UsageStatisticsCard
+import com.example.ui.screens.AuthScreen
+import com.example.ui.screens.ChatTutorScreen
 import com.example.ui.screens.NoviqOnboardingScreen
 import com.example.ui.screens.SettingsAboutSheet
 import com.example.ui.screens.SettingsRingtonesSheet
@@ -806,6 +810,133 @@ class ExampleRobolectricTest {
         composeTestRule.onNodeWithTag("onboarding_finish_button").performClick()
         composeTestRule.waitForIdle()
         assertTrue(finished)
+    }
+
+    @Test
+    fun `gemini live 4 voice presets and google client id resolve cleanly`() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val clientId = resolveGoogleWebClientId(context)
+        assertTrue(clientId.isNotBlank())
+        assertTrue(clientId.endsWith(".apps.googleusercontent.com"))
+
+        val apiVoices = GeminiLiveVoice.entries.map { it.apiVoiceName }.toSet()
+        assertEquals(setOf("Kore", "Zephyr", "Puck", "Charon", "Aoede"), apiVoices)
+    }
+
+    @Test
+    fun `high contrast theme scales typography and sets accessible colors`() {
+        var darkBg: Color? = null
+        var lightBg: Color? = null
+        var scaledBodySize = 0f
+
+        composeTestRule.setContent {
+            NoviqTheme(
+                themeMode = ThemeMode.DARK,
+                dynamicColor = false,
+                reduceMotion = true,
+                fontScale = 1.3f,
+                highContrastEnabled = true
+            ) {
+                darkBg = MaterialTheme.colorScheme.background
+                scaledBodySize = MaterialTheme.typography.bodyLarge.fontSize.value
+            }
+            NoviqTheme(
+                themeMode = ThemeMode.LIGHT,
+                dynamicColor = false,
+                reduceMotion = true,
+                fontScale = 1.0f,
+                highContrastEnabled = true
+            ) {
+                lightBg = MaterialTheme.colorScheme.background
+            }
+        }
+
+        composeTestRule.waitForIdle()
+        assertEquals(Color.Black, darkBg)
+        assertEquals(Color.White, lightBg)
+        assertTrue(scaledBodySize > 20f)
+    }
+
+    @Test
+    fun `welcome auth screen renders latam spanish and expanded accessibility controls`() {
+        var highContrastSelected = false
+        var selectedScale = 1.0f
+
+        composeTestRule.setContent {
+            NoviqTheme(themeMode = ThemeMode.DARK, reduceMotion = true) {
+                AuthScreen(
+                    visualVariant = VisualVariant.MINIMAL_GRAPHITE,
+                    iconStyle = IconMonochromeStyle.OSCURO,
+                    reduceMotion = true,
+                    studyLanguage = StudyLanguage.ES_LATAM,
+                    highContrastEnabled = highContrastSelected,
+                    fontScale = selectedScale,
+                    activeAccount = null,
+                    onAuthSuccess = {},
+                    onEnterStudySpace = {},
+                    onToggleHighContrast = { highContrastSelected = it },
+                    onSelectFontScale = { selectedScale = it },
+                    onSignedOut = {}
+                )
+            }
+        }
+
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("welcome_language_row").performScrollTo().assertIsDisplayed()
+        composeTestRule.onNodeWithText("Español (Latinoamérica)", substring = true).assertIsDisplayed()
+        composeTestRule.onNodeWithTag("welcome_accessibility_row").performScrollTo().performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("welcome_accessibility_panel").performScrollTo().assertIsDisplayed()
+        composeTestRule.onNodeWithTag("a11y_high_contrast_switch").performScrollTo().performClick()
+        composeTestRule.onNodeWithTag("a11y_scale_grande").performScrollTo().performClick()
+        composeTestRule.waitForIdle()
+        assertTrue(highContrastSelected)
+        assertEquals(1.15f, selectedScale)
+    }
+
+    @Test
+    fun `chat tutor screen opens pomodoro and quick formula study tools sheet`() {
+        val fakeGateway = object : TutorGateway {
+            override fun streamTutorResponse(request: TutorRequest): Flow<String> = flowOf("Ok")
+            override suspend fun generateVoiceReply(request: TutorRequest): String = "Ok"
+            override suspend fun generateDynamicWelcome(
+                studentName: String,
+                subject: SubjectArea,
+                timePeriod: String
+            ): DynamicWelcomeContent = DynamicWelcomeContent("Hola", "Sub", listOf("Tema 1"))
+        }
+        val tutorVm = TutorViewModel(
+            sessionRepository = StudySessionRepository(db = null, auth = null),
+            quotaRepository = QuotaRepository(db = null, auth = null),
+            progressRepository = ProgressRepository(db = null, auth = null),
+            tutorGateway = fakeGateway,
+            currentUserId = "guest_local_user",
+            initialDisplayName = "Estudiante"
+        )
+
+        composeTestRule.setContent {
+            NoviqTheme(themeMode = ThemeMode.DARK, reduceMotion = true) {
+                ChatTutorScreen(
+                    viewModel = tutorVm,
+                    visualVariant = VisualVariant.SOFT_AURORA,
+                    iconStyle = IconMonochromeStyle.CRISTAL,
+                    voiceProfile = com.example.data.repository.VoiceProfile.SERENA,
+                    voiceSpeechRate = 1.0f,
+                    reduceMotion = true,
+                    onOpenDrawer = {},
+                    onOpenVoiceMode = {}
+                )
+            }
+        }
+
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("open_study_tools_chip").performScrollTo().performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("pomodoro_toggle_button").performScrollTo().assertIsDisplayed()
+        composeTestRule.onNodeWithTag("pomodoro_reset_button").performScrollTo().assertIsDisplayed()
+        composeTestRule.onNodeWithTag("quick_formula_card_0").performScrollTo().performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("chat_input_field").assertIsDisplayed()
     }
 }
 
