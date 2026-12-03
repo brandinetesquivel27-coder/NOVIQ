@@ -32,10 +32,12 @@ class StudySessionRepository(
     private val db: FirebaseFirestore? = null,
     private val auth: FirebaseAuth? = runCatching { Firebase.auth }.getOrNull()
 ) {
-    private val guestProfiles = MutableStateFlow<Map<String, UserProfile>>(emptyMap())
-    private val guestSessions = MutableStateFlow<Map<String, List<StudySession>>>(emptyMap())
-    private val guestMessages = MutableStateFlow<Map<String, List<StudyMessage>>>(emptyMap())
-    private val guestLibrary = MutableStateFlow<Map<String, List<LibraryItem>>>(emptyMap())
+    private companion object {
+        val guestProfiles = MutableStateFlow<Map<String, UserProfile>>(emptyMap())
+        val guestSessions = MutableStateFlow<Map<String, List<StudySession>>>(emptyMap())
+        val guestMessages = MutableStateFlow<Map<String, List<StudyMessage>>>(emptyMap())
+        val guestLibrary = MutableStateFlow<Map<String, List<LibraryItem>>>(emptyMap())
+    }
 
     private fun isGuestOrOffline(userId: String): Boolean {
         val uid = auth?.currentUser?.uid
@@ -131,6 +133,111 @@ class StudySessionRepository(
                 docRef.set(payload).await()
             }
             Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.WRITE, docRef.path)
+            Result.failure(e)
+        }
+    }
+
+    /**
+     * Connects to a pre-existing user profile by UID without overwriting or duplicating it.
+     * If this is the user's first sign-in on Noviq (document does not exist), initializes their
+     * Firestore profile once and migrates any local guest sessions, messages, and library notes.
+     *
+     * @return Result(true) if an existing cloud profile was loaded, Result(false) if newly initialized.
+     */
+    suspend fun connectAuthenticatedAccount(
+        userId: String,
+        googleDisplayName: String,
+        gradeLevel: String = "3° Secundaria",
+        preferredSubject: SubjectArea = SubjectArea.MATEMATICA
+    ): Result<Boolean> {
+        val guestId = "guest_local_user"
+        val guestProfile = guestProfiles.value[guestId]
+        val safeName = googleDisplayName.trim()
+            .ifBlank { guestProfile?.displayName?.takeIf { it != "Estudiante Invitado" }.orEmpty() }
+            .ifBlank { "Estudiante" }
+            .take(60)
+        val safeGrade = (guestProfile?.gradeLevel?.takeIf { it.isNotBlank() } ?: gradeLevel).take(40)
+        val safeSubject = SubjectArea.fromRaw(guestProfile?.preferredSubject ?: preferredSubject.name)
+
+        if (isGuestOrOffline(userId)) {
+            ensureUserProfile(userId, safeName, safeGrade, safeSubject)
+            return Result.success(false)
+        }
+
+        val activeDb = db!!
+        val docRef = activeDb.collection("users").document(userId)
+        return try {
+            val (_, uid) = requireAuthenticatedFirestore(userId)
+            val snapshot = docRef.get().await()
+            if (snapshot.exists()) {
+                // Pre-existing Noviq account: load cloud data cleanly without overwriting or duplicating
+                Result.success(true)
+            } else {
+                // First time in Noviq: create profile once and migrate local guest sessions/library
+                val payload = mapOf(
+                    "userId" to uid,
+                    "displayName" to safeName,
+                    "gradeLevel" to safeGrade,
+                    "preferredSubject" to safeSubject.name,
+                    "createdAt" to FieldValue.serverTimestamp(),
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+                docRef.set(payload).await()
+
+                val localGuestSessions = guestSessions.value[guestId].orEmpty()
+                localGuestSessions.asReversed().forEach { localSession ->
+                    val localMsgs = guestMessages.value["$guestId:${localSession.id}"].orEmpty()
+                    val newSessionId = createSession(
+                        userId = uid,
+                        title = localSession.title,
+                        subject = SubjectArea.fromRaw(localSession.subject),
+                        mode = SessionMode.fromRaw(localSession.mode)
+                    ).getOrNull()
+                    if (!newSessionId.isNullOrBlank()) {
+                        localMsgs.forEach { msg ->
+                            appendMessage(
+                                userId = uid,
+                                sessionId = newSessionId,
+                                sender = MessageSender.fromRaw(msg.sender),
+                                content = msg.content,
+                                pedagogicalMode = PedagogicalMode.fromRaw(msg.pedagogicalMode),
+                                hasImageAttachment = msg.hasImageAttachment
+                            )
+                        }
+                    }
+                }
+
+                val localGuestLibrary = guestLibrary.value[guestId].orEmpty()
+                localGuestLibrary.asReversed().forEach { item ->
+                    saveToLibrary(
+                        userId = uid,
+                        title = item.title,
+                        content = item.content,
+                        subject = SubjectArea.fromRaw(item.subject),
+                        sourceSessionId = ""
+                    )
+                }
+
+                // Clear temporary guest bucket after successful migration
+                val sMap = guestSessions.value.toMutableMap()
+                sMap.remove(guestId)
+                guestSessions.value = sMap
+                val mMap = guestMessages.value.toMutableMap()
+                mMap.keys.filter { it.startsWith("$guestId:") }.forEach { mMap.remove(it) }
+                guestMessages.value = mMap
+                val lMap = guestLibrary.value.toMutableMap()
+                lMap.remove(guestId)
+                guestLibrary.value = lMap
+                val pMap = guestProfiles.value.toMutableMap()
+                pMap.remove(guestId)
+                guestProfiles.value = pMap
+
+                Result.success(false)
+            }
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {

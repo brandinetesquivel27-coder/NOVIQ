@@ -221,29 +221,30 @@ private fun NoviqRootApp() {
     )
 
     val cachedAuth = remember {
-        val prefs = context.getSharedPreferences("noviq_auth_state", Context.MODE_PRIVATE)
-        val uid = prefs.getString("uid", null)
-        if (!uid.isNullOrBlank()) {
+        if (auth?.currentUser != null) {
+            val u = auth.currentUser!!
             ActiveStudentAccount(
-                uid = uid,
-                displayName = prefs.getString("name", "Estudiante") ?: "Estudiante",
-                email = prefs.getString("email", null),
-                photoUrl = prefs.getString("photo", null)
+                uid = u.uid,
+                displayName = u.displayName?.takeIf { it.isNotBlank() } ?: "Estudiante",
+                email = u.email,
+                photoUrl = u.photoUrl?.toString()
             )
-        } else null
+        } else {
+            null
+        }
     }
     var localGoogleAccount by remember { mutableStateOf<ActiveStudentAccount?>(cachedAuth) }
 
     var showLaunchSplash by rememberSaveable { mutableStateOf(true) }
     var isGuestMode by rememberSaveable { mutableStateOf(false) }
     var hasEnteredStudySpace by rememberSaveable {
-        mutableStateOf(auth?.currentUser != null || cachedAuth != null)
+        mutableStateOf(auth?.currentUser != null)
     }
     var showOnboardingGuide by rememberSaveable { mutableStateOf(false) }
     var pendingQuickEntry by rememberSaveable { mutableStateOf<AuthQuickEntry?>(null) }
     var pendingCrashReport by remember { mutableStateOf(NoviqCrashGuard.peekLastCrash(context)) }
 
-    val activeAccount = if (isGuestMode) {
+    val activeAccount = if (isGuestMode && currentUser == null) {
         ActiveStudentAccount(
             uid = "guest_local_user",
             displayName = "Estudiante Invitado",
@@ -296,9 +297,11 @@ private fun NoviqRootApp() {
         }
     }
 
-    LaunchedEffect(currentUser?.uid) {
+    // Root AuthStateListener observer (onAuthStateChanged equivalent):
+    // The instant FirebaseAuth exposes a valid user, close welcome/login and navigate into Noviq.
+    LaunchedEffect(currentUser, preferences.onboardingCompleted) {
         val signedInUser = currentUser
-        if (signedInUser != null && !hasEnteredStudySpace && !isGuestMode) {
+        if (signedInUser != null) {
             val resolvedAccount = ActiveStudentAccount(
                 uid = signedInUser.uid,
                 displayName = signedInUser.displayName?.takeIf { it.isNotBlank() } ?: "Estudiante",
@@ -312,9 +315,14 @@ private fun NoviqRootApp() {
                 .putString("email", resolvedAccount.email)
                 .putString("photo", resolvedAccount.photoUrl)
                 .commit()
-            hasEnteredStudySpace = true
+            isGuestMode = false
+            pendingQuickEntry = null
             showOnboardingGuide = !preferences.onboardingCompleted
+            hasEnteredStudySpace = true
         }
+    }
+
+    LaunchedEffect(Unit) {
         HeyNoviqWakeState.wakeTriggerFlow.collect {
             if (currentUser != null) {
                 hasEnteredStudySpace = true

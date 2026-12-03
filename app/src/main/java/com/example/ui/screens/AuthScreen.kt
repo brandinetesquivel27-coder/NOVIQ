@@ -58,7 +58,9 @@ import androidx.compose.material.icons.rounded.AutoStories
 import androidx.compose.material.icons.rounded.BarChart
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Contrast
+import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.DataUsage
+import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.ExpandLess
 import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.FormatSize
@@ -66,6 +68,7 @@ import androidx.compose.material.icons.rounded.Image
 import androidx.compose.material.icons.rounded.Language
 import androidx.compose.material.icons.rounded.TextFields
 import androidx.compose.material.icons.rounded.Vibration
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -74,6 +77,7 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -99,9 +103,12 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -111,7 +118,9 @@ import androidx.credentials.CredentialManager
 import coil.compose.AsyncImage
 import com.example.R
 import com.example.core.haptics.LocalNoviqHaptics
+import com.example.data.auth.AuthDiagnosticError
 import com.example.data.auth.attemptAutoSignIn
+import com.example.data.auth.findActivity
 import com.example.data.auth.handleGoogleSignInActivityResult
 import com.example.data.auth.onGoogleSignInClicked
 import com.example.data.auth.signOutUser
@@ -176,9 +185,11 @@ fun AuthScreen(
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
+    val clipboard = LocalClipboardManager.current
+    val hostContext = remember(context) { context.findActivity() ?: context }
     val scope = rememberCoroutineScope()
-    val credentialManager = remember(context) {
-        runCatching { CredentialManager.create(context) }.getOrNull()
+    val credentialManager = remember(hostContext) {
+        runCatching { CredentialManager.create(hostContext) }.getOrNull()
     }
     val haptics = LocalNoviqHaptics.current
     val isDark = LocalIsDarkTheme.current
@@ -187,6 +198,8 @@ fun AuthScreen(
     var isCheckingSession by remember { mutableStateOf(activeAccount == null) }
     var isLaunchingGoogleAuth by remember { mutableStateOf(false) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
+    var diagnosticError by remember { mutableStateOf<AuthDiagnosticError?>(null) }
+    var pendingFallbackDiagnostic by remember { mutableStateOf<AuthDiagnosticError?>(null) }
 
     var showLanguagePicker by remember { mutableStateOf(false) }
     var showAccessibilityPanel by remember { mutableStateOf(false) }
@@ -218,6 +231,9 @@ fun AuthScreen(
 
     val completeAuthTransition: (ActiveStudentAccount) -> Unit = { account ->
         scope.launch {
+            errorMessage = null
+            diagnosticError = null
+            pendingFallbackDiagnostic = null
             accountPickerStatus = "Cuenta ${account.displayName} verificada · Iniciando Noviq…"
             if (!reduceMotion && isLaunchingGoogleAuth) {
                 delay(240L)
@@ -231,29 +247,28 @@ fun AuthScreen(
     val fallbackSignInLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.StartIntentSenderForResult()
     ) { result ->
-        if (result.resultCode == Activity.RESULT_OK && result.data != null) {
-            handleGoogleSignInActivityResult(
-                context = context,
-                resultData = result.data,
-                onAuthSuccess = completeAuthTransition,
-                onAuthError = { msg ->
-                    accountPickerStatus = null
-                    isLoading = false
-                    isLaunchingGoogleAuth = false
-                    errorMessage = msg
-                },
-                onAuthCancelled = {
-                    accountPickerStatus = null
-                    isLoading = false
-                    isLaunchingGoogleAuth = false
-                },
-                scope = scope
-            )
-        } else {
-            accountPickerStatus = null
-            isLoading = false
-            isLaunchingGoogleAuth = false
-        }
+        val priorDiag = pendingFallbackDiagnostic
+        pendingFallbackDiagnostic = null
+        handleGoogleSignInActivityResult(
+            context = hostContext,
+            resultCode = result.resultCode,
+            resultData = result.data,
+            priorAttemptDiagnostic = priorDiag,
+            onAuthSuccess = completeAuthTransition,
+            onAuthError = { diag ->
+                accountPickerStatus = null
+                isLoading = false
+                isLaunchingGoogleAuth = false
+                errorMessage = "${diag.code}: ${diag.message}"
+                diagnosticError = diag
+            },
+            onAuthCancelled = {
+                accountPickerStatus = null
+                isLoading = false
+                isLaunchingGoogleAuth = false
+            },
+            scope = scope
+        )
     }
 
     val dynamicTaglines = remember {
@@ -289,13 +304,11 @@ fun AuthScreen(
 
         if (activeAccount == null && !isLoading) {
             attemptAutoSignIn(
-                context = context,
+                context = hostContext,
                 credentialManager = credentialManager,
                 onAuthSuccess = { account ->
                     isCheckingSession = false
-                    if (!isLoading) {
-                        onAuthSuccess(account)
-                    }
+                    completeAuthTransition(account)
                 },
                 onUnauthenticated = {
                     isCheckingSession = false
@@ -1130,18 +1143,21 @@ fun AuthScreen(
                             onClick = {
                                 haptics.confirm()
                                 errorMessage = null
+                                diagnosticError = null
+                                pendingFallbackDiagnostic = null
                                 isLaunchingGoogleAuth = true
                                 accountPickerStatus = "Selecciona tu cuenta de Google para continuar…"
                                 isLoading = true
                                 onGoogleSignInClicked(
-                                    context = context,
+                                    context = hostContext,
                                     credentialManager = credentialManager,
                                     onAuthSuccess = completeAuthTransition,
-                                    onAuthError = { msg ->
+                                    onAuthError = { diag ->
                                         accountPickerStatus = null
                                         isLoading = false
                                         isLaunchingGoogleAuth = false
-                                        errorMessage = msg
+                                        errorMessage = "${diag.code}: ${diag.message}"
+                                        diagnosticError = diag
                                     },
                                     scope = scope,
                                     onAuthCancelled = {
@@ -1149,17 +1165,25 @@ fun AuthScreen(
                                         isLoading = false
                                         isLaunchingGoogleAuth = false
                                     },
-                                    onLaunchFallbackIntent = { pendingIntent ->
+                                    onLaunchFallbackIntent = { pendingIntent, priorDiag ->
+                                        pendingFallbackDiagnostic = priorDiag
                                         runCatching {
                                             fallbackSignInLauncher.launch(
                                                 IntentSenderRequest.Builder(pendingIntent).build()
                                             )
                                         }.onFailure { err ->
+                                            pendingFallbackDiagnostic = null
                                             accountPickerStatus = null
                                             isLoading = false
                                             isLaunchingGoogleAuth = false
-                                            errorMessage = err.localizedMessage
-                                                ?: "No se pudo abrir el selector de cuenta. Usa 'Modo invitado'."
+                                            val diag = AuthDiagnosticError(
+                                                code = "INTENT_SENDER_FAILED",
+                                                title = "No se pudo abrir el selector",
+                                                message = "El selector alternativo de Google no pudo iniciarse en este dispositivo.",
+                                                technicalDetail = err.localizedMessage ?: err.javaClass.simpleName
+                                            )
+                                            errorMessage = "${diag.code}: ${diag.message}"
+                                            diagnosticError = diag
                                         }
                                     }
                                 )
@@ -1197,6 +1221,137 @@ fun AuthScreen(
                     }
                 }
             }
+        }
+
+        diagnosticError?.let { diag ->
+            AlertDialog(
+                onDismissRequest = { diagnosticError = null },
+                icon = {
+                    Icon(
+                        imageVector = Icons.Rounded.ErrorOutline,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.error
+                    )
+                },
+                title = {
+                    Text(
+                        text = diag.title,
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold
+                    )
+                },
+                text = {
+                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Surface(
+                            shape = RoundedCornerShape(10.dp),
+                            color = MaterialTheme.colorScheme.errorContainer
+                        ) {
+                            Text(
+                                text = "Código: ${diag.code}",
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.onErrorContainer,
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                            )
+                        }
+                        Text(
+                            text = diag.message,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        Surface(
+                            shape = RoundedCornerShape(10.dp),
+                            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.65f)
+                        ) {
+                            Text(
+                                text = diag.technicalDetail,
+                                style = MaterialTheme.typography.labelSmall.copy(fontFamily = FontFamily.Monospace),
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.padding(10.dp)
+                            )
+                        }
+                    }
+                },
+                confirmButton = {
+                    Button(
+                        onClick = {
+                            diagnosticError = null
+                            haptics.tap()
+                            errorMessage = null
+                            pendingFallbackDiagnostic = null
+                            isLaunchingGoogleAuth = true
+                            accountPickerStatus = "Reintentando verificación con Google…"
+                            isLoading = true
+                            onGoogleSignInClicked(
+                                context = hostContext,
+                                credentialManager = credentialManager,
+                                onAuthSuccess = completeAuthTransition,
+                                onAuthError = { nextDiag ->
+                                    accountPickerStatus = null
+                                    isLoading = false
+                                    isLaunchingGoogleAuth = false
+                                    errorMessage = "${nextDiag.code}: ${nextDiag.message}"
+                                    diagnosticError = nextDiag
+                                },
+                                scope = scope,
+                                onAuthCancelled = {
+                                    accountPickerStatus = null
+                                    isLoading = false
+                                    isLaunchingGoogleAuth = false
+                                },
+                                onLaunchFallbackIntent = { pendingIntent, prior ->
+                                    pendingFallbackDiagnostic = prior
+                                    runCatching {
+                                        fallbackSignInLauncher.launch(
+                                            IntentSenderRequest.Builder(pendingIntent).build()
+                                        )
+                                    }.onFailure { err ->
+                                        pendingFallbackDiagnostic = null
+                                        accountPickerStatus = null
+                                        isLoading = false
+                                        isLaunchingGoogleAuth = false
+                                        diagnosticError = AuthDiagnosticError(
+                                            code = "INTENT_SENDER_FAILED",
+                                            title = "Error al reintentar selector",
+                                            message = err.localizedMessage ?: "No se pudo abrir el selector de cuentas.",
+                                            technicalDetail = err.javaClass.simpleName
+                                        )
+                                    }
+                                }
+                            )
+                        },
+                        modifier = Modifier.testTag("auth_error_retry_button")
+                    ) {
+                        Text("Reintentar")
+                    }
+                },
+                dismissButton = {
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        TextButton(
+                            onClick = {
+                                clipboard.setText(AnnotatedString(diag.toFormattedDetail()))
+                            }
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.ContentCopy,
+                                contentDescription = null,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Spacer(Modifier.size(4.dp))
+                            Text("Copiar")
+                        }
+                        OutlinedButton(
+                            onClick = {
+                                diagnosticError = null
+                                onEnterAsGuest()
+                            }
+                        ) {
+                            Text("Invitado")
+                        }
+                    }
+                },
+                modifier = Modifier.testTag("auth_error_diagnostic_dialog")
+            )
         }
     }
 }

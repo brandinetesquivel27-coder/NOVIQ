@@ -203,10 +203,13 @@ class TutorViewModel(
 
     init {
         viewModelScope.launch {
-            sessionRepository.ensureUserProfile(
+            val connectResult = sessionRepository.connectAuthenticatedAccount(
                 userId = currentUserId,
-                displayName = initialDisplayName
+                googleDisplayName = initialDisplayName
             )
+            if (currentUserId != "guest_local_user" && connectResult.getOrNull() == false) {
+                progressRepository.migrateGuestProgressToUser(currentUserId)
+            }
         }
         refreshDynamicWelcome()
     }

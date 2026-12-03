@@ -32,7 +32,9 @@ class ProgressRepository(
     private val db: FirebaseFirestore? = null,
     private val auth: FirebaseAuth? = runCatching { Firebase.auth }.getOrNull()
 ) {
-    private val localStatsState = MutableStateFlow<Map<String, List<StudyDayStats>>>(emptyMap())
+    private companion object {
+        val localStatsState = MutableStateFlow<Map<String, List<StudyDayStats>>>(emptyMap())
+    }
 
     private fun isGuestOrOffline(userId: String): Boolean {
         val uid = auth?.currentUser?.uid
@@ -197,6 +199,39 @@ class ProgressRepository(
             handleFirestoreError(e, OperationType.WRITE, docRef.path)
             Result.failure(e)
         }
+    }
+
+    suspend fun migrateGuestProgressToUser(userId: String) {
+        val guestId = "guest_local_user"
+        val guestList = localStatsState.value[guestId].orEmpty()
+        if (guestList.isEmpty() || isGuestOrOffline(userId)) return
+
+        for (day in guestList) {
+            if (day.mathSeconds > 0L) {
+                recordStudyActivity(userId, SubjectArea.MATEMATICA, additionalSeconds = day.mathSeconds)
+            }
+            if (day.scienceSeconds > 0L) {
+                recordStudyActivity(userId, SubjectArea.CIENCIA_TECNOLOGIA, additionalSeconds = day.scienceSeconds)
+            }
+            if (day.physicsSeconds > 0L) {
+                recordStudyActivity(userId, SubjectArea.FISICA, additionalSeconds = day.physicsSeconds)
+            }
+            if (day.communicationSeconds > 0L) {
+                recordStudyActivity(userId, SubjectArea.COMUNICACION, additionalSeconds = day.communicationSeconds)
+            }
+            if (day.messagesCount > 0L || day.voiceTurnsCount > 0L || day.diagramsCreatedCount > 0L) {
+                recordStudyActivity(
+                    userId = userId,
+                    subject = SubjectArea.MATEMATICA,
+                    messagesDelta = day.messagesCount,
+                    voiceTurnsDelta = day.voiceTurnsCount,
+                    diagramsDelta = day.diagramsCreatedCount
+                )
+            }
+        }
+        val map = localStatsState.value.toMutableMap()
+        map.remove(guestId)
+        localStatsState.value = map
     }
 
     fun buildSummary(stats: List<StudyDayStats>): StudyProgressSummary {

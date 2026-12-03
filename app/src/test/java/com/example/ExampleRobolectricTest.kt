@@ -26,6 +26,7 @@ import com.example.core.crash.NoviqCrashGuard
 import com.example.core.icons.LauncherIconManager
 import com.example.core.notifications.StudyNotificationManager
 import com.example.core.wallpapers.NoviqWallpaperDesign
+import com.example.data.auth.AuthDiagnosticError
 import com.example.data.auth.resolveGoogleWebClientId
 import com.example.data.model.DailyUsage
 import com.example.data.model.PedagogicalMode
@@ -937,6 +938,71 @@ class ExampleRobolectricTest {
         composeTestRule.onNodeWithTag("quick_formula_card_0").performScrollTo().performClick()
         composeTestRule.waitForIdle()
         composeTestRule.onNodeWithTag("chat_input_field").assertIsDisplayed()
+    }
+
+    @Test
+    fun `auth diagnostics and guest store share data across instances cleanly`() = runBlocking {
+        val diag = AuthDiagnosticError(
+            code = "GMS_10 (DEVELOPER_ERROR)",
+            title = "Error de Google Sign-In (10)",
+            message = "Falta huella SHA-1 en Firebase.",
+            technicalDetail = "ApiException: 10"
+        )
+        val formatted = diag.toFormattedDetail()
+        assertTrue(formatted.contains("GMS_10 (DEVELOPER_ERROR)"))
+        assertTrue(formatted.contains("Detalle técnico: ApiException: 10"))
+
+        val repoA = StudySessionRepository(db = null, auth = null)
+        val repoB = StudySessionRepository(db = null, auth = null)
+        val guestSessionId = repoA.createSession(
+            userId = "guest_local_user",
+            subject = SubjectArea.MATEMATICA,
+            mode = SessionMode.TEXT,
+            title = "Álgebra Invitado"
+        ).getOrThrow()
+
+        val sessionsFromB = repoB.observeSessions("guest_local_user").first()
+        assertTrue(sessionsFromB.any { it.id == guestSessionId && it.title == "Álgebra Invitado" })
+
+        val connectRes = repoB.connectAuthenticatedAccount(
+            userId = "user_google_123",
+            googleDisplayName = "Ana Pérez"
+        )
+        assertTrue(connectRes.isSuccess)
+        assertEquals(false, connectRes.getOrNull())
+
+        val progressA = ProgressRepository(db = null, auth = null)
+        val progressB = ProgressRepository(db = null, auth = null)
+        progressA.recordStudyActivity(
+            userId = "guest_local_user",
+            subject = SubjectArea.FISICA,
+            additionalSeconds = 45L,
+            messagesDelta = 1L
+        )
+        val guestStatsBeforeMigrate = progressB.observeStudyStats("guest_local_user").first()
+        assertTrue(guestStatsBeforeMigrate.any { it.physicsSeconds >= 45L })
+        progressB.migrateGuestProgressToUser("user_google_123")
+    }
+
+    @Test
+    fun `auth screen displays google sign in and guest entry buttons cleanly`() {
+        composeTestRule.setContent {
+            NoviqTheme(themeMode = ThemeMode.DARK, reduceMotion = true) {
+                AuthScreen(
+                    visualVariant = VisualVariant.MINIMAL_GRAPHITE,
+                    iconStyle = IconMonochromeStyle.OSCURO,
+                    reduceMotion = true,
+                    activeAccount = null,
+                    onAuthSuccess = {},
+                    onEnterStudySpace = {},
+                    onSignedOut = {}
+                )
+            }
+        }
+
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("google_sign_in_button").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("enter_as_guest_button").assertIsDisplayed()
     }
 }
 
