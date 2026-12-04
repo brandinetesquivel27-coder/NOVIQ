@@ -16,8 +16,8 @@ android {
     applicationId = "com.aistudio.noviq.x8k4m2"
     minSdk = 24
     targetSdk = 36
-    versionCode = 19
-    versionName = "17.6.3 Onyx"
+    versionCode = 20
+    versionName = "17.6.4 Onyx"
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
   }
@@ -112,9 +112,9 @@ dependencies {
   implementation(libs.firebase.ai)
   implementation(libs.firebase.firestore)
   implementation(libs.firebase.auth)
-  implementation(libs.androidx.credentials)
-  implementation(libs.androidx.credentials.play.services)
-  implementation(libs.googleid)
+  // implementation(libs.androidx.credentials)
+  // implementation(libs.androidx.credentials.play.services)
+  // implementation(libs.googleid)
   implementation(libs.play.services.auth)
   implementation(libs.firebase.appcheck.recaptcha)
   implementation(libs.firebase.appcheck.debug)

@@ -136,19 +136,19 @@ enum class AutoModelTier(
     val description: String
 ) {
     AUTO_PRO_FLASH(
-        displayName = "Noviq Flash (Automático)",
-        modelId = "gemini-3.8-flash",
-        description = "Modelo principal multimodal para explicaciones paso a paso, fotos y fórmulas."
+        displayName = "Noviq Automático (3.5 Flash Lite)",
+        modelId = "gemini-3.5-flash-lite",
+        description = "Motor Gemini 3.5 Flash Lite disponible para todos, incluido Modo Invitado."
     ),
     AUTO_ECO_LITE(
-        displayName = "Noviq Ligero (Rápido)",
+        displayName = "Noviq Rápido (3.5 Flash Lite)",
         modelId = "gemini-3.5-flash-lite",
-        description = "Respuestas ágiles y menor consumo de cuota (recarga en 1 h 15 min)."
+        description = "Respuestas ágiles con Gemini 3.5 Flash Lite para todos los estudiantes."
     ),
     AUTO_DEEP_REASONING(
-        displayName = "Noviq Profundo (Argon)",
-        modelId = "gemini-4-argon",
-        description = "Razonamiento STEM profundo para problemas complejos (recarga en 2 h 45 min)."
+        displayName = "Razonamiento Profundo (3.8 Flash + Decision)",
+        modelId = "gemini-3.8-flash",
+        description = "Motores Gemini 3.8 Flash y Gemini Decision exclusivos para cuentas verificadas."
     )
 }
 

@@ -1,5 +1,6 @@
 package com.example.ui.components
 
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
@@ -7,6 +8,8 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.slideInVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -22,7 +25,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.ScrollState
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
@@ -33,9 +35,14 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.contentColorFor
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -52,6 +59,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.data.repository.IconMonochromeStyle
@@ -59,6 +67,7 @@ import com.example.data.repository.MotionLevel
 import com.example.data.repository.VisualVariant
 import com.example.ui.theme.LocalIsDarkTheme
 import com.example.ui.theme.LocalLiquidGlassConfig
+import kotlinx.coroutines.delay
 
 /**
  * Clean, GPU-optimized Material 3 3D elevated surface with soft drop shadow,
@@ -88,6 +97,12 @@ fun SoftReliefSurface(
         }
     }
 
+    val specularHighlight = if (isDark) {
+        Color.White.copy(alpha = 0.08f)
+    } else {
+        Color.White.copy(alpha = 0.55f)
+    }
+
     Surface(
         shape = shape,
         color = effectiveColor,
@@ -96,11 +111,68 @@ fun SoftReliefSurface(
         shadowElevation = 0.dp,
         border = BorderStroke(
             width = 1.dp,
-            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = if (isDark) 0.34f else 0.50f)
+            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = if (isDark) 0.36f else 0.52f)
         ),
         modifier = modifier
     ) {
-        Box {
+        Box(
+            modifier = Modifier.drawBehind {
+                val inset = size.width * 0.08f
+                if (size.width > inset * 2f) {
+                    drawLine(
+                        brush = Brush.horizontalGradient(
+                            colors = listOf(Color.Transparent, specularHighlight, Color.Transparent),
+                            startX = inset,
+                            endX = size.width - inset
+                        ),
+                        start = Offset(inset, 1.dp.toPx()),
+                        end = Offset(size.width - inset, 1.dp.toPx()),
+                        strokeWidth = 1.dp.toPx(),
+                        cap = StrokeCap.Round
+                    )
+                }
+            }
+        ) {
+            content()
+        }
+    }
+}
+
+/**
+ * Lightweight, mid-range-friendly staggered entrance animation respecting MotionLevel and reduceMotion.
+ */
+@Composable
+fun SmoothStaggerReveal(
+    delayMillis: Int = 0,
+    reduceMotion: Boolean = false,
+    modifier: Modifier = Modifier,
+    content: @Composable () -> Unit
+) {
+    val glass = LocalLiquidGlassConfig.current
+    val effectiveReduce = reduceMotion || glass.motionLevel == MotionLevel.REDUCED
+    var visible by remember(effectiveReduce) { mutableStateOf(effectiveReduce || delayMillis <= 0) }
+
+    LaunchedEffect(delayMillis, effectiveReduce) {
+        if (!effectiveReduce && !visible) {
+            if (delayMillis > 0) delay(delayMillis.toLong())
+            visible = true
+        }
+    }
+
+    if (effectiveReduce) {
+        Box(modifier = modifier) { content() }
+    } else {
+        AnimatedVisibility(
+            visible = visible,
+            enter = fadeIn(tween(220, easing = FastOutSlowInEasing)) + slideInVertically(
+                initialOffsetY = { (it / 8).coerceAtMost(36) },
+                animationSpec = androidx.compose.animation.core.spring<IntOffset>(
+                    dampingRatio = 0.80f,
+                    stiffness = 460f
+                )
+            ),
+            modifier = modifier
+        ) {
             content()
         }
     }

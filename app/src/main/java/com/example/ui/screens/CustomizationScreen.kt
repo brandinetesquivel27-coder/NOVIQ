@@ -42,6 +42,7 @@ import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material.icons.rounded.Storage
+import androidx.compose.material.icons.rounded.Style
 import androidx.compose.material.icons.rounded.SystemUpdate
 import androidx.compose.material.icons.rounded.Translate
 import androidx.compose.material3.ButtonDefaults
@@ -75,7 +76,6 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.credentials.CredentialManager
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil.compose.AsyncImage
 import com.example.BuildConfig
@@ -120,14 +120,12 @@ fun CustomizationScreen(
     onOpenLibrary: () -> Unit,
     onOpenImages: () -> Unit,
     onOpenProgress: () -> Unit = {},
+    onOpenStudentTools: () -> Unit = {},
     onSignedOut: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    val credentialManager = remember(context) {
-        runCatching { CredentialManager.create(context) }.getOrNull()
-    }
     val haptics = LocalNoviqHaptics.current
 
     val prefs by viewModel.preferences.collectAsStateWithLifecycle()
@@ -202,7 +200,7 @@ fun CustomizationScreen(
         SettingsEntrySpec(
             title = "Apariencia y fuentes",
             subtitle = "Tema ${prefs.themeMode.label}, ícono ${prefs.iconStyle.label}, fuentes y 36 fondos",
-            keywords = "tema oscuro claro fuente tipografia descargar vibracion haptica relieve 3d fondos paisajes arte animales musica universo planetas saturno urano tierra luna jupiter via lactea icono blanco negro noviq v17.6.3 onyx descargar hd",
+            keywords = "tema oscuro claro fuente tipografia descargar vibracion haptica relieve 3d fondos paisajes arte animales musica universo planetas saturno urano tierra luna jupiter via lactea icono blanco negro noviq v17.6.4 onyx descargar hd",
             icon = Icons.Rounded.Palette,
             testTag = "settings_appearance",
             onClick = {
@@ -318,7 +316,7 @@ fun CustomizationScreen(
         SettingsEntrySpec(
             title = "Actualizaciones y Novedades",
             subtitle = "Noviq v${BuildConfig.VERSION_NAME} · Novedades, versión y página web oficial",
-            keywords = "actualizacion version v17.6.3 onyx novedades apk web descargar",
+            keywords = "actualizacion version v17.6.4 onyx novedades apk web descargar",
             icon = Icons.Rounded.SystemUpdate,
             testTag = "settings_updates",
             onClick = { activeSheet = SettingsSheetType.UPDATES }
@@ -541,6 +539,14 @@ fun CustomizationScreen(
                             )
                             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f))
                             SettingsMenuRow(
+                                icon = Icons.Rounded.Style,
+                                title = "Herramientas de estudio",
+                                subtitle = "Resúmenes y esquemas, tareas con recordatorios y fichas",
+                                onClick = onOpenStudentTools,
+                                testTag = "settings_student_tools"
+                            )
+                            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f))
+                            SettingsMenuRow(
                                 icon = Icons.Rounded.EmojiEvents,
                                 title = "Logros y progreso",
                                 subtitle = "Gráficos de tiempo por materia, racha e insignias",
@@ -555,7 +561,6 @@ fun CustomizationScreen(
                     OutlinedButton(
                         onClick = {
                             signOutUser(
-                                credentialManager = credentialManager,
                                 scope = scope,
                                 onSignOutComplete = onSignedOut
                             )

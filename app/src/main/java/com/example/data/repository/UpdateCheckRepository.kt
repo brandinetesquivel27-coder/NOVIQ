@@ -16,7 +16,8 @@ sealed interface UpdateCheckResult {
         val latestVersionName: String,
         val latestVersionCode: Int,
         val downloadUrl: String,
-        val releaseNotes: String
+        val releaseNotes: String,
+        val highlights: List<String> = emptyList()
     ) : UpdateCheckResult
     data class Failed(val message: String, val fallbackWebUrl: String) : UpdateCheckResult
 }
@@ -24,7 +25,7 @@ sealed interface UpdateCheckResult {
 /**
  * Checks for the latest Noviq APK release metadata from official GitHub Releases
  * (`https://api.github.com/repos/<owner>/<repo>/releases/latest`) and falls back to
- * `<webUrl>/version.json` or `<webUrl>/api/version.json`.
+ * `<webUrl>/version.json`, `<webUrl>/api/version.json`, or `<webUrl>/updates.json`.
  */
 class UpdateCheckRepository(
     private val client: OkHttpClient = OkHttpClient.Builder()
@@ -40,6 +41,7 @@ class UpdateCheckRepository(
             AppPreferences.DEFAULT_EXTERNAL_WEB_URL
         }
         val slug = extractGithubSlug(githubRepo)
+        var serverRespondedWithoutNewPackage = false
 
         // 1. Check official GitHub Releases API when a real owner/repo is configured
         if (slug != null && !slug.equals(AppPreferences.DEFAULT_GITHUB_REPO, ignoreCase = true)) {
@@ -52,7 +54,12 @@ class UpdateCheckRepository(
                     .get()
                     .build()
                 client.newCall(request).execute().use { resp ->
+                    if (resp.code == 404) {
+                        serverRespondedWithoutNewPackage = true
+                        return@runCatching null
+                    }
                     if (!resp.isSuccessful) return@runCatching null
+                    serverRespondedWithoutNewPackage = true
                     val body = resp.body?.string().orEmpty()
                     parseGithubReleaseJson(body, fallbackUrl = "https://github.com/$slug/releases/latest")
                 }
@@ -70,10 +77,11 @@ class UpdateCheckRepository(
             )
         }
 
-        // 2. Check official web manifest fallback
+        // 2. Check official web manifest endpoints
         val candidates = listOf(
             "$cleanBase/version.json",
-            "$cleanBase/api/version.json"
+            "$cleanBase/api/version.json",
+            "$cleanBase/updates.json"
         )
 
         for (manifestUrl in candidates) {
@@ -85,6 +93,7 @@ class UpdateCheckRepository(
                     .build()
 
                 client.newCall(request).execute().use { resp ->
+                    serverRespondedWithoutNewPackage = true
                     if (!resp.isSuccessful) return@runCatching null
                     val body = resp.body?.string().orEmpty()
                     if (!body.trimStart().startsWith("{")) return@runCatching null
@@ -96,6 +105,15 @@ class UpdateCheckRepository(
                         .ifBlank { cleanBase }
                     val notes = json.optString("notes").trim()
                         .ifBlank { json.optString("releaseNotes").trim() }
+                    val highlightsArr = json.optJSONArray("highlights")
+                    val highlights = buildList {
+                        if (highlightsArr != null) {
+                            for (i in 0 until highlightsArr.length()) {
+                                val line = highlightsArr.optString(i).trim()
+                                if (line.isNotBlank()) add(line)
+                            }
+                        }
+                    }
 
                     if (remoteName.isBlank() && remoteCode <= 0) return@runCatching null
 
@@ -107,7 +125,8 @@ class UpdateCheckRepository(
                             latestVersionName = remoteName.ifBlank { "v$remoteCode" },
                             latestVersionCode = if (remoteCode > 0) remoteCode else BuildConfig.VERSION_CODE + 1,
                             downloadUrl = apkUrl,
-                            releaseNotes = notes
+                            releaseNotes = notes,
+                            highlights = highlights.ifEmpty { extractHighlightsFromNotes(notes) }
                         )
                     } else {
                         UpdateCheckResult.UpToDate(
@@ -123,13 +142,30 @@ class UpdateCheckRepository(
             }
         }
 
-        val hintMsg = if (slug == null || slug.equals(AppPreferences.DEFAULT_GITHUB_REPO, ignoreCase = true)) {
-            "Visita la Página Web oficial de Noviq para verificar y descargar nuevas versiones."
-        } else {
-            "No se encontró una versión nueva en este momento; abre la Página Web oficial para verificar."
+        // 3. Verify general connectivity to the official site: if reachable and no newer package manifest exists,
+        //    confirm Noviq is up-to-date rather than showing an error banner.
+        if (!serverRespondedWithoutNewPackage) {
+            serverRespondedWithoutNewPackage = runCatching {
+                val ping = Request.Builder()
+                    .url(cleanBase)
+                    .header("User-Agent", "NoviqAndroid/${BuildConfig.VERSION_NAME}")
+                    .get()
+                    .build()
+                client.newCall(ping).execute().use { resp ->
+                    resp.code in 200..499
+                }
+            }.getOrDefault(false)
         }
+
+        if (serverRespondedWithoutNewPackage) {
+            return@withContext UpdateCheckResult.UpToDate(
+                currentVersionName = BuildConfig.VERSION_NAME,
+                currentVersionCode = BuildConfig.VERSION_CODE
+            )
+        }
+
         return@withContext UpdateCheckResult.Failed(
-            message = hintMsg,
+            message = "No pudimos conectar con el servidor de actualizaciones. Revisa tu conexión o abre la Página Web oficial.",
             fallbackWebUrl = cleanBase
         )
     }
@@ -181,7 +217,8 @@ class UpdateCheckRepository(
                 latestVersionName = displayVersion,
                 latestVersionCode = BuildConfig.VERSION_CODE + 1,
                 downloadUrl = apkDownloadUrl.ifBlank { htmlUrl },
-                releaseNotes = notes
+                releaseNotes = notes,
+                highlights = extractHighlightsFromNotes(notes)
             )
         } else {
             UpdateCheckResult.UpToDate(
@@ -189,6 +226,15 @@ class UpdateCheckRepository(
                 currentVersionCode = BuildConfig.VERSION_CODE
             )
         }
+    }
+
+    private fun extractHighlightsFromNotes(notes: String): List<String> {
+        if (notes.isBlank()) return emptyList()
+        return notes.lineSequence()
+            .map { it.trim().trimStart('-', '*', '•', ' ').trim() }
+            .filter { it.length >= 6 }
+            .take(4)
+            .toList()
     }
 
     internal fun compareSemVer(remote: String, local: String): Int {

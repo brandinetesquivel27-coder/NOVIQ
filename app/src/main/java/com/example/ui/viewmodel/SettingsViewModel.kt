@@ -50,6 +50,9 @@ class SettingsViewModel(
     private val userEmail: String?
 ) : ViewModel() {
 
+    val isGuestMode: Boolean
+        get() = currentUserId == "guest_local_user"
+
     val preferences: StateFlow<AppPreferences> = preferencesRepository.preferences
         .stateIn(
             scope = viewModelScope,
@@ -122,11 +125,18 @@ class SettingsViewModel(
     fun checkForUpdates() {
         viewModelScope.launch {
             _updateCheckState.value = UpdateCheckResult.Checking
+            val startedAt = System.currentTimeMillis()
             val prefs = preferences.value
-            _updateCheckState.value = updateCheckRepository.checkForUpdates(
+            val result = updateCheckRepository.checkForUpdates(
                 baseWebUrl = prefs.externalWebUrl,
                 githubRepo = prefs.githubRepo
             )
+            val elapsed = System.currentTimeMillis() - startedAt
+            val remaining = 700L - elapsed
+            if (remaining > 0L) {
+                kotlinx.coroutines.delay(remaining)
+            }
+            _updateCheckState.value = result
         }
     }
 
@@ -278,6 +288,10 @@ class SettingsViewModel(
     }
 
     fun setAssistantEngineMode(mode: AssistantEngineMode) {
+        if (isGuestMode && mode == AssistantEngineMode.DEEP_ARGON) {
+            _saveMessage.value = "Razonamiento Profundo (Gemini 3.8 Flash + Gemini Decision) requiere iniciar sesión con Google."
+            return
+        }
         viewModelScope.launch { preferencesRepository.setAssistantEngineMode(mode) }
     }
 

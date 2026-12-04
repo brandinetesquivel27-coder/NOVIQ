@@ -140,7 +140,7 @@ fun NoviqOnboardingScreen(
                 imageResId = R.drawable.img_guide_progress_streak
             ),
             OnboardingGuidePage(
-                badge = "Noviq v17.6.3 Onyx",
+                badge = "Noviq v17.6.4 Onyx",
                 title = "Todo listo, Noviq está listo para usarse",
                 subtitle = "Hola, $studentName. Tu espacio de estudio ya está configurado con guías interactivas, seguimiento de racha y tutor paso a paso.",
                 highlights = listOf("Todo configurado", "Listo para secundaria", "Estabilidad Android 11+"),

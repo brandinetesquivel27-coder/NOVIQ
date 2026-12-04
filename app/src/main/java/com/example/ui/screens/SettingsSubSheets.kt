@@ -13,7 +13,22 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.IntentSenderRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.content.ContextCompat
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -33,6 +48,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowForward
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Backup
@@ -44,15 +60,19 @@ import androidx.compose.material.icons.rounded.DeleteSweep
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.Language
+import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.RecordVoiceOver
 import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.RocketLaunch
 import androidx.compose.material.icons.rounded.Save
 import androidx.compose.material.icons.rounded.Subtitles
 import androidx.compose.material.icons.rounded.UploadFile
+import androidx.compose.material.icons.rounded.Verified
+import androidx.compose.material.icons.rounded.WifiOff
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -79,8 +99,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -106,6 +130,7 @@ import com.example.data.repository.StudyLanguage
 import com.example.data.repository.UpdateCheckResult
 import com.example.data.repository.VisualVariant
 import com.example.data.repository.VoiceProfile
+import com.example.ui.components.ExpressiveWavyLinearProgressBar
 import com.example.ui.components.GitHubLogoMark
 import com.example.ui.components.HorizontalScrollFadeRow
 import com.example.ui.components.NoviqLogoBadge
@@ -215,7 +240,8 @@ fun SettingsAssistantVoicesSheet(
             color = MaterialTheme.colorScheme.primary
         )
         AssistantEngineMode.entries.forEach { mode ->
-            val selected = prefs.assistantEngineMode == mode
+            val isLockedGuestDeep = viewModel.isGuestMode && mode == AssistantEngineMode.DEEP_ARGON
+            val selected = !isLockedGuestDeep && prefs.assistantEngineMode == mode
             val fg = if (selected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface
             Surface(
                 shape = RoundedCornerShape(14.dp),
@@ -233,9 +259,19 @@ fun SettingsAssistantVoicesSheet(
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
                         Text(mode.label, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, color = fg)
-                        Text(mode.subtitle, style = MaterialTheme.typography.bodySmall, color = fg.copy(alpha = 0.85f))
+                        Text(
+                            text = if (isLockedGuestDeep) {
+                                "Bloqueado en Modo Invitado · Inicia sesión con Google para activar Gemini 3.8 Flash + Gemini Decision"
+                            } else {
+                                mode.subtitle
+                            },
+                            style = MaterialTheme.typography.bodySmall,
+                            color = fg.copy(alpha = 0.85f)
+                        )
                     }
-                    if (selected) {
+                    if (isLockedGuestDeep) {
+                        Icon(Icons.Rounded.Lock, contentDescription = "Requiere cuenta Google", tint = MaterialTheme.colorScheme.outline)
+                    } else if (selected) {
                         Icon(Icons.Rounded.CheckCircle, contentDescription = "Activo", tint = MaterialTheme.colorScheme.primary)
                     }
                 }
@@ -683,15 +719,15 @@ fun SettingsLimitsSheet(todayUsage: DailyUsage) {
                     color = MaterialTheme.colorScheme.primary
                 )
                 Text(
-                    text = "• Modo Rápido (Lite y Voz): recarga en 1 hora con 15 minutos (-2% por turno).",
+                    text = "• Modo Rápido (Gemini 3.5 Flash Lite y Voz): recarga en 1 hora con 15 minutos (-2% por turno).",
                     style = MaterialTheme.typography.bodySmall
                 )
                 Text(
-                    text = "• Modo Automático (Flash): espera 1 hora con 40 minutos (-3% por turno).",
+                    text = "• Modo Automático (Gemini 3.5 Flash Lite): espera 1 hora con 40 minutos (-3% por turno).",
                     style = MaterialTheme.typography.bodySmall
                 )
                 Text(
-                    text = "• Modo Profundo (Argon / IA Imagen): espera 2 horas con 45 minutos (-5% por turno).",
+                    text = "• Modo Profundo (Gemini 3.8 Flash + Gemini Decision / IA Imagen): espera 2 horas con 45 minutos (-5% por turno).",
                     style = MaterialTheme.typography.bodySmall
                 )
             }
@@ -1148,14 +1184,32 @@ fun SettingsUpdatesSheet(
     viewModel: SettingsViewModel
 ) {
     val uriHandler = LocalUriHandler.current
+    val reduceMotion = prefs.reduceMotion
 
     val releaseHighlights = remember {
         listOf(
+            "Resúmenes, Tareas y Glosario con Fichas" to "Convierte tus apuntes en esquemas rápidos, organiza entregas y repasa con fichas interactivas.",
             "Pizarra interactiva por materia" to "Gráficas de funciones, pirámides 3D, célula, átomos, vectores cinemáticos y organizadores.",
             "Calendario personalizable y guía de inicio" to "Seguimiento diario de racha por mes y año más transición interactiva de bienvenida.",
             "Tonos de Noviq con reproductor adaptativo" to "10 tonos descargables encabezados por Over The Horizon (BASSCUBE) con ondas al color de la portada.",
             "Estabilidad Android 11+ y Modo invitado" to "Protección de arranque NoviqCrashGuard y funcionamiento fluido sin cuentas bloqueantes."
         )
+    }
+
+    val heroSweep = if (reduceMotion) {
+        0.35f
+    } else {
+        val transition = rememberInfiniteTransition(label = "updates_hero_sweep")
+        val anim by transition.animateFloat(
+            initialValue = 0f,
+            targetValue = 1f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(4200, easing = LinearEasing),
+                repeatMode = RepeatMode.Restart
+            ),
+            label = "hero_sweep_phase"
+        )
+        anim
     }
 
     Column(
@@ -1173,11 +1227,11 @@ fun SettingsUpdatesSheet(
             modifier = Modifier.align(Alignment.Start)
         )
 
-        // Hero Banner Onyx v17.6.2
+        // Hero Banner Onyx v17.6.4
         Surface(
             shape = RoundedCornerShape(22.dp),
             color = Color.Transparent,
-            border = BorderStroke(1.dp, Color(0xFF818CF8).copy(alpha = 0.35f)),
+            border = BorderStroke(1.dp, Color(0xFF818CF8).copy(alpha = 0.42f)),
             modifier = Modifier
                 .fillMaxWidth()
                 .testTag("updates_onyx_hero_banner")
@@ -1191,7 +1245,9 @@ fun SettingsUpdatesSheet(
                                 Color(0xFF090D18),
                                 Color(0xFF151C36),
                                 Color(0xFF1E293B)
-                            )
+                            ),
+                            start = Offset(heroSweep * 240f, 0f),
+                            end = Offset(720f + heroSweep * 240f, 360f)
                         )
                     )
                     .padding(16.dp)
@@ -1210,6 +1266,8 @@ fun SettingsUpdatesSheet(
                             NoviqLogoBadge(
                                 variant = VisualVariant.SOFT_AURORA,
                                 iconStyle = IconMonochromeStyle.OSCURO,
+                                isSelected = updateState is UpdateCheckResult.Checking || updateState is UpdateCheckResult.UpdateAvailable,
+                                reduceMotion = reduceMotion,
                                 size = 46.dp,
                                 cornerRadius = 14.dp
                             )
@@ -1231,15 +1289,19 @@ fun SettingsUpdatesSheet(
                         }
 
                         val statusChipText = when (updateState) {
-                            UpdateCheckResult.Checking -> "Verificando…"
-                            is UpdateCheckResult.UpToDate -> "Al día"
-                            is UpdateCheckResult.UpdateAvailable -> "Nueva"
-                            else -> "v17.6.3"
+                            UpdateCheckResult.Checking -> "Buscando…"
+                            is UpdateCheckResult.UpToDate -> "Actualizado"
+                            is UpdateCheckResult.UpdateAvailable -> "Nueva versión"
+                            else -> "v17.6.4"
                         }
                         Surface(
                             shape = RoundedCornerShape(50),
-                            color = Color(0xFF312E81).copy(alpha = 0.85f),
-                            border = BorderStroke(0.75.dp, Color(0xFF818CF8).copy(alpha = 0.6f))
+                            color = when (updateState) {
+                                is UpdateCheckResult.UpdateAvailable -> Color(0xFF4F46E5)
+                                is UpdateCheckResult.UpToDate -> Color(0xFF065F46)
+                                else -> Color(0xFF312E81).copy(alpha = 0.85f)
+                            },
+                            border = BorderStroke(0.75.dp, Color(0xFF818CF8).copy(alpha = 0.65f))
                         ) {
                             Text(
                                 text = statusChipText,
@@ -1251,12 +1313,132 @@ fun SettingsUpdatesSheet(
                         }
                     }
                     Text(
-                        text = "Estabilidad reforzada, pizarra interactiva por asignatura, refuerzo guiado con diagnóstico de errores y Fondos Noviq en alta definición.",
+                        text = "Estabilidad reforzada, herramientas estudiantiles (resúmenes, tareas y fichas), pizarra interactiva y Fondos Noviq en alta definición.",
                         style = MaterialTheme.typography.bodySmall,
                         color = Color(0xFFE2E8F0)
                     )
                 }
             }
+        }
+
+        // Fluid Animated Update Status & Release Theme Showcase
+        AnimatedContent(
+            targetState = updateState,
+            transitionSpec = {
+                if (reduceMotion) {
+                    fadeIn(tween(0)) togetherWith fadeOut(tween(0))
+                } else {
+                    (fadeIn(tween(300)) + scaleIn(
+                        initialScale = 0.94f,
+                        animationSpec = spring(dampingRatio = 0.78f, stiffness = Spring.StiffnessMediumLow)
+                    )) togetherWith fadeOut(tween(180))
+                }
+            },
+            label = "update_state_animated_panel",
+            modifier = Modifier.fillMaxWidth()
+        ) { state ->
+            when (state) {
+                UpdateCheckResult.Idle -> Unit
+
+                UpdateCheckResult.Checking -> {
+                    UpdateCheckingRadarCard(reduceMotion = reduceMotion)
+                }
+
+                is UpdateCheckResult.UpToDate -> {
+                    UpdateUpToDateCard(
+                        versionName = state.currentVersionName,
+                        reduceMotion = reduceMotion
+                    )
+                }
+
+                is UpdateCheckResult.UpdateAvailable -> {
+                    UpdateAvailableThemedCard(
+                        update = state,
+                        reduceMotion = reduceMotion,
+                        onDownload = {
+                            runCatching { uriHandler.openUri(state.downloadUrl) }
+                        },
+                        onOpenWeb = {
+                            runCatching { uriHandler.openUri(AppPreferences.DEFAULT_EXTERNAL_WEB_URL) }
+                        }
+                    )
+                }
+
+                is UpdateCheckResult.Failed -> {
+                    SoftReliefSurface(
+                        shape = RoundedCornerShape(18.dp),
+                        containerColor = MaterialTheme.colorScheme.surfaceVariant,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("update_status_failed")
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(14.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.WifiOff,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                                Text(
+                                    text = state.message,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    modifier = Modifier.weight(1f)
+                                )
+                            }
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                OutlinedButton(
+                                    onClick = { viewModel.checkForUpdates() },
+                                    shape = RoundedCornerShape(12.dp)
+                                ) {
+                                    Icon(Icons.Rounded.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
+                                    Spacer(Modifier.width(6.dp))
+                                    Text("Reintentar")
+                                }
+                                TextButton(onClick = { runCatching { uriHandler.openUri(state.fallbackWebUrl) } }) {
+                                    Icon(Icons.Rounded.OpenInNew, contentDescription = null, modifier = Modifier.size(16.dp))
+                                    Spacer(Modifier.width(4.dp))
+                                    Text("Página Web oficial")
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        Button(
+            onClick = { viewModel.checkForUpdates() },
+            enabled = updateState !is UpdateCheckResult.Checking,
+            shape = RoundedCornerShape(16.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(48.dp)
+                .testTag("check_updates_button")
+        ) {
+            if (updateState is UpdateCheckResult.Checking) {
+                CircularProgressIndicator(
+                    modifier = Modifier.size(18.dp),
+                    strokeWidth = 2.dp,
+                    color = MaterialTheme.colorScheme.onPrimary
+                )
+            } else {
+                Icon(Icons.Rounded.Refresh, contentDescription = null, modifier = Modifier.size(18.dp))
+            }
+            Spacer(Modifier.width(8.dp))
+            Text(
+                text = if (updateState is UpdateCheckResult.Checking) {
+                    "Verificando paquetes…"
+                } else {
+                    "Buscar actualización ahora"
+                },
+                fontWeight = FontWeight.SemiBold
+            )
         }
 
         // Release Highlights Card
@@ -1299,61 +1481,6 @@ fun SettingsUpdatesSheet(
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
-                        }
-                    }
-                }
-            }
-        }
-
-        Button(
-            onClick = { viewModel.checkForUpdates() },
-            enabled = updateState !is UpdateCheckResult.Checking,
-            shape = RoundedCornerShape(14.dp),
-            modifier = Modifier.fillMaxWidth().testTag("check_updates_button")
-        ) {
-            if (updateState is UpdateCheckResult.Checking) {
-                CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp, color = MaterialTheme.colorScheme.onPrimary)
-            } else {
-                Icon(Icons.Rounded.Refresh, contentDescription = null, modifier = Modifier.size(18.dp))
-            }
-            Spacer(Modifier.width(8.dp))
-            Text("Buscar actualización ahora")
-        }
-
-        when (updateState) {
-            UpdateCheckResult.Idle, UpdateCheckResult.Checking -> Unit
-            is UpdateCheckResult.UpToDate -> {
-                Surface(shape = RoundedCornerShape(14.dp), color = MaterialTheme.colorScheme.primaryContainer, modifier = Modifier.fillMaxWidth()) {
-                    Text(
-                        text = "Tienes la última versión instalada (v${updateState.currentVersionName}).",
-                        style = MaterialTheme.typography.bodySmall,
-                        modifier = Modifier.padding(12.dp)
-                    )
-                }
-            }
-            is UpdateCheckResult.UpdateAvailable -> {
-                Surface(shape = RoundedCornerShape(14.dp), color = MaterialTheme.colorScheme.tertiaryContainer, modifier = Modifier.fillMaxWidth()) {
-                    Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Text("Nueva versión disponible: ${updateState.latestVersionName}", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
-                        if (updateState.releaseNotes.isNotBlank()) {
-                            Text(updateState.releaseNotes, style = MaterialTheme.typography.bodySmall)
-                        }
-                        TextButton(onClick = { runCatching { uriHandler.openUri(updateState.downloadUrl) } }) {
-                            Icon(Icons.Rounded.Download, contentDescription = null, modifier = Modifier.size(16.dp))
-                            Spacer(Modifier.width(4.dp))
-                            Text("Descargar APK oficial")
-                        }
-                    }
-                }
-            }
-            is UpdateCheckResult.Failed -> {
-                Surface(shape = RoundedCornerShape(14.dp), color = MaterialTheme.colorScheme.surfaceVariant, modifier = Modifier.fillMaxWidth()) {
-                    Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Text(updateState.message, style = MaterialTheme.typography.bodySmall)
-                        TextButton(onClick = { runCatching { uriHandler.openUri(AppPreferences.DEFAULT_EXTERNAL_WEB_URL) } }) {
-                            Icon(Icons.Rounded.OpenInNew, contentDescription = null, modifier = Modifier.size(16.dp))
-                            Spacer(Modifier.width(4.dp))
-                            Text("Abrir Página Web oficial")
                         }
                     }
                 }
@@ -1415,6 +1542,353 @@ fun SettingsUpdatesSheet(
             }
         }
         Spacer(Modifier.height(16.dp))
+    }
+}
+
+@Composable
+private fun UpdateCheckingRadarCard(reduceMotion: Boolean) {
+    val angle = if (reduceMotion) {
+        45f
+    } else {
+        val transition = rememberInfiniteTransition(label = "update_radar_spin")
+        val value by transition.animateFloat(
+            initialValue = 0f,
+            targetValue = 360f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(1400, easing = LinearEasing),
+                repeatMode = RepeatMode.Restart
+            ),
+            label = "radar_angle"
+        )
+        value
+    }
+    val pulse = if (reduceMotion) {
+        0.5f
+    } else {
+        val transition = rememberInfiniteTransition(label = "update_radar_pulse")
+        val value by transition.animateFloat(
+            initialValue = 0.2f,
+            targetValue = 1f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(900, easing = FastOutSlowInEasing),
+                repeatMode = RepeatMode.Reverse
+            ),
+            label = "radar_pulse"
+        )
+        value
+    }
+    val primary = MaterialTheme.colorScheme.primary
+    val tertiary = MaterialTheme.colorScheme.tertiary
+
+    SoftReliefSurface(
+        shape = RoundedCornerShape(20.dp),
+        containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.42f),
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("update_status_checking")
+    ) {
+        Column(
+            modifier = Modifier.padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(14.dp)
+            ) {
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier.size(48.dp)
+                ) {
+                    Canvas(modifier = Modifier.size(48.dp)) {
+                        val r = size.minDimension / 2f
+                        drawCircle(
+                            color = primary.copy(alpha = 0.16f + pulse * 0.14f),
+                            radius = r * (0.68f + pulse * 0.24f)
+                        )
+                        drawArc(
+                            brush = Brush.sweepGradient(
+                                colors = listOf(Color.Transparent, primary, tertiary, Color.Transparent)
+                            ),
+                            startAngle = angle,
+                            sweepAngle = 220f,
+                            useCenter = false,
+                            topLeft = Offset(3.dp.toPx(), 3.dp.toPx()),
+                            size = Size(size.width - 6.dp.toPx(), size.height - 6.dp.toPx()),
+                            style = Stroke(width = 3.2.dp.toPx(), cap = StrokeCap.Round)
+                        )
+                    }
+                    Icon(
+                        imageVector = Icons.Rounded.AutoAwesome,
+                        contentDescription = null,
+                        tint = primary,
+                        modifier = Modifier.size(20.dp)
+                    )
+                }
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "Buscando paquetes nuevos…",
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Text(
+                        text = "Comprobando lanzamientos y manifiestos de versión de Noviq",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+            ExpressiveWavyLinearProgressBar(
+                progress = 0.72f,
+                animateWave = true,
+                reduceMotion = reduceMotion,
+                height = 12.dp
+            )
+        }
+    }
+}
+
+@Composable
+private fun UpdateUpToDateCard(
+    versionName: String,
+    reduceMotion: Boolean
+) {
+    val glow = if (reduceMotion) {
+        0.5f
+    } else {
+        val transition = rememberInfiniteTransition(label = "uptodate_glow")
+        val value by transition.animateFloat(
+            initialValue = 0.25f,
+            targetValue = 0.85f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(1800, easing = FastOutSlowInEasing),
+                repeatMode = RepeatMode.Reverse
+            ),
+            label = "uptodate_glow_alpha"
+        )
+        value
+    }
+
+    Surface(
+        shape = RoundedCornerShape(20.dp),
+        color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.72f),
+        border = BorderStroke(1.2.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.35f + glow * 0.25f)),
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("update_status_uptodate")
+    ) {
+        Row(
+            modifier = Modifier.padding(16.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(14.dp)
+        ) {
+            Surface(
+                shape = CircleShape,
+                color = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.size(46.dp)
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Icon(
+                        imageVector = Icons.Rounded.Verified,
+                        contentDescription = "Actualizado",
+                        tint = MaterialTheme.colorScheme.onPrimary,
+                        modifier = Modifier.size(24.dp)
+                    )
+                }
+            }
+            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                Text(
+                    text = "Tu Novik está actualizado",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.ExtraBold,
+                    color = MaterialTheme.colorScheme.onPrimaryContainer
+                )
+                Text(
+                    text = "Versión instalada: v$versionName · No hay actualizaciones ni nuevos paquetes publicados por ahora.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.88f)
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun UpdateAvailableThemedCard(
+    update: UpdateCheckResult.UpdateAvailable,
+    reduceMotion: Boolean,
+    onDownload: () -> Unit,
+    onOpenWeb: () -> Unit
+) {
+    val sweep = if (reduceMotion) {
+        0.4f
+    } else {
+        val transition = rememberInfiniteTransition(label = "new_update_shimmer")
+        val value by transition.animateFloat(
+            initialValue = 0f,
+            targetValue = 1f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(2600, easing = LinearEasing),
+                repeatMode = RepeatMode.Restart
+            ),
+            label = "new_update_sweep"
+        )
+        value
+    }
+
+    Surface(
+        shape = RoundedCornerShape(22.dp),
+        color = Color.Transparent,
+        border = BorderStroke(
+            width = 1.5.dp,
+            brush = Brush.linearGradient(
+                colors = listOf(Color(0xFF38BDF8), Color(0xFF818CF8), Color(0xFFC084FC)),
+                start = Offset(sweep * 200f, 0f),
+                end = Offset(480f + sweep * 200f, 260f)
+            )
+        ),
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("update_available_themed_card")
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(
+                    Brush.linearGradient(
+                        colors = listOf(
+                            Color(0xFF0F172A),
+                            Color(0xFF1E1B4B),
+                            Color(0xFF312E81)
+                        )
+                    )
+                )
+                .padding(16.dp)
+        ) {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Surface(
+                        shape = RoundedCornerShape(14.dp),
+                        color = Color(0xFF38BDF8).copy(alpha = 0.18f),
+                        border = BorderStroke(1.dp, Color(0xFF38BDF8).copy(alpha = 0.5f)),
+                        modifier = Modifier.size(46.dp)
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                imageVector = Icons.Rounded.RocketLaunch,
+                                contentDescription = null,
+                                tint = Color(0xFF7DD3FC),
+                                modifier = Modifier.size(24.dp)
+                            )
+                        }
+                    }
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "¡Nueva actualización de Novik!",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.ExtraBold,
+                            color = Color.White
+                        )
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Text(
+                                text = "v${BuildConfig.VERSION_NAME}",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = Color(0xFFCBD5E1)
+                            )
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Rounded.ArrowForward,
+                                contentDescription = null,
+                                tint = Color(0xFF7DD3FC),
+                                modifier = Modifier.size(14.dp)
+                            )
+                            Surface(
+                                shape = RoundedCornerShape(50),
+                                color = Color(0xFF4F46E5)
+                            ) {
+                                Text(
+                                    text = update.latestVersionName,
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontWeight = FontWeight.Bold,
+                                    color = Color.White,
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
+                                )
+                            }
+                        }
+                    }
+                }
+
+                if (update.highlights.isNotEmpty()) {
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text(
+                            text = "Lo nuevo en este lanzamiento",
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.Bold,
+                            color = Color(0xFFA5B4FC)
+                        )
+                        update.highlights.forEach { item ->
+                            Row(
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalAlignment = Alignment.Top
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.AutoAwesome,
+                                    contentDescription = null,
+                                    tint = Color(0xFF38BDF8),
+                                    modifier = Modifier.padding(top = 2.dp).size(14.dp)
+                                )
+                                Text(
+                                    text = item,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = Color(0xFFE2E8F0)
+                                )
+                            }
+                        }
+                    }
+                } else if (update.releaseNotes.isNotBlank()) {
+                    Text(
+                        text = update.releaseNotes,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = Color(0xFFE2E8F0)
+                    )
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Button(
+                        onClick = onDownload,
+                        shape = RoundedCornerShape(14.dp),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = Color(0xFF38BDF8),
+                            contentColor = Color(0xFF061224)
+                        ),
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(48.dp)
+                            .testTag("download_new_update_button")
+                    ) {
+                        Icon(Icons.Rounded.Download, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("Descargar e instalar", fontWeight = FontWeight.Bold)
+                    }
+                    OutlinedButton(
+                        onClick = onOpenWeb,
+                        shape = RoundedCornerShape(14.dp),
+                        border = BorderStroke(1.dp, Color(0xFF818CF8).copy(alpha = 0.7f)),
+                        colors = ButtonDefaults.outlinedButtonColors(contentColor = Color.White),
+                        modifier = Modifier.height(48.dp)
+                    ) {
+                        Icon(Icons.Rounded.OpenInNew, contentDescription = "Ver detalles en web", modifier = Modifier.size(18.dp))
+                    }
+                }
+            }
+        }
     }
 }
 

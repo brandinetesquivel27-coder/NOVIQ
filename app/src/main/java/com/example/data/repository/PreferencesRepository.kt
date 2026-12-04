@@ -65,9 +65,9 @@ enum class AnimationSpeed(val label: String, val durationMultiplier: Float) {
 }
 
 enum class AssistantEngineMode(val label: String, val subtitle: String) {
-    FAST_LITE("Rápido (Lite)", "Predeterminado: respuestas inmediatas con Flash-Lite"),
-    AUTO_REASONING("Automático", "Equilibra Flash y razonamiento Argon según el tema"),
-    DEEP_ARGON("Profundo (Argon)", "Máximo análisis paso a paso para ejercicios complejos");
+    FAST_LITE("Rápido (Flash Lite)", "Motor Gemini 3.5 Flash Lite · Disponible para todos e Invitado"),
+    AUTO_REASONING("Automático (Flash Lite)", "Motor Gemini 3.5 Flash Lite · Disponible para todos e Invitado"),
+    DEEP_ARGON("Razonamiento Profundo", "Exclusivo con cuenta · Gemini 3.8 Flash + Gemini Decision");
 
     companion object {
         fun fromRaw(raw: String?): AssistantEngineMode =

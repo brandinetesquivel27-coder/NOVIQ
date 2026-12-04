@@ -56,14 +56,19 @@ class TutorViewModel(
     private val initialDisplayName: String
 ) : ViewModel() {
 
+    val isGuestMode: Boolean = currentUserId == "guest_local_user"
+
     private val _selectedSubject = MutableStateFlow(SubjectArea.MATEMATICA)
     val selectedSubject: StateFlow<SubjectArea> = _selectedSubject.asStateFlow()
 
     private val _selectedPedagogicalMode = MutableStateFlow(PedagogicalMode.STEP_BY_STEP)
     val selectedPedagogicalMode: StateFlow<PedagogicalMode> = _selectedPedagogicalMode.asStateFlow()
 
-    private val _deepReasoningEnabled = MutableStateFlow(false)
+    private val _deepReasoningEnabled = MutableStateFlow(!isGuestMode)
     val deepReasoningEnabled: StateFlow<Boolean> = _deepReasoningEnabled.asStateFlow()
+
+    private val _guestDeepReasoningNotice = MutableStateFlow<String?>(null)
+    val guestDeepReasoningNotice: StateFlow<String?> = _guestDeepReasoningNotice.asStateFlow()
 
     private val _activeSessionId = MutableStateFlow<String?>(null)
     val activeSessionId: StateFlow<String?> = _activeSessionId.asStateFlow()
@@ -101,14 +106,31 @@ class TutorViewModel(
     private var lastFailedAttempt: FailedChatAttempt? = null
 
     @Volatile
-    private var currentEngineMode = com.example.data.repository.AssistantEngineMode.FAST_LITE
+    private var currentEngineMode = if (isGuestMode) {
+        com.example.data.repository.AssistantEngineMode.FAST_LITE
+    } else {
+        com.example.data.repository.AssistantEngineMode.DEEP_ARGON
+    }
     @Volatile
     private var currentStudyLanguage = com.example.data.repository.StudyLanguage.ES_LATAM
     @Volatile
     private var currentIncludeSources = true
 
     fun syncPreferences(prefs: com.example.data.repository.AppPreferences) {
-        currentEngineMode = prefs.assistantEngineMode
+        val wasDeepArgon = currentEngineMode == com.example.data.repository.AssistantEngineMode.DEEP_ARGON
+        if (isGuestMode) {
+            _deepReasoningEnabled.value = false
+            currentEngineMode = if (prefs.assistantEngineMode == com.example.data.repository.AssistantEngineMode.DEEP_ARGON) {
+                com.example.data.repository.AssistantEngineMode.FAST_LITE
+            } else {
+                prefs.assistantEngineMode
+            }
+        } else {
+            currentEngineMode = prefs.assistantEngineMode
+            if (!wasDeepArgon && prefs.assistantEngineMode == com.example.data.repository.AssistantEngineMode.DEEP_ARGON) {
+                _deepReasoningEnabled.value = true
+            }
+        }
         currentStudyLanguage = prefs.studyLanguage
         currentIncludeSources = prefs.showSourcesAndLinks
     }
@@ -251,7 +273,17 @@ class TutorViewModel(
     }
 
     fun toggleDeepReasoning() {
+        if (isGuestMode) {
+            _deepReasoningEnabled.value = false
+            _guestDeepReasoningNotice.value =
+                "El modo Razonamiento Profundo (Gemini 3.8 Flash + Gemini Decision) está bloqueado en Modo Invitado. Inicia sesión con Google para desbloquearlo y activarlo automáticamente."
+            return
+        }
         _deepReasoningEnabled.value = !_deepReasoningEnabled.value
+    }
+
+    fun dismissGuestDeepReasoningNotice() {
+        _guestDeepReasoningNotice.value = null
     }
 
     fun selectSession(session: StudySession) {
@@ -369,7 +401,13 @@ class TutorViewModel(
         val imageToSend = _attachedImage.value
         if ((prompt.isEmpty() && imageToSend == null) || _isSending.value) return
 
-        val quotaMode = DailyUsage.modeFromEngine(currentEngineMode.name, _deepReasoningEnabled.value)
+        val effectiveDeepReasoning = !isGuestMode && _deepReasoningEnabled.value
+        val effectiveEngine = if (isGuestMode && currentEngineMode == com.example.data.repository.AssistantEngineMode.DEEP_ARGON) {
+            com.example.data.repository.AssistantEngineMode.FAST_LITE
+        } else {
+            currentEngineMode
+        }
+        val quotaMode = DailyUsage.modeFromEngine(effectiveEngine.name, effectiveDeepReasoning)
         val currentUsage = todayUsage.value
         if (!currentUsage.isModeAvailable(quotaMode)) {
             _limitReachedNotice.value = currentUsage.friendlyLimitMessageFor(quotaMode)
@@ -430,12 +468,12 @@ class TutorViewModel(
                 }
                 _pendingUserMessage.value = null
 
-                // 3. Stream Noviq's pedagogical response respecting Fast Lite vs Auto Reasoning vs Deep Argon
+                // 3. Stream Noviq's pedagogical response respecting Guest Lock (3.5 Flash Lite) vs Deep Reasoning (3.8 Flash + Gemini Decision)
                 val preferredTier = when {
-                    _deepReasoningEnabled.value && currentUsage.isModeAvailable(com.example.data.model.QuotaUsageMode.DEEP) -> AutoModelTier.AUTO_DEEP_REASONING
-                    currentEngineMode == com.example.data.repository.AssistantEngineMode.FAST_LITE -> AutoModelTier.AUTO_ECO_LITE
-                    currentEngineMode == com.example.data.repository.AssistantEngineMode.DEEP_ARGON && currentUsage.generalUsageRatio() < 0.90f -> AutoModelTier.AUTO_DEEP_REASONING
-                    else -> currentUsage.recommendedTextTier
+                    isGuestMode -> AutoModelTier.AUTO_ECO_LITE
+                    effectiveDeepReasoning && currentUsage.isModeAvailable(com.example.data.model.QuotaUsageMode.DEEP) -> AutoModelTier.AUTO_DEEP_REASONING
+                    effectiveEngine == com.example.data.repository.AssistantEngineMode.DEEP_ARGON && currentUsage.generalUsageRatio() < 0.90f -> AutoModelTier.AUTO_DEEP_REASONING
+                    else -> AutoModelTier.AUTO_ECO_LITE
                 }
                 val profile = userProfile.value
                 val request = TutorRequest(
@@ -449,7 +487,7 @@ class TutorViewModel(
                     preferredModelTier = preferredTier,
                     studyLanguage = currentStudyLanguage,
                     includeSources = currentIncludeSources,
-                    deepResearchEnabled = _deepReasoningEnabled.value
+                    deepResearchEnabled = effectiveDeepReasoning
                 )
 
                 var finalReply = ""

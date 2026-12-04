@@ -125,6 +125,11 @@ class QuotaRepository(
             weekKey = weekKey,
             weeklyUsedPercent = baseWeekly
         )
+        if (userId == "guest_local_user" && mode == QuotaUsageMode.DEEP) {
+            return Result.failure(
+                QuotaExceededException("El Razonamiento Profundo (Gemini 3.8 Flash y Gemini Decision) está bloqueado en Modo Invitado. Inicia sesión con Google para desbloquearlo automáticamente.")
+            )
+        }
         if (userId == "guest_local_user" && (currentPreview.usedPercent >= 30L || currentPreview.textTurnsUsed >= 5L || currentPreview.voiceTurnsUsed >= 3L)) {
             return Result.failure(
                 QuotaExceededException("Has alcanzado el límite gratuito del Modo Invitado (30 % / 5 consultas). Inicia sesión con Google para disfrutar de acceso completo e ilimitado a Noviq.")

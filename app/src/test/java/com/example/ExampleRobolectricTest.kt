@@ -19,6 +19,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.unit.dp
 import androidx.test.core.app.ApplicationProvider
 import com.example.core.audio.NoviqRingtonesCatalog
@@ -27,7 +28,12 @@ import com.example.core.icons.LauncherIconManager
 import com.example.core.notifications.StudyNotificationManager
 import com.example.core.wallpapers.NoviqWallpaperDesign
 import com.example.data.auth.AuthDiagnosticError
+import com.example.data.auth.GoogleOAuthCallbackResult
+import com.example.data.auth.buildGoogleOAuthSessionSpec
+import com.example.data.auth.parseGoogleOAuthCallbackUrl
+import com.example.data.auth.resolveFirebaseProjectId
 import com.example.data.auth.resolveGoogleWebClientId
+import com.example.data.model.AutoModelTier
 import com.example.data.model.DailyUsage
 import com.example.data.model.PedagogicalMode
 import com.example.data.model.QuotaUsageMode
@@ -65,17 +71,22 @@ import com.example.ui.components.PreloadedWallpaperCanvas
 import com.example.ui.components.ProgressCalendarCard
 import com.example.ui.components.SoftReliefSurface
 import com.example.ui.components.UsageStatisticsCard
+import com.example.data.model.StudySummaryFormat
+import com.example.data.model.StudyTaskCategory
+import com.example.data.repository.StudentToolsRepository
 import com.example.ui.screens.AuthScreen
 import com.example.ui.screens.ChatTutorScreen
 import com.example.ui.screens.NoviqOnboardingScreen
 import com.example.ui.screens.SettingsAboutSheet
 import com.example.ui.screens.SettingsRingtonesSheet
 import com.example.ui.screens.SettingsUpdatesSheet
+import com.example.ui.screens.StudentStudyToolsScreen
 import com.example.ui.screens.SubjectReinforcementScreen
 import com.example.ui.screens.VoiceAudioWaveVisualizer
 import com.example.ui.theme.NoviqTheme
 import com.example.ui.viewmodel.ReinforcementViewModel
 import com.example.ui.viewmodel.SettingsViewModel
+import com.example.ui.viewmodel.StudentToolsViewModel
 import com.example.ui.viewmodel.TutorViewModel
 import com.example.ui.viewmodel.VoiceViewModel
 import com.example.voice.HeyNoviqHotwordMatcher
@@ -110,7 +121,8 @@ class ExampleRobolectricTest {
         val appName = context.getString(R.string.app_name)
         assertEquals("Noviq", appName)
         assertEquals("Google", context.getString(R.string.powered_by_google))
-        assertEquals("17.6.3 Onyx", BuildConfig.VERSION_NAME)
+        assertEquals("17.6.4 Onyx", BuildConfig.VERSION_NAME)
+        assertEquals(20, BuildConfig.VERSION_CODE)
     }
 
     @Test
@@ -332,7 +344,7 @@ class ExampleRobolectricTest {
         val recorded = NoviqCrashGuard.peekLastCrash(context)
         assertNotNull(recorded)
         assertTrue(recorded!!.summary.contains("IllegalStateException"))
-        assertTrue(recorded.detail.contains("Noviq v17.6.3 Onyx"))
+        assertTrue(recorded.detail.contains("Noviq v17.6.4 Onyx"))
         NoviqCrashGuard.clear(context)
         assertNull(NoviqCrashGuard.peekLastCrash(context))
 
@@ -549,7 +561,7 @@ class ExampleRobolectricTest {
 
         composeTestRule.waitForIdle()
         composeTestRule.onNodeWithTag("updates_onyx_hero_banner").performScrollTo().assertIsDisplayed()
-        composeTestRule.onNodeWithText("Noviq v17.6.3 Onyx").assertIsDisplayed()
+        composeTestRule.onNodeWithText("Noviq v17.6.4 Onyx").assertIsDisplayed()
         composeTestRule.onNodeWithText("Pizarra interactiva por materia").performScrollTo().assertIsDisplayed()
         composeTestRule.onNodeWithTag("official_web_link_card").performScrollTo().assertIsDisplayed()
         composeTestRule.onNodeWithText("Página Web: https://noviq-app-officialweb.ai.studio").assertIsDisplayed()
@@ -630,8 +642,8 @@ class ExampleRobolectricTest {
 
         val sameReleaseJson = """
             {
-              "tag_name": "v17.6.2",
-              "html_url": "https://github.com/octocat/noviq-onyx/releases/tag/v17.6.2",
+              "tag_name": "v17.6.4",
+              "html_url": "https://github.com/octocat/noviq-onyx/releases/tag/v17.6.4",
               "assets": []
             }
         """.trimIndent()
@@ -1004,7 +1016,329 @@ class ExampleRobolectricTest {
         composeTestRule.onNodeWithTag("google_sign_in_button").assertIsDisplayed()
         composeTestRule.onNodeWithTag("enter_as_guest_button").assertIsDisplayed()
     }
+
+    @Test
+    fun `web google oauth session spec and callback parser avoid package cert hash and extract id token`() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val clientId = resolveGoogleWebClientId(context)
+        val projectId = resolveFirebaseProjectId(context)
+        assertTrue(clientId.endsWith(".apps.googleusercontent.com"))
+        assertTrue(projectId.isNotBlank())
+
+        val spec = buildGoogleOAuthSessionSpec(
+            context = context,
+            state = "noviq_state_123",
+            nonce = "noviq_nonce_456"
+        ).getOrThrow()
+        assertTrue(spec.authorizationUrl.startsWith("https://accounts.google.com/o/oauth2/v2/auth"))
+        assertTrue(spec.authorizationUrl.contains("response_type=id_token"))
+        assertTrue(spec.authorizationUrl.contains(clientId))
+        assertEquals("https://$projectId.firebaseapp.com/__/auth/handler", spec.redirectUriPrefix)
+
+        val okCallback = parseGoogleOAuthCallbackUrl(
+            rawUrl = "${spec.redirectUriPrefix}#state=noviq_state_123&id_token=eyJhbGciOiJSUzI1NiJ9.payload.sig&token_type=Bearer",
+            redirectUriPrefix = spec.redirectUriPrefix,
+            expectedState = "noviq_state_123"
+        )
+        assertTrue(okCallback is GoogleOAuthCallbackResult.IdTokenSuccess)
+        assertEquals(
+            "eyJhbGciOiJSUzI1NiJ9.payload.sig",
+            (okCallback as GoogleOAuthCallbackResult.IdTokenSuccess).idToken
+        )
+
+        val cancelledCallback = parseGoogleOAuthCallbackUrl(
+            rawUrl = "${spec.redirectUriPrefix}?error=access_denied&state=noviq_state_123",
+            redirectUriPrefix = spec.redirectUriPrefix,
+            expectedState = "noviq_state_123"
+        )
+        assertTrue(cancelledCallback is GoogleOAuthCallbackResult.CancelledByUser)
+
+        val badStateCallback = parseGoogleOAuthCallbackUrl(
+            rawUrl = "${spec.redirectUriPrefix}#state=tampered&id_token=abc",
+            redirectUriPrefix = spec.redirectUriPrefix,
+            expectedState = "noviq_state_123"
+        )
+        assertTrue(badStateCallback is GoogleOAuthCallbackResult.Failed)
+    }
+
+    @Test
+    fun `guest locks deep reasoning on gemini 3_5 flash lite while signed in account activates gemini 3_8 flash and decision`() = runBlocking {
+        assertEquals("gemini-3.5-flash-lite", AutoModelTier.AUTO_PRO_FLASH.modelId)
+        assertEquals("gemini-3.5-flash-lite", AutoModelTier.AUTO_ECO_LITE.modelId)
+        assertEquals("gemini-3.8-flash", AutoModelTier.AUTO_DEEP_REASONING.modelId)
+
+        val capturedRequests = mutableListOf<TutorRequest>()
+        val recordingGateway = object : TutorGateway {
+            override fun streamTutorResponse(request: TutorRequest): Flow<String> {
+                capturedRequests.add(request)
+                return flowOf("Respuesta paso a paso")
+            }
+
+            override suspend fun generateVoiceReply(request: TutorRequest): String = "Ok"
+            override suspend fun generateDynamicWelcome(
+                studentName: String,
+                subject: SubjectArea,
+                timePeriod: String
+            ): DynamicWelcomeContent = DynamicWelcomeContent("Hola", "Sub", listOf("Tema 1"))
+        }
+
+        val sessionRepo = StudySessionRepository(db = null, auth = null)
+        val quotaRepo = QuotaRepository(db = null, auth = null)
+        val progressRepo = ProgressRepository(db = null, auth = null)
+
+        // 1. Guest Mode: Deep Reasoning locked, always routes to AUTO_ECO_LITE (gemini-3.5-flash-lite)
+        val guestVm = TutorViewModel(
+            sessionRepository = sessionRepo,
+            quotaRepository = quotaRepo,
+            progressRepository = progressRepo,
+            tutorGateway = recordingGateway,
+            currentUserId = "guest_local_user",
+            initialDisplayName = "Invitado"
+        )
+        assertTrue(guestVm.isGuestMode)
+        assertFalse(guestVm.deepReasoningEnabled.value)
+
+        guestVm.toggleDeepReasoning()
+        assertFalse(guestVm.deepReasoningEnabled.value)
+        assertNotNull(guestVm.guestDeepReasoningNotice.value)
+        guestVm.dismissGuestDeepReasoningNotice()
+        assertNull(guestVm.guestDeepReasoningNotice.value)
+
+        guestVm.sendMessage("Resuelve x + 2 = 5")
+        val guestDeadline = System.currentTimeMillis() + 3_000L
+        while (guestVm.isSending.value && System.currentTimeMillis() < guestDeadline) {
+            delay(30L)
+        }
+        val guestReq = capturedRequests.last()
+        assertEquals(AutoModelTier.AUTO_ECO_LITE, guestReq.preferredModelTier)
+        assertFalse(guestReq.deepResearchEnabled)
+
+        // Ensure guest quota rejects direct DEEP mode calls
+        val guestDeepQuotaRes = quotaRepo.consumeTextTurn("guest_local_user", QuotaUsageMode.DEEP)
+        assertTrue(guestDeepQuotaRes.isFailure)
+
+        // 2. Signed-in Account: Deep Reasoning auto-activated, routes to AUTO_DEEP_REASONING (Gemini 3.8 Flash + Gemini Decision)
+        val accountVm = TutorViewModel(
+            sessionRepository = sessionRepo,
+            quotaRepository = quotaRepo,
+            progressRepository = progressRepo,
+            tutorGateway = recordingGateway,
+            currentUserId = "google_uid_onyx_1",
+            initialDisplayName = "Estudiante"
+        )
+        assertFalse(accountVm.isGuestMode)
+        assertTrue(accountVm.deepReasoningEnabled.value)
+
+        accountVm.sendMessage("Demuestra el teorema de Pitágoras")
+        val acctDeadline = System.currentTimeMillis() + 3_000L
+        while (accountVm.isSending.value && System.currentTimeMillis() < acctDeadline) {
+            delay(30L)
+        }
+        val acctReq = capturedRequests.last()
+        assertEquals(AutoModelTier.AUTO_DEEP_REASONING, acctReq.preferredModelTier)
+        assertTrue(acctReq.deepResearchEnabled)
+    }
+
+    @Test
+    fun `settings updates sheet shows Tu Novik esta actualizado on UpToDate and themed release card on UpdateAvailable`() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val prefsRepo = PreferencesRepository(context)
+        val sessionRepo = StudySessionRepository(db = null, auth = null)
+        val settingsVm = SettingsViewModel(
+            appContext = context,
+            preferencesRepository = prefsRepo,
+            sessionRepository = sessionRepo,
+            backupRepository = BackupRepository(context, prefsRepo, sessionRepo),
+            updateCheckRepository = UpdateCheckRepository(),
+            fontDownloadManager = FontDownloadManager(context),
+            currentUserId = "guest_local_user",
+            userEmail = null
+        )
+
+        val currentUpdateState = androidx.compose.runtime.mutableStateOf<UpdateCheckResult>(
+            UpdateCheckResult.UpToDate(
+                currentVersionName = "17.6.4 Onyx",
+                currentVersionCode = 20
+            )
+        )
+
+        composeTestRule.setContent {
+            NoviqTheme(themeMode = ThemeMode.DARK, reduceMotion = true) {
+                SettingsUpdatesSheet(
+                    prefs = AppPreferences(),
+                    updateState = currentUpdateState.value,
+                    viewModel = settingsVm
+                )
+            }
+        }
+
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("update_status_uptodate").performScrollTo().assertIsDisplayed()
+        composeTestRule.onNodeWithText("Tu Novik está actualizado").assertIsDisplayed()
+
+        composeTestRule.runOnUiThread {
+            currentUpdateState.value = UpdateCheckResult.UpdateAvailable(
+                latestVersionName = "18.0.0 Nova",
+                latestVersionCode = 21,
+                downloadUrl = "https://noviq-app-officialweb.ai.studio",
+                releaseNotes = "- Modo examen renovado\n- Fichas de estudio mejoradas",
+                highlights = listOf("Modo examen renovado", "Fichas de estudio mejoradas")
+            )
+        }
+
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("update_available_themed_card").performScrollTo().assertIsDisplayed()
+        composeTestRule.onNodeWithTag("download_new_update_button").performScrollTo().assertIsDisplayed()
+        composeTestRule.onNodeWithText("Modo examen renovado", substring = true).assertIsDisplayed()
+    }
+
+    @Test
+    fun `student tools repository and viewmodel manage summaries tasks and flashcards cleanly`() = runBlocking {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val toolsRepo = StudentToolsRepository(context)
+        val sessionRepo = StudySessionRepository(db = null, auth = null)
+        val fakeGateway = object : TutorGateway {
+            override fun streamTutorResponse(request: TutorRequest): Flow<String> = flowOf("Ok")
+            override suspend fun generateVoiceReply(request: TutorRequest): String = "Ok"
+            override suspend fun generateDynamicWelcome(
+                studentName: String,
+                subject: SubjectArea,
+                timePeriod: String
+            ): DynamicWelcomeContent = DynamicWelcomeContent("Hola", "Sub", listOf("Tema 1"))
+        }
+        val uid = "student_tools_vm_test_${System.currentTimeMillis()}"
+        val vm = StudentToolsViewModel(
+            toolsRepository = toolsRepo,
+            sessionRepository = sessionRepo,
+            tutorGateway = fakeGateway,
+            currentUserId = uid,
+            studentName = "Mateo"
+        )
+
+        vm.generateSummary(
+            sourceOverride = "MRUV: Movimiento rectilíneo con aceleración constante. Fórmula: d = v0*t + 0.5*a*t^2.",
+            subjectOverride = SubjectArea.FISICA,
+            formatOverride = StudySummaryFormat.EXAM_GUIDE
+        )
+        val deadline = System.currentTimeMillis() + 3_000L
+        while (vm.activeSummary.value == null && System.currentTimeMillis() < deadline) {
+            delay(20L)
+        }
+        val summary = vm.activeSummary.value
+        assertNotNull(summary)
+        vm.saveSummaryToLibrary(summary!!)
+        vm.extractFlashcardsFromSummary(summary)
+        delay(80L)
+        assertTrue(sessionRepo.observeLibraryItems(uid).first().isNotEmpty())
+        assertTrue(toolsRepo.observeState(uid).first().flashcards.isNotEmpty())
+
+        vm.addTask(
+            title = "Resolver 5 ejercicios de MRUV",
+            subject = SubjectArea.FISICA,
+            category = StudyTaskCategory.HOMEWORK,
+            dueLabel = "Mañana",
+            reminderEnabled = false
+        )
+        delay(80L)
+        val addedTask = toolsRepo.observeState(uid).first().tasks.firstOrNull()
+        assertNotNull(addedTask)
+        assertFalse(addedTask!!.isCompleted)
+        vm.toggleTaskCompleted(addedTask.id)
+        delay(80L)
+        assertTrue(toolsRepo.observeState(uid).first().tasks.first().isCompleted)
+
+        vm.quickSaveConceptFromChat("Aceleración", SubjectArea.FISICA)
+        delay(80L)
+        val card = toolsRepo.observeState(uid).first().flashcards.first { it.term == "Aceleración" }
+        assertFalse(card.isMastered)
+        vm.toggleFlashcardMastered(card.id)
+        delay(80L)
+        assertTrue(toolsRepo.observeState(uid).first().flashcards.first { it.id == card.id }.isMastered)
+    }
+
+    @Test
+    fun `student study tools screen navigates across summaries tasks and flashcards tabs cleanly`() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val toolsRepo = StudentToolsRepository(context)
+        val sessionRepo = StudySessionRepository(db = null, auth = null)
+        val fakeGateway = object : TutorGateway {
+            override fun streamTutorResponse(request: TutorRequest): Flow<String> = flowOf("Ok")
+            override suspend fun generateVoiceReply(request: TutorRequest): String = "Ok"
+            override suspend fun generateDynamicWelcome(
+                studentName: String,
+                subject: SubjectArea,
+                timePeriod: String
+            ): DynamicWelcomeContent = DynamicWelcomeContent("Hola", "Sub", listOf("Tema 1"))
+        }
+        val uid = "student_tools_ui_test_${System.currentTimeMillis()}"
+        val vm = StudentToolsViewModel(
+            toolsRepository = toolsRepo,
+            sessionRepository = sessionRepo,
+            tutorGateway = fakeGateway,
+            currentUserId = uid,
+            studentName = "Sofía"
+        )
+
+        composeTestRule.setContent {
+            NoviqTheme(themeMode = ThemeMode.DARK, reduceMotion = true) {
+                StudentStudyToolsScreen(
+                    viewModel = vm,
+                    reduceMotion = true,
+                    onOpenDrawer = {},
+                    onPracticeInChat = { _, _ -> }
+                )
+            }
+        }
+
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("summary_input_field")
+            .performScrollTo()
+            .performTextInput("Teorema de Pitágoras: en todo triángulo rectángulo a^2 + b^2 = c^2.")
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("generate_summary_button")
+            .performScrollTo()
+            .performClick()
+        composeTestRule.waitUntil(timeoutMillis = 3_000L) {
+            vm.activeSummary.value != null
+        }
+        composeTestRule.waitForIdle()
+        composeTestRule.onNode(hasScrollToIndexAction())
+            .performScrollToNode(hasTestTag("summary_result_card"))
+        composeTestRule.onNodeWithTag("summary_result_card").assertIsDisplayed()
+        composeTestRule.onNode(hasScrollToIndexAction())
+            .performScrollToNode(hasTestTag("summary_to_flashcards_button"))
+        composeTestRule.onNodeWithTag("summary_to_flashcards_button").performScrollTo().performClick()
+        composeTestRule.waitUntil(timeoutMillis = 3_000L) {
+            vm.flashcards.value.isNotEmpty()
+        }
+        composeTestRule.waitForIdle()
+
+        composeTestRule.onNodeWithTag("tools_tab_tasks").performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("add_task_fab_button").performScrollTo().performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("task_title_input").performTextInput("Repasar triángulos notables")
+        composeTestRule.onNodeWithTag("confirm_add_task_button").performClick()
+        composeTestRule.waitUntil(timeoutMillis = 3_000L) {
+            vm.tasks.value.any { it.title.contains("Repasar triángulos notables") }
+        }
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithText("Repasar triángulos notables").assertIsDisplayed()
+
+        composeTestRule.onNodeWithTag("tools_tab_flashcards").performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNode(hasScrollToIndexAction())
+            .performScrollToNode(hasTestTag("flashcard_deck_card"))
+        composeTestRule.onNodeWithTag("flashcard_deck_card").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("flashcard_deck_card").performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNode(hasScrollToIndexAction())
+            .performScrollToNode(hasTestTag("flashcard_mastered_button"))
+        composeTestRule.onNodeWithTag("flashcard_mastered_button").performClick()
+        composeTestRule.waitForIdle()
+    }
 }
+
 
 
 

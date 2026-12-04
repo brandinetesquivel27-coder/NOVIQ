@@ -37,6 +37,7 @@ class BackupRepository(
     private val context: Context,
     private val preferencesRepository: PreferencesRepository,
     private val sessionRepository: StudySessionRepository,
+    private val studentToolsRepository: StudentToolsRepository? = null,
     private val client: OkHttpClient = OkHttpClient.Builder()
         .connectTimeout(15, TimeUnit.SECONDS)
         .readTimeout(25, TimeUnit.SECONDS)
@@ -99,6 +100,9 @@ class BackupRepository(
             put("preferences", prefsJson)
             put("sessions", sessionsArray)
             put("libraryItems", libraryArray)
+            studentToolsRepository?.let { repo ->
+                put("studentTools", repo.exportToJsonObject(userId))
+            }
         }
 
         val label = SimpleDateFormat("dd/MM/yyyy HH:mm", Locale.getDefault()).format(Date(now))
@@ -160,6 +164,10 @@ class BackupRepository(
                     )
                     restoredLib++
                 }
+            }
+
+            root.optJSONObject("studentTools")?.let { toolsObj ->
+                studentToolsRepository?.importFromJsonObject(userId, toolsObj)
             }
 
             val label = SimpleDateFormat("dd/MM/yyyy HH:mm", Locale.getDefault()).format(Date())

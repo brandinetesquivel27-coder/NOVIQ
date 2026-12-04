@@ -4,9 +4,13 @@ import android.graphics.Bitmap
 import android.util.Log
 import androidx.core.graphics.scale
 import com.example.data.model.AutoModelTier
+import com.example.data.model.FlashcardDraft
 import com.example.data.model.MessageSender
 import com.example.data.model.PedagogicalMode
+import com.example.data.model.StudySummaryFormat
+import com.example.data.model.StudySummaryResult
 import com.example.data.model.SubjectArea
+import com.example.data.model.buildOfflineQuickSummary
 import com.google.firebase.Firebase
 import com.google.firebase.FirebaseApp
 import com.google.firebase.ai.GenerativeModel
@@ -37,9 +41,9 @@ import kotlinx.coroutines.withTimeout
 import org.json.JSONObject
 
 private const val TAG = "FirebaseAiTutorGateway"
-private const val PRIMARY_MODEL_NAME = "gemini-4-hydrogen"
-private const val FAST_FALLBACK_MODEL_NAME = "gemini-3.5-flash-lite"
-private const val DEEP_REASONING_MODEL_NAME = "gemini-4-argon"
+private const val FAST_AUTO_MODEL_NAME = "gemini-3.5-flash-lite"
+private const val DEEP_FLASH_MODEL_NAME = "gemini-3.8-flash"
+private const val DEEP_DECISION_MODEL_NAME = "gemini-decision"
 private const val PRIMARY_TIMEOUT_MS = 25_000L
 private const val STREAM_TOTAL_TIMEOUT_MS = 58_000L
 private const val FALLBACK_TIMEOUT_MS = 35_000L
@@ -68,13 +72,13 @@ class FirebaseAiTutorGateway : TutorGateway {
         true
     }.getOrDefault(false)
 
-    private val primaryModel by lazy {
+    private val deepFlashModel by lazy {
         Firebase.ai.generativeModel(
-            modelName = PRIMARY_MODEL_NAME,
+            modelName = DEEP_FLASH_MODEL_NAME,
             generationConfig = generationConfig {
-                temperature = 0.70f
+                temperature = 0.62f
                 topP = 0.92f
-                maxOutputTokens = 2048
+                maxOutputTokens = 3072
                 thinkingConfig = thinkingConfig {
                     thinkingLevel = ThinkingLevel.LOW
                 }
@@ -85,11 +89,11 @@ class FirebaseAiTutorGateway : TutorGateway {
         )
     }
 
-    private val deepReasoningModel by lazy {
+    private val deepDecisionModel by lazy {
         Firebase.ai.generativeModel(
-            modelName = DEEP_REASONING_MODEL_NAME,
+            modelName = DEEP_DECISION_MODEL_NAME,
             generationConfig = generationConfig {
-                temperature = 0.58f
+                temperature = 0.56f
                 topP = 0.90f
                 maxOutputTokens = 3072
                 thinkingConfig = thinkingConfig {
@@ -102,13 +106,13 @@ class FirebaseAiTutorGateway : TutorGateway {
         )
     }
 
-    private val fastFallbackModel by lazy {
+    private val fastAutoModel by lazy {
         Firebase.ai.generativeModel(
-            modelName = FAST_FALLBACK_MODEL_NAME,
+            modelName = FAST_AUTO_MODEL_NAME,
             generationConfig = generationConfig {
                 temperature = 0.70f
                 topP = 0.92f
-                maxOutputTokens = 1536
+                maxOutputTokens = 1792
                 thinkingConfig = thinkingConfig {
                     thinkingLevel = ThinkingLevel.MINIMAL
                 }
@@ -134,7 +138,7 @@ class FirebaseAiTutorGateway : TutorGateway {
 
     private val welcomeModel by lazy {
         Firebase.ai.generativeModel(
-            modelName = FAST_FALLBACK_MODEL_NAME,
+            modelName = FAST_AUTO_MODEL_NAME,
             generationConfig = generationConfig {
                 temperature = 0.95f
                 topP = 0.95f
@@ -167,7 +171,7 @@ class FirebaseAiTutorGateway : TutorGateway {
 
     private val reinforcementModel by lazy {
         Firebase.ai.generativeModel(
-            modelName = FAST_FALLBACK_MODEL_NAME,
+            modelName = FAST_AUTO_MODEL_NAME,
             generationConfig = generationConfig {
                 temperature = 0.75f
                 topP = 0.92f
@@ -194,7 +198,7 @@ class FirebaseAiTutorGateway : TutorGateway {
 
     private val reinforcementBatchModel by lazy {
         Firebase.ai.generativeModel(
-            modelName = PRIMARY_MODEL_NAME,
+            modelName = FAST_AUTO_MODEL_NAME,
             generationConfig = generationConfig {
                 temperature = 0.85f
                 topP = 0.94f
@@ -202,7 +206,7 @@ class FirebaseAiTutorGateway : TutorGateway {
                 responseMimeType = "application/json"
                 responseSchema = reinforcementBatchSchema
                 thinkingConfig = thinkingConfig {
-                    thinkingLevel = ThinkingLevel.LOW
+                    thinkingLevel = ThinkingLevel.MINIMAL
                 }
             }
         )
@@ -210,13 +214,58 @@ class FirebaseAiTutorGateway : TutorGateway {
 
     private val reinforcementBatchFallbackModel by lazy {
         Firebase.ai.generativeModel(
-            modelName = FAST_FALLBACK_MODEL_NAME,
+            modelName = FAST_AUTO_MODEL_NAME,
             generationConfig = generationConfig {
                 temperature = 0.85f
                 topP = 0.94f
                 maxOutputTokens = 8192
                 responseMimeType = "application/json"
                 responseSchema = reinforcementBatchSchema
+                thinkingConfig = thinkingConfig {
+                    thinkingLevel = ThinkingLevel.MINIMAL
+                }
+            }
+        )
+    }
+
+    private val quickSummarySchema by lazy {
+        Schema.obj(
+            properties = mapOf(
+                "title" to Schema.string(description = "Título claro y breve del resumen (máx 8 palabras)"),
+                "keyPoints" to Schema.array(
+                    items = Schema.string(description = "Idea central concreta para repaso"),
+                    description = "3 a 5 puntos clave bien resumidos"
+                ),
+                "definitions" to Schema.array(
+                    items = Schema.obj(
+                        properties = mapOf(
+                            "term" to Schema.string(description = "Concepto clave"),
+                            "definition" to Schema.string(description = "Definición breve en español para secundaria"),
+                            "example" to Schema.string(description = "Ejemplo corto o aplicación práctica")
+                        ),
+                        optionalProperties = listOf("example")
+                    ),
+                    description = "2 a 4 conceptos clave con definición"
+                ),
+                "examOutline" to Schema.array(
+                    items = Schema.string(description = "Paso numerado del esquema rápido de repaso o exposición"),
+                    description = "3 a 5 pasos estructurados para estudiar o exponer"
+                ),
+                "quickTip" to Schema.string(description = "Consejo breve y motivador para el examen o tarea")
+            ),
+            optionalProperties = listOf("quickTip")
+        )
+    }
+
+    private val quickSummaryModel by lazy {
+        Firebase.ai.generativeModel(
+            modelName = FAST_AUTO_MODEL_NAME,
+            generationConfig = generationConfig {
+                temperature = 0.55f
+                topP = 0.90f
+                maxOutputTokens = 4096
+                responseMimeType = "application/json"
+                responseSchema = quickSummarySchema
                 thinkingConfig = thinkingConfig {
                     thinkingLevel = ThinkingLevel.MINIMAL
                 }
@@ -279,195 +328,100 @@ class FirebaseAiTutorGateway : TutorGateway {
         val promptContent = buildTurnContent(request)
         val accumulated = StringBuilder()
 
-        // 1. Deep STEM Reasoning Mode (gemini-4-argon) with automatic fallback to Hydrogen/Lite
+        // 1. Deep Reasoning Mode: Gemini 3.8 Flash paired with Gemini Decision (authenticated accounts only)
         if (request.preferredModelTier == AutoModelTier.AUTO_DEEP_REASONING) {
-            var deepSucceeded = false
-            try {
-                val deepChat = deepReasoningModel.startChat(history = history)
-                var receivedFirstChunk = false
-                withTimeout(STREAM_TOTAL_TIMEOUT_MS) {
-                    coroutineScope {
-                        val firstChunkWatchdog = launch {
-                            delay(PRIMARY_TIMEOUT_MS)
-                            if (!receivedFirstChunk) {
-                                this@coroutineScope.cancel(FirstTokenTimeoutException())
-                            }
-                        }
-                        try {
-                            deepChat.sendMessageStream(promptContent).collect { chunk ->
-                                val chunkText = chunk.text.orEmpty()
-                                if (chunkText.isNotEmpty()) {
-                                    if (!receivedFirstChunk) {
-                                        receivedFirstChunk = true
-                                        firstChunkWatchdog.cancel()
-                                        Log.d(TAG, "First chunk received from $DEEP_REASONING_MODEL_NAME")
-                                    }
-                                    accumulated.append(chunkText)
-                                    emit(accumulated.toString())
+            val deepEngines = if (request.deepResearchEnabled) {
+                listOf(
+                    DEEP_DECISION_MODEL_NAME to deepDecisionModel,
+                    DEEP_FLASH_MODEL_NAME to deepFlashModel
+                )
+            } else {
+                listOf(
+                    DEEP_FLASH_MODEL_NAME to deepFlashModel,
+                    DEEP_DECISION_MODEL_NAME to deepDecisionModel
+                )
+            }
+            for ((engineName, engineModel) in deepEngines) {
+                accumulated.clear()
+                var deepSucceeded = false
+                try {
+                    val deepChat = engineModel.startChat(history = history)
+                    var receivedFirstChunk = false
+                    withTimeout(STREAM_TOTAL_TIMEOUT_MS) {
+                        coroutineScope {
+                            val firstChunkWatchdog = launch {
+                                delay(PRIMARY_TIMEOUT_MS)
+                                if (!receivedFirstChunk) {
+                                    this@coroutineScope.cancel(FirstTokenTimeoutException())
                                 }
                             }
-                        } finally {
-                            firstChunkWatchdog.cancel()
+                            try {
+                                deepChat.sendMessageStream(promptContent).collect { chunk ->
+                                    val chunkText = chunk.text.orEmpty()
+                                    if (chunkText.isNotEmpty()) {
+                                        if (!receivedFirstChunk) {
+                                            receivedFirstChunk = true
+                                            firstChunkWatchdog.cancel()
+                                            Log.d(TAG, "First chunk received from $engineName")
+                                        }
+                                        accumulated.append(chunkText)
+                                        emit(accumulated.toString())
+                                    }
+                                }
+                            } finally {
+                                firstChunkWatchdog.cancel()
+                            }
                         }
                     }
-                }
-                deepSucceeded = accumulated.isNotBlank()
-            } catch (e: CancellationException) {
-                if (e is TimeoutCancellationException || e is FirstTokenTimeoutException) {
-                    currentCoroutineContext().ensureActive()
+                    deepSucceeded = accumulated.isNotBlank()
+                } catch (e: CancellationException) {
+                    if (e is TimeoutCancellationException || e is FirstTokenTimeoutException) {
+                        currentCoroutineContext().ensureActive()
+                        if (accumulated.isNotBlank()) return@flow
+                        Log.w(TAG, "Deep reasoning ($engineName) timed out; switching engine")
+                    } else {
+                        throw e
+                    }
+                } catch (e: Exception) {
                     if (accumulated.isNotBlank()) return@flow
-                    Log.w(TAG, "Deep reasoning ($DEEP_REASONING_MODEL_NAME) timed out; failing over to $PRIMARY_MODEL_NAME")
-                } else {
-                    throw e
+                    Log.w(TAG, "Deep reasoning ($engineName) unavailable; trying companion/fast engine", e)
                 }
-            } catch (e: Exception) {
-                if (accumulated.isNotBlank()) return@flow
-                if (isAttestationError(e)) throw IllegalStateException(friendlyAttestationMessage(), e)
-                Log.w(TAG, "Deep reasoning ($DEEP_REASONING_MODEL_NAME) unavailable; falling back to $PRIMARY_MODEL_NAME", e)
-            }
-            if (deepSucceeded) return@flow
-        }
-
-        // 2. If quota scaling prefers the fast lite model, go straight to it for uninterrupted fluency.
-        if (request.preferredModelTier == AutoModelTier.AUTO_ECO_LITE) {
-            try {
-                val chat = fastFallbackModel.startChat(history = history)
-                withTimeout(FALLBACK_TIMEOUT_MS) {
-                    chat.sendMessageStream(promptContent).collect { chunk ->
-                        val chunkText = chunk.text.orEmpty()
-                        if (chunkText.isNotEmpty()) {
-                            accumulated.append(chunkText)
-                            emit(accumulated.toString())
-                        }
-                    }
-                }
-                if (accumulated.isNotBlank()) return@flow
-            } catch (e: TimeoutCancellationException) {
-                currentCoroutineContext().ensureActive()
-                if (accumulated.isNotBlank()) return@flow
-                Log.w(TAG, "Auto-scaled lite stream timed out; trying unary lite", e)
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: AiQuotaExceededException) {
-                Log.e(TAG, "Quota exceeded on auto-scaled stream", e)
-                throw IllegalStateException("El servicio está con mucha demanda ahora. Intenta de nuevo en unos segundos.")
-            } catch (e: Exception) {
-                if (isAttestationError(e) || !isTransientAiFailure(e)) throw e
-                Log.w(TAG, "Auto-scaled stream hit transient error; falling back to unary", e)
+                if (deepSucceeded) return@flow
             }
         }
 
-        var needsFallback = request.preferredModelTier == AutoModelTier.AUTO_ECO_LITE
-
-        // 3. Primary multimodal streaming model (gemini-4-hydrogen)
-        if (!needsFallback) {
-            try {
-                val chat = primaryModel.startChat(history = history)
-                var receivedFirstChunk = false
-
-                withTimeout(STREAM_TOTAL_TIMEOUT_MS) {
-                    coroutineScope {
-                        val firstChunkWatchdog = launch {
-                            delay(PRIMARY_TIMEOUT_MS)
-                            if (!receivedFirstChunk) {
-                                this@coroutineScope.cancel(FirstTokenTimeoutException())
-                            }
-                        }
-
-                        try {
-                            chat.sendMessageStream(promptContent).collect { chunk ->
-                                val chunkText = chunk.text.orEmpty()
-                                if (chunkText.isNotEmpty()) {
-                                    if (!receivedFirstChunk) {
-                                        receivedFirstChunk = true
-                                        firstChunkWatchdog.cancel()
-                                        Log.d(TAG, "First chunk received from $PRIMARY_MODEL_NAME")
-                                    }
-                                    accumulated.append(chunkText)
-                                    emit(accumulated.toString())
-                                }
-                            }
-                        } finally {
-                            firstChunkWatchdog.cancel()
-                        }
+        // 2. Fast & Auto Mode (default for everyone including Guest Mode): Gemini 3.5 Flash Lite
+        try {
+            val fastChat = fastAutoModel.startChat(history = history)
+            val fastAccumulated = StringBuilder()
+            withTimeout(FALLBACK_TIMEOUT_MS) {
+                fastChat.sendMessageStream(promptContent).collect { chunk ->
+                    val chunkText = chunk.text.orEmpty()
+                    if (chunkText.isNotEmpty()) {
+                        fastAccumulated.append(chunkText)
+                        emit(fastAccumulated.toString())
                     }
                 }
-
-                if (accumulated.isBlank()) {
-                    needsFallback = true
-                }
-            } catch (e: FirstTokenTimeoutException) {
-                currentCoroutineContext().ensureActive()
-                Log.w(TAG, "Primary stream produced no chunks in ${PRIMARY_TIMEOUT_MS}ms; switching to $FAST_FALLBACK_MODEL_NAME")
-                needsFallback = true
-            } catch (e: TimeoutCancellationException) {
-                currentCoroutineContext().ensureActive()
-                if (accumulated.isNotBlank()) {
-                    Log.w(TAG, "Tutor stream hit total timeout after partial response; returning accumulated text")
-                    return@flow
-                }
-                Log.w(TAG, "Primary stream timed out with no text; switching to $FAST_FALLBACK_MODEL_NAME", e)
-                needsFallback = true
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: AiQuotaExceededException) {
-                Log.w(TAG, "Primary model rate limited; failing over to $FAST_FALLBACK_MODEL_NAME", e)
-                needsFallback = true
-            } catch (e: Exception) {
-                if (accumulated.isNotBlank()) {
-                    Log.w(TAG, "Primary stream interrupted after partial response; keeping text", e)
-                    return@flow
-                }
-                if (isAttestationError(e)) {
-                    Log.w(TAG, "App Check token failure on primary stream; falling back to $FAST_FALLBACK_MODEL_NAME", e)
-                    needsFallback = true
-                } else if (!isTransientAiFailure(e)) {
-                    Log.e(TAG, "Non-transient failure on primary stream", e)
-                    throw e
-                } else {
-                    Log.w(TAG, "Primary stream failed transiently before first token; failing over to $FAST_FALLBACK_MODEL_NAME", e)
-                    needsFallback = true
-                }
             }
-        }
-
-        // 4. Streaming fast fallback (gemini-3.5-flash-lite)
-        if (needsFallback) {
-            try {
-                val fallbackChat = fastFallbackModel.startChat(history = history)
-                val fallbackAccumulated = StringBuilder()
-                withTimeout(FALLBACK_TIMEOUT_MS) {
-                    fallbackChat.sendMessageStream(promptContent).collect { chunk ->
-                        val chunkText = chunk.text.orEmpty()
-                        if (chunkText.isNotEmpty()) {
-                            fallbackAccumulated.append(chunkText)
-                            emit(fallbackAccumulated.toString())
-                        }
-                    }
-                }
-                if (fallbackAccumulated.isBlank()) {
-                    val guide = buildResilientStudyGuide(request)
-                    emit(guide)
-                }
-            } catch (e: TimeoutCancellationException) {
-                Log.e(TAG, "Fallback tutor request timed out", e)
-                val guide = buildResilientStudyGuide(request)
-                emit(guide)
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: AiQuotaExceededException) {
-                Log.e(TAG, "Fallback quota exceeded", e)
-                throw IllegalStateException("Muchos estudiantes consultando a la vez. Espera un momento e intenta de nuevo.")
-            } catch (e: Exception) {
-                Log.e(TAG, "Fallback tutor request failed", e)
-                if (isAttestationError(e)) {
-                    Log.w(TAG, "App Check token error caught on fallback stream; providing resilient study guide")
-                    val guide = buildResilientStudyGuide(request)
-                    emit(guide)
-                    return@flow
-                }
-                throw e
+            if (fastAccumulated.isBlank()) {
+                emit(buildResilientStudyGuide(request))
             }
+        } catch (e: TimeoutCancellationException) {
+            Log.e(TAG, "$FAST_AUTO_MODEL_NAME tutor request timed out", e)
+            emit(buildResilientStudyGuide(request))
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: AiQuotaExceededException) {
+            Log.e(TAG, "Fast/Auto quota exceeded", e)
+            throw IllegalStateException("Muchos estudiantes consultando a la vez. Espera un momento e intenta de nuevo.")
+        } catch (e: Exception) {
+            Log.e(TAG, "$FAST_AUTO_MODEL_NAME tutor request failed", e)
+            if (isAttestationError(e)) {
+                Log.w(TAG, "App Check token error caught on $FAST_AUTO_MODEL_NAME stream; providing resilient study guide")
+                emit(buildResilientStudyGuide(request))
+                return@flow
+            }
+            throw e
         }
     }.flowOn(Dispatchers.IO)
 
@@ -478,30 +432,33 @@ class FirebaseAiTutorGateway : TutorGateway {
         val history = buildHistoryContents(request)
         val promptContent = buildTurnContent(request)
 
-        if (request.preferredModelTier != AutoModelTier.AUTO_ECO_LITE) {
-            try {
-                val chat = primaryModel.startChat(history = history)
-                val response = withTimeout(PRIMARY_TIMEOUT_MS) {
-                    chat.sendMessage(promptContent)
+        if (request.preferredModelTier == AutoModelTier.AUTO_DEEP_REASONING) {
+            for ((engineName, engineModel) in listOf(
+                DEEP_FLASH_MODEL_NAME to deepFlashModel,
+                DEEP_DECISION_MODEL_NAME to deepDecisionModel
+            )) {
+                try {
+                    val chat = engineModel.startChat(history = history)
+                    val response = withTimeout(PRIMARY_TIMEOUT_MS) {
+                        chat.sendMessage(promptContent)
+                    }
+                    val text = response.text?.trim().orEmpty()
+                    if (text.isNotBlank()) return@withContext text
+                } catch (e: TimeoutCancellationException) {
+                    currentCoroutineContext().ensureActive()
+                    Log.w(TAG, "Deep voice reply ($engineName) timed out; trying fallback", e)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    Log.w(TAG, "Deep voice reply ($engineName) failed; falling back to $FAST_AUTO_MODEL_NAME", e)
                 }
-                val text = response.text?.trim().orEmpty()
-                if (text.isNotBlank()) return@withContext text
-            } catch (e: TimeoutCancellationException) {
-                currentCoroutineContext().ensureActive()
-                Log.w(TAG, "Primary voice reply timed out; trying $FAST_FALLBACK_MODEL_NAME", e)
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                if (isAttestationError(e)) throw IllegalStateException(friendlyAttestationMessage(), e)
-                if (!isTransientAiFailure(e)) throw e
-                Log.w(TAG, "Primary voice reply hit transient failure; trying $FAST_FALLBACK_MODEL_NAME", e)
             }
         }
 
         return@withContext try {
-            val fallbackChat = fastFallbackModel.startChat(history = history)
+            val fastChat = fastAutoModel.startChat(history = history)
             val response = withTimeout(FALLBACK_TIMEOUT_MS) {
-                fallbackChat.sendMessage(promptContent)
+                fastChat.sendMessage(promptContent)
             }
             val text = response.text?.trim().orEmpty()
             if (text.isBlank()) {
@@ -510,12 +467,12 @@ class FirebaseAiTutorGateway : TutorGateway {
                 text
             }
         } catch (e: TimeoutCancellationException) {
-            Log.e(TAG, "Voice reply fallback timed out", e)
+            Log.e(TAG, "Voice reply ($FAST_AUTO_MODEL_NAME) timed out", e)
             buildResilientVoiceReply(request)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            Log.e(TAG, "Voice reply fallback failed", e)
+            Log.e(TAG, "Voice reply ($FAST_AUTO_MODEL_NAME) failed", e)
             if (isAttestationError(e)) {
                 return@withContext buildResilientVoiceReply(request)
             }
@@ -730,6 +687,98 @@ class FirebaseAiTutorGateway : TutorGateway {
         } catch (e: Exception) {
             Log.w(TAG, "Reinforcement batch generation failed, caller will supplement locally", e)
             emptyList()
+        }
+    }
+
+    override suspend fun generateQuickSummary(
+        subject: SubjectArea,
+        sourceText: String,
+        format: StudySummaryFormat,
+        studentName: String
+    ): StudySummaryResult = withContext(Dispatchers.IO) {
+        val cleanSource = sourceText.trim()
+        if (cleanSource.isBlank() || !isAiAvailable()) {
+            return@withContext buildOfflineQuickSummary(subject, cleanSource, format, studentName)
+        }
+        val prompt = buildString {
+            append("Eres Noviq. Resume y estructura el siguiente contenido escolar para un estudiante de secundaria ($studentName).\n")
+            append("Materia: ${subject.displayName}.\n")
+            append("Formato solicitado: ${format.label} (${format.hint}).\n")
+            append("Devuelve JSON limpio en español con title, keyPoints, definitions (term, definition, example), examOutline y quickTip.\n\n")
+            append("Contenido o tema a resumir:\n")
+            append(cleanSource.take(3600))
+        }
+
+        return@withContext try {
+            val jsonText = withTimeout(PRIMARY_TIMEOUT_MS) {
+                val sb = StringBuilder()
+                quickSummaryModel.generateContentStream(prompt).collect { chunk ->
+                    chunk.text?.let { sb.append(it) }
+                }
+                sb.toString()
+            }
+            val obj = JSONObject(jsonText)
+            val title = obj.optString("title").trim()
+            val kpArr = obj.optJSONArray("keyPoints")
+            val keyPoints = buildList {
+                if (kpArr != null) {
+                    for (i in 0 until kpArr.length()) {
+                        val item = kpArr.optString(i).trim()
+                        if (item.isNotBlank()) add(item)
+                    }
+                }
+            }.take(6)
+
+            val defsArr = obj.optJSONArray("definitions")
+            val definitions = mutableListOf<Pair<String, String>>()
+            val drafts = mutableListOf<FlashcardDraft>()
+            if (defsArr != null) {
+                for (i in 0 until defsArr.length()) {
+                    val dObj = defsArr.optJSONObject(i) ?: continue
+                    val term = dObj.optString("term").trim()
+                    val def = dObj.optString("definition").trim()
+                    val example = dObj.optString("example").trim()
+                    if (term.isNotBlank() && def.isNotBlank()) {
+                        definitions.add(term to def)
+                        drafts.add(FlashcardDraft(term = term, definition = def, example = example))
+                    }
+                }
+            }
+
+            val outArr = obj.optJSONArray("examOutline")
+            val examOutline = buildList {
+                if (outArr != null) {
+                    for (i in 0 until outArr.length()) {
+                        val step = outArr.optString(i).trim()
+                        if (step.isNotBlank()) add(step)
+                    }
+                }
+            }.take(6)
+
+            val quickTip = obj.optString("quickTip").trim()
+                .ifBlank { "Repasa estos puntos con fichas activas para fijar lo aprendido." }
+
+            if (title.isBlank() || (keyPoints.isEmpty() && examOutline.isEmpty())) {
+                buildOfflineQuickSummary(subject, cleanSource, format, studentName)
+            } else {
+                StudySummaryResult(
+                    title = title,
+                    subject = subject,
+                    format = format,
+                    sourceText = cleanSource,
+                    keyPoints = keyPoints,
+                    definitions = definitions,
+                    examOutline = examOutline,
+                    quickTip = quickTip,
+                    flashcardSuggestions = drafts,
+                    isAiGenerated = true
+                )
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.w(TAG, "Quick summary AI fallback used", e)
+            buildOfflineQuickSummary(subject, cleanSource, format, studentName)
         }
     }
 

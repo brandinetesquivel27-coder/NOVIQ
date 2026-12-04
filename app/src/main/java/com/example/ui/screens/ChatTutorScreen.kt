@@ -82,6 +82,7 @@ import androidx.compose.material.icons.rounded.Draw
 import androidx.compose.material.icons.rounded.Functions
 import androidx.compose.material.icons.rounded.Image
 import androidx.compose.material.icons.rounded.Lightbulb
+import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Menu
 import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.Pause
@@ -93,9 +94,12 @@ import androidx.compose.material.icons.rounded.RecordVoiceOver
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.School
 import androidx.compose.material.icons.rounded.Stop
+import androidx.compose.material.icons.rounded.Style
+import androidx.compose.material.icons.rounded.Summarize
 import androidx.compose.material.icons.rounded.Timer
 import androidx.compose.material.icons.rounded.TrackChanges
 import androidx.compose.material.icons.rounded.TravelExplore
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -196,6 +200,10 @@ fun ChatTutorScreen(
     onOpenVoiceMode: () -> Unit,
     onCreateDiagramFromChat: (String) -> Unit = {},
     onOpenReinforcement: () -> Unit = {},
+    onOpenStudentTools: () -> Unit = {},
+    onSummarizeMessage: (String) -> Unit = {},
+    onSaveConceptToFlashcards: (String, SubjectArea) -> Unit = { _, _ -> },
+    onSignInRequested: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -215,6 +223,7 @@ fun ChatTutorScreen(
     val bannerError by viewModel.bannerError.collectAsStateWithLifecycle()
     val canRetryLastMessage by viewModel.canRetryLastMessage.collectAsStateWithLifecycle()
     val limitNotice by viewModel.limitReachedNotice.collectAsStateWithLifecycle()
+    val guestDeepReasoningNotice by viewModel.guestDeepReasoningNotice.collectAsStateWithLifecycle()
     val libraryNotice by viewModel.libraryNotice.collectAsStateWithLifecycle()
     val dynamicWelcome by viewModel.dynamicWelcome.collectAsStateWithLifecycle()
     val userProfile by viewModel.userProfile.collectAsStateWithLifecycle()
@@ -677,6 +686,9 @@ fun ChatTutorScreen(
                                             onCreateDiagramFromChat(
                                                 "Esquema visual educativo (${selectedSubject.displayName}): $compactTopic"
                                             )
+                                        },
+                                        onSummarize = {
+                                            onSummarizeMessage(message.content)
                                         }
                                     )
                                 }
@@ -684,29 +696,34 @@ fun ChatTutorScreen(
 
                             pendingUserMessage?.let { optimisticPrompt ->
                                 item(key = "pending_user_bubble") {
-                                    MessageBubble(
-                                        message = StudyMessage(
-                                            id = "pending_user",
-                                            sender = MessageSender.USER.name,
-                                            content = optimisticPrompt,
-                                            pedagogicalMode = selectedMode.name
-                                        ),
-                                        onCopy = {},
-                                        onSpeak = {},
-                                        onSaveToLibrary = {},
-                                        onConceptClicked = {},
-                                        onCreateDiagram = {}
-                                    )
+                                    Box(modifier = if (reduceMotion) Modifier else Modifier.animateItem()) {
+                                        MessageBubble(
+                                            message = StudyMessage(
+                                                id = "pending_user",
+                                                sender = MessageSender.USER.name,
+                                                content = optimisticPrompt,
+                                                pedagogicalMode = selectedMode.name
+                                            ),
+                                            onCopy = {},
+                                            onSpeak = {},
+                                            onSaveToLibrary = {},
+                                            onConceptClicked = {},
+                                            onCreateDiagram = {},
+                                            onSummarize = {}
+                                        )
+                                    }
                                 }
                             }
 
                             if (streamingReply != null || isSending) {
                                 item(key = "streaming_bubble") {
-                                    StreamingTutorBubble(
-                                        text = streamingReply ?: "Pensando para guiarte paso a paso…",
-                                        reduceMotion = reduceMotion,
-                                        onConceptClicked = { selectedConceptTerm = it }
-                                    )
+                                    Box(modifier = if (reduceMotion) Modifier else Modifier.animateItem()) {
+                                        StreamingTutorBubble(
+                                            text = streamingReply ?: "Pensando para guiarte paso a paso…",
+                                            reduceMotion = reduceMotion,
+                                            onConceptClicked = { selectedConceptTerm = it }
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -764,9 +781,9 @@ fun ChatTutorScreen(
                                     color = MaterialTheme.colorScheme.onSurface
                                 )
                                 val engineBadge = when {
-                                    deepReasoningEnabled || assistantEngineMode == AssistantEngineMode.DEEP_ARGON -> "Profundo"
-                                    assistantEngineMode == AssistantEngineMode.FAST_LITE -> "Lite · Rápido"
-                                    else -> "Automático"
+                                    !viewModel.isGuestMode && (deepReasoningEnabled || assistantEngineMode == AssistantEngineMode.DEEP_ARGON) ->
+                                        "3.8 Flash + Decision"
+                                    else -> "3.5 Flash Lite"
                                 }
                                 Text(
                                     text = "${selectedSubject.shortName} · $engineBadge",
@@ -883,6 +900,24 @@ fun ChatTutorScreen(
                         },
                         modifier = Modifier.testTag("open_study_tools_chip")
                     )
+                    FilterChip(
+                        selected = false,
+                        onClick = {
+                            haptics.tap()
+                            onOpenStudentTools()
+                        },
+                        leadingIcon = {
+                            Icon(
+                                imageVector = Icons.Rounded.Style,
+                                contentDescription = null,
+                                modifier = Modifier.size(16.dp)
+                            )
+                        },
+                        label = {
+                            Text("Resúmenes y Fichas", style = MaterialTheme.typography.labelMedium, maxLines = 1, softWrap = false)
+                        },
+                        modifier = Modifier.testTag("open_student_tools_page_chip")
+                    )
                     listOf(
                         PedagogicalMode.STEP_BY_STEP,
                         PedagogicalMode.GUIDED_LEARNING,
@@ -923,20 +958,25 @@ fun ChatTutorScreen(
                         )
                     }
                     FilterChip(
-                        selected = deepReasoningEnabled,
+                        selected = !viewModel.isGuestMode && deepReasoningEnabled,
                         onClick = {
                             haptics.tap()
                             viewModel.toggleDeepReasoning()
                         },
                         leadingIcon = {
                             Icon(
-                                imageVector = Icons.Rounded.TravelExplore,
-                                contentDescription = null,
+                                imageVector = if (viewModel.isGuestMode) Icons.Rounded.Lock else Icons.Rounded.TravelExplore,
+                                contentDescription = if (viewModel.isGuestMode) "Bloqueado en modo invitado" else null,
                                 modifier = Modifier.size(16.dp)
                             )
                         },
                         label = {
-                            Text("Deep Research", style = MaterialTheme.typography.labelMedium, maxLines = 1, softWrap = false)
+                            Text(
+                                text = if (viewModel.isGuestMode) "Profundo · Cuenta" else "Deep Research",
+                                style = MaterialTheme.typography.labelMedium,
+                                maxLines = 1,
+                                softWrap = false
+                            )
                         },
                         modifier = Modifier.testTag("deep_reasoning_chip")
                     )
@@ -1414,14 +1454,15 @@ fun ChatTutorScreen(
                     }
                 }
 
+                val deepActive = !viewModel.isGuestMode && deepReasoningEnabled
                 Surface(
                     shape = RoundedCornerShape(16.dp),
-                    color = if (deepReasoningEnabled) {
+                    color = if (deepActive) {
                         MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.78f)
                     } else {
                         MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f)
                     },
-                    contentColor = if (deepReasoningEnabled) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface,
+                    contentColor = if (deepActive) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface,
                     modifier = Modifier
                         .fillMaxWidth()
                         .clickable {
@@ -1436,10 +1477,26 @@ fun ChatTutorScreen(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
-                        Icon(Icons.Rounded.TravelExplore, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                        Icon(
+                            imageVector = if (viewModel.isGuestMode) Icons.Rounded.Lock else Icons.Rounded.TravelExplore,
+                            contentDescription = if (viewModel.isGuestMode) "Bloqueado en modo invitado" else null,
+                            tint = MaterialTheme.colorScheme.primary
+                        )
                         Column(modifier = Modifier.weight(1f)) {
-                            Text("Deep Research", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
-                            Text("Investigación profunda con síntesis, fórmulas, fuentes Google y YouTube", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text(
+                                text = if (viewModel.isGuestMode) "Deep Research (Solo con cuenta)" else "Deep Research",
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.Bold
+                            )
+                            Text(
+                                text = if (viewModel.isGuestMode) {
+                                    "Bloqueado en Modo Invitado · Inicia sesión con Google para usar Gemini 3.8 Flash + Gemini Decision"
+                                } else {
+                                    "Gemini 3.8 Flash + Gemini Decision · Investigación profunda con síntesis y fuentes"
+                                },
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
                         }
                     }
                 }
@@ -1492,6 +1549,32 @@ fun ChatTutorScreen(
                         Column(modifier = Modifier.weight(1f)) {
                             Text("Pomodoro y formulario rápido", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
                             Text("Temporizador de estudio y fórmulas clave de ${selectedSubject.shortName}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                    }
+                }
+
+                Surface(
+                    shape = RoundedCornerShape(16.dp),
+                    color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f),
+                    contentColor = MaterialTheme.colorScheme.onSurface,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable {
+                            haptics.tap()
+                            showMediaSheet = false
+                            onOpenStudentTools()
+                        }
+                        .testTag("sheet_full_study_tools_button")
+                ) {
+                    Row(
+                        modifier = Modifier.padding(14.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        Icon(Icons.Rounded.Style, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("Herramientas de estudio", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                            Text("Resúmenes y esquemas, tareas con recordatorios y fichas", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                     }
                 }
@@ -1796,18 +1879,77 @@ fun ChatTutorScreen(
                     Spacer(Modifier.width(8.dp))
                     Text("Buscar esquema visual de '$term'")
                 }
+                androidx.compose.material3.OutlinedButton(
+                    onClick = {
+                        selectedConceptTerm = null
+                        onSaveConceptToFlashcards(term, selectedSubject)
+                    },
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("save_concept_to_flashcards_button")
+                ) {
+                    Icon(Icons.Rounded.Style, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(8.dp))
+                    Text("Guardar en Glosario / Fichas")
+                }
                 Spacer(modifier = Modifier.height(16.dp))
             }
         }
     }
 
     if (showUsageSheet) {
-        val activeQuotaMode = DailyUsage.modeFromEngine(assistantEngineMode.name, deepReasoningEnabled)
+        val activeQuotaMode = DailyUsage.modeFromEngine(assistantEngineMode.name, !viewModel.isGuestMode && deepReasoningEnabled)
         UsageStatisticsSheet(
             todayUsage = todayUsage,
             activeMode = activeQuotaMode,
             reduceMotion = reduceMotion,
             onDismiss = { showUsageSheet = false }
+        )
+    }
+
+    guestDeepReasoningNotice?.let { notice ->
+        AlertDialog(
+            onDismissRequest = { viewModel.dismissGuestDeepReasoningNotice() },
+            icon = {
+                Icon(
+                    imageVector = Icons.Rounded.Lock,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary
+                )
+            },
+            title = {
+                Text(
+                    text = "Razonamiento Profundo bloqueado",
+                    fontWeight = FontWeight.Bold
+                )
+            },
+            text = {
+                Text(
+                    text = notice,
+                    style = MaterialTheme.typography.bodyMedium
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        viewModel.dismissGuestDeepReasoningNotice()
+                        onSignInRequested()
+                    },
+                    modifier = Modifier.testTag("guest_lock_sign_in_button")
+                ) {
+                    Text("Iniciar sesión con Google")
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = { viewModel.dismissGuestDeepReasoningNotice() },
+                    modifier = Modifier.testTag("guest_lock_dismiss_button")
+                ) {
+                    Text("Seguir con 3.5 Flash Lite")
+                }
+            },
+            modifier = Modifier.testTag("guest_deep_reasoning_lock_dialog")
         )
     }
 }
@@ -2089,7 +2231,8 @@ private fun MessageBubble(
     onSpeak: () -> Unit,
     onSaveToLibrary: () -> Unit,
     onConceptClicked: (String) -> Unit,
-    onCreateDiagram: () -> Unit
+    onCreateDiagram: () -> Unit,
+    onSummarize: () -> Unit = {}
 ) {
     val isUser = MessageSender.fromRaw(message.sender) == MessageSender.USER
     Row(
@@ -2111,7 +2254,9 @@ private fun MessageBubble(
             },
             elevation = if (isUser) 1.dp else 3.dp,
             showTexture = !isUser,
-            modifier = Modifier.widthIn(max = 580.dp)
+            modifier = Modifier
+                .widthIn(max = 580.dp)
+                .animateContentSize()
         ) {
             Column(
                 modifier = Modifier.padding(14.dp),
@@ -2202,11 +2347,30 @@ private fun MessageBubble(
                 if (!isUser) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.End
+                        horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.End)
                     ) {
                         TextButton(
+                            onClick = onSummarize,
+                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 2.dp),
+                            modifier = Modifier
+                                .minimumInteractiveComponentSize()
+                                .testTag("message_summarize_button")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Summarize,
+                                contentDescription = null,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Spacer(Modifier.width(5.dp))
+                            Text(
+                                text = "Resumir",
+                                style = MaterialTheme.typography.labelMedium
+                            )
+                        }
+                        TextButton(
                             onClick = onCreateDiagram,
-                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 2.dp)
+                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 2.dp),
+                            modifier = Modifier.minimumInteractiveComponentSize()
                         ) {
                             Icon(
                                 imageVector = Icons.Rounded.AddPhotoAlternate,
@@ -2215,7 +2379,7 @@ private fun MessageBubble(
                             )
                             Spacer(Modifier.width(5.dp))
                             Text(
-                                text = "Buscar esquema en Google",
+                                text = "Buscar esquema",
                                 style = MaterialTheme.typography.labelMedium
                             )
                         }
@@ -2239,7 +2403,9 @@ private fun StreamingTutorBubble(
         SoftReliefSurface(
             shape = RoundedCornerShape(topStart = 22.dp, topEnd = 22.dp, bottomEnd = 22.dp, bottomStart = 6.dp),
             elevation = 3.dp,
-            modifier = Modifier.widthIn(max = 580.dp)
+            modifier = Modifier
+                .widthIn(max = 580.dp)
+                .animateContentSize()
         ) {
             Column(
                 modifier = Modifier.padding(14.dp),

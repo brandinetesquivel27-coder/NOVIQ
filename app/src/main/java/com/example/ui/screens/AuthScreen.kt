@@ -1,9 +1,5 @@
 package com.example.ui.screens
 
-import android.app.Activity
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.IntentSenderRequest
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
@@ -114,15 +110,16 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.credentials.CredentialManager
 import coil.compose.AsyncImage
 import com.example.R
 import com.example.core.haptics.LocalNoviqHaptics
 import com.example.data.auth.AuthDiagnosticError
+import com.example.data.auth.AuthDiagnosticException
+import com.example.data.auth.GoogleOAuthSessionSpec
 import com.example.data.auth.attemptAutoSignIn
+import com.example.data.auth.buildGoogleOAuthSessionSpec
+import com.example.data.auth.completeGoogleSignInWithWebIdToken
 import com.example.data.auth.findActivity
-import com.example.data.auth.handleGoogleSignInActivityResult
-import com.example.data.auth.onGoogleSignInClicked
 import com.example.data.auth.signOutUser
 import com.example.data.repository.BundledFontStyle
 import com.example.data.repository.IconMonochromeStyle
@@ -132,8 +129,10 @@ import com.example.data.repository.ThemeMode
 import com.example.data.repository.VisualVariant
 import com.example.ui.components.BreathingNoviqLogo
 import com.example.ui.components.ExpressiveFloatingPillBar
+import com.example.ui.components.GoogleOAuthWebDialog
 import com.example.ui.components.SoftReliefSurface
 import com.example.ui.components.progressiveEdgeMask
+import java.util.UUID
 import com.example.ui.theme.LocalIsDarkTheme
 import com.example.ui.theme.LocalLiquidGlassConfig
 import kotlinx.coroutines.delay
@@ -188,9 +187,6 @@ fun AuthScreen(
     val clipboard = LocalClipboardManager.current
     val hostContext = remember(context) { context.findActivity() ?: context }
     val scope = rememberCoroutineScope()
-    val credentialManager = remember(hostContext) {
-        runCatching { CredentialManager.create(hostContext) }.getOrNull()
-    }
     val haptics = LocalNoviqHaptics.current
     val isDark = LocalIsDarkTheme.current
 
@@ -199,7 +195,7 @@ fun AuthScreen(
     var isLaunchingGoogleAuth by remember { mutableStateOf(false) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
     var diagnosticError by remember { mutableStateOf<AuthDiagnosticError?>(null) }
-    var pendingFallbackDiagnostic by remember { mutableStateOf<AuthDiagnosticError?>(null) }
+    var activeOAuthSpec by remember { mutableStateOf<GoogleOAuthSessionSpec?>(null) }
 
     var showLanguagePicker by remember { mutableStateOf(false) }
     var showAccessibilityPanel by remember { mutableStateOf(false) }
@@ -233,7 +229,7 @@ fun AuthScreen(
         scope.launch {
             errorMessage = null
             diagnosticError = null
-            pendingFallbackDiagnostic = null
+            activeOAuthSpec = null
             accountPickerStatus = "Cuenta ${account.displayName} verificada · Iniciando Noviq…"
             if (!reduceMotion && isLaunchingGoogleAuth) {
                 delay(240L)
@@ -244,31 +240,34 @@ fun AuthScreen(
         }
     }
 
-    val fallbackSignInLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.StartIntentSenderForResult()
-    ) { result ->
-        val priorDiag = pendingFallbackDiagnostic
-        pendingFallbackDiagnostic = null
-        handleGoogleSignInActivityResult(
+    val startWebGoogleOAuth: () -> Unit = {
+        errorMessage = null
+        diagnosticError = null
+        val state = UUID.randomUUID().toString()
+        val nonce = UUID.randomUUID().toString()
+        val specResult = buildGoogleOAuthSessionSpec(
             context = hostContext,
-            resultCode = result.resultCode,
-            resultData = result.data,
-            priorAttemptDiagnostic = priorDiag,
-            onAuthSuccess = completeAuthTransition,
-            onAuthError = { diag ->
-                accountPickerStatus = null
-                isLoading = false
-                isLaunchingGoogleAuth = false
-                errorMessage = "${diag.code}: ${diag.message}"
-                diagnosticError = diag
-            },
-            onAuthCancelled = {
-                accountPickerStatus = null
-                isLoading = false
-                isLaunchingGoogleAuth = false
-            },
-            scope = scope
+            state = state,
+            nonce = nonce
         )
+        specResult.onSuccess { spec ->
+            isLaunchingGoogleAuth = true
+            isLoading = true
+            accountPickerStatus = "Abre tu cuenta de Google en acceso web OAuth 2.0…"
+            activeOAuthSpec = spec
+        }.onFailure { err ->
+            val diag = (err as? AuthDiagnosticException)?.diagnostic ?: AuthDiagnosticError(
+                code = "OAUTH_CONFIG_ERROR",
+                title = "Error de configuración OAuth",
+                message = err.localizedMessage ?: "No se pudo preparar la URL de acceso web de Google.",
+                technicalDetail = err.javaClass.simpleName
+            )
+            accountPickerStatus = null
+            isLoading = false
+            isLaunchingGoogleAuth = false
+            errorMessage = "${diag.code}: ${diag.message}"
+            diagnosticError = diag
+        }
     }
 
     val dynamicTaglines = remember {
@@ -304,16 +303,13 @@ fun AuthScreen(
 
         if (activeAccount == null && !isLoading) {
             attemptAutoSignIn(
-                context = hostContext,
-                credentialManager = credentialManager,
                 onAuthSuccess = { account ->
                     isCheckingSession = false
                     completeAuthTransition(account)
                 },
                 onUnauthenticated = {
                     isCheckingSession = false
-                },
-                scope = scope
+                }
             )
         } else {
             isCheckingSession = false
@@ -1082,7 +1078,6 @@ fun AuthScreen(
                             onClick = {
                                 haptics.tap()
                                 signOutUser(
-                                    credentialManager = credentialManager,
                                     scope = scope,
                                     onSignOutComplete = onSignedOut
                                 )
@@ -1142,51 +1137,7 @@ fun AuthScreen(
                         Button(
                             onClick = {
                                 haptics.confirm()
-                                errorMessage = null
-                                diagnosticError = null
-                                pendingFallbackDiagnostic = null
-                                isLaunchingGoogleAuth = true
-                                accountPickerStatus = "Selecciona tu cuenta de Google para continuar…"
-                                isLoading = true
-                                onGoogleSignInClicked(
-                                    context = hostContext,
-                                    credentialManager = credentialManager,
-                                    onAuthSuccess = completeAuthTransition,
-                                    onAuthError = { diag ->
-                                        accountPickerStatus = null
-                                        isLoading = false
-                                        isLaunchingGoogleAuth = false
-                                        errorMessage = "${diag.code}: ${diag.message}"
-                                        diagnosticError = diag
-                                    },
-                                    scope = scope,
-                                    onAuthCancelled = {
-                                        accountPickerStatus = null
-                                        isLoading = false
-                                        isLaunchingGoogleAuth = false
-                                    },
-                                    onLaunchFallbackIntent = { pendingIntent, priorDiag ->
-                                        pendingFallbackDiagnostic = priorDiag
-                                        runCatching {
-                                            fallbackSignInLauncher.launch(
-                                                IntentSenderRequest.Builder(pendingIntent).build()
-                                            )
-                                        }.onFailure { err ->
-                                            pendingFallbackDiagnostic = null
-                                            accountPickerStatus = null
-                                            isLoading = false
-                                            isLaunchingGoogleAuth = false
-                                            val diag = AuthDiagnosticError(
-                                                code = "INTENT_SENDER_FAILED",
-                                                title = "No se pudo abrir el selector",
-                                                message = "El selector alternativo de Google no pudo iniciarse en este dispositivo.",
-                                                technicalDetail = err.localizedMessage ?: err.javaClass.simpleName
-                                            )
-                                            errorMessage = "${diag.code}: ${diag.message}"
-                                            diagnosticError = diag
-                                        }
-                                    }
-                                )
+                                startWebGoogleOAuth()
                             },
                             enabled = !isLoading,
                             shape = RoundedCornerShape(50),
@@ -1277,48 +1228,7 @@ fun AuthScreen(
                         onClick = {
                             diagnosticError = null
                             haptics.tap()
-                            errorMessage = null
-                            pendingFallbackDiagnostic = null
-                            isLaunchingGoogleAuth = true
-                            accountPickerStatus = "Reintentando verificación con Google…"
-                            isLoading = true
-                            onGoogleSignInClicked(
-                                context = hostContext,
-                                credentialManager = credentialManager,
-                                onAuthSuccess = completeAuthTransition,
-                                onAuthError = { nextDiag ->
-                                    accountPickerStatus = null
-                                    isLoading = false
-                                    isLaunchingGoogleAuth = false
-                                    errorMessage = "${nextDiag.code}: ${nextDiag.message}"
-                                    diagnosticError = nextDiag
-                                },
-                                scope = scope,
-                                onAuthCancelled = {
-                                    accountPickerStatus = null
-                                    isLoading = false
-                                    isLaunchingGoogleAuth = false
-                                },
-                                onLaunchFallbackIntent = { pendingIntent, prior ->
-                                    pendingFallbackDiagnostic = prior
-                                    runCatching {
-                                        fallbackSignInLauncher.launch(
-                                            IntentSenderRequest.Builder(pendingIntent).build()
-                                        )
-                                    }.onFailure { err ->
-                                        pendingFallbackDiagnostic = null
-                                        accountPickerStatus = null
-                                        isLoading = false
-                                        isLaunchingGoogleAuth = false
-                                        diagnosticError = AuthDiagnosticError(
-                                            code = "INTENT_SENDER_FAILED",
-                                            title = "Error al reintentar selector",
-                                            message = err.localizedMessage ?: "No se pudo abrir el selector de cuentas.",
-                                            technicalDetail = err.javaClass.simpleName
-                                        )
-                                    }
-                                }
-                            )
+                            startWebGoogleOAuth()
                         },
                         modifier = Modifier.testTag("auth_error_retry_button")
                     ) {
@@ -1351,6 +1261,42 @@ fun AuthScreen(
                     }
                 },
                 modifier = Modifier.testTag("auth_error_diagnostic_dialog")
+            )
+        }
+
+        activeOAuthSpec?.let { spec ->
+            GoogleOAuthWebDialog(
+                spec = spec,
+                onIdTokenReceived = { idToken ->
+                    activeOAuthSpec = null
+                    accountPickerStatus = "Validando acceso con Firebase…"
+                    completeGoogleSignInWithWebIdToken(
+                        idToken = idToken,
+                        onAuthSuccess = completeAuthTransition,
+                        onAuthError = { diag ->
+                            accountPickerStatus = null
+                            isLoading = false
+                            isLaunchingGoogleAuth = false
+                            errorMessage = "${diag.code}: ${diag.message}"
+                            diagnosticError = diag
+                        },
+                        scope = scope
+                    )
+                },
+                onError = { diag ->
+                    activeOAuthSpec = null
+                    accountPickerStatus = null
+                    isLoading = false
+                    isLaunchingGoogleAuth = false
+                    errorMessage = "${diag.code}: ${diag.message}"
+                    diagnosticError = diag
+                },
+                onCancelled = {
+                    activeOAuthSpec = null
+                    accountPickerStatus = null
+                    isLoading = false
+                    isLaunchingGoogleAuth = false
+                }
             )
         }
     }

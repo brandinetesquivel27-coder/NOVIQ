@@ -26,6 +26,7 @@ import androidx.compose.material.icons.outlined.Forum
 import androidx.compose.material.icons.outlined.Image
 import androidx.compose.material.icons.outlined.RecordVoiceOver
 import androidx.compose.material.icons.outlined.Settings
+import androidx.compose.material.icons.outlined.Style
 import androidx.compose.material.icons.outlined.TrackChanges
 import androidx.compose.material.icons.rounded.AddComment
 import androidx.compose.material.icons.rounded.ChatBubbleOutline
@@ -65,6 +66,7 @@ enum class DrawerDestination {
     CHAT,
     VOICE,
     REINFORCEMENT,
+    STUDY_TOOLS,
     LIBRARY,
     IMAGES,
     PROGRESS,
@@ -139,7 +141,7 @@ fun StudyDrawerContent(
                             color = MaterialTheme.colorScheme.primary.copy(alpha = 0.14f)
                         ) {
                             Text(
-                                text = "17.6.3",
+                                text = "17.6.4",
                                 style = MaterialTheme.typography.labelSmall,
                                 fontWeight = FontWeight.Bold,
                                 color = MaterialTheme.colorScheme.primary,
@@ -228,6 +230,13 @@ fun StudyDrawerContent(
                 selected = currentDestination == DrawerDestination.REINFORCEMENT,
                 testTag = "drawer_nav_reinforcement",
                 onClick = { onNavigate(DrawerDestination.REINFORCEMENT) }
+            )
+            DrawerShortcutItem(
+                label = "Herramientas de estudio",
+                icon = Icons.Outlined.Style,
+                selected = currentDestination == DrawerDestination.STUDY_TOOLS,
+                testTag = "drawer_nav_study_tools",
+                onClick = { onNavigate(DrawerDestination.STUDY_TOOLS) }
             )
             DrawerShortcutItem(
                 label = "Biblioteca",

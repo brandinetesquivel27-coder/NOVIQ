@@ -4,7 +4,10 @@ import android.graphics.Bitmap
 import com.example.data.model.AutoModelTier
 import com.example.data.model.PedagogicalMode
 import com.example.data.model.StudyMessage
+import com.example.data.model.StudySummaryFormat
+import com.example.data.model.StudySummaryResult
 import com.example.data.model.SubjectArea
+import com.example.data.model.buildOfflineQuickSummary
 import com.example.data.repository.StudyLanguage
 import kotlinx.coroutines.flow.Flow
 
@@ -72,4 +75,16 @@ interface TutorGateway {
         count: Int = 6,
         excludeQuestions: List<String> = emptyList()
     ): List<ReinforcementExercise> = emptyList()
+
+    suspend fun generateQuickSummary(
+        subject: SubjectArea,
+        sourceText: String,
+        format: StudySummaryFormat,
+        studentName: String = "Estudiante"
+    ): StudySummaryResult = buildOfflineQuickSummary(
+        subject = subject,
+        sourceText = sourceText,
+        format = format,
+        studentName = studentName
+    )
 }

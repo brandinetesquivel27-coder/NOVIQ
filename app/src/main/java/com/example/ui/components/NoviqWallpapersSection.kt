@@ -332,7 +332,7 @@ private fun NoviqWallpaperPhoneMockup(
                         color = contentTint
                     )
                     Text(
-                        text = "Miércoles · Noviq 17.6.3",
+                        text = "Miércoles · Noviq 17.6.4",
                         style = MaterialTheme.typography.labelSmall,
                         color = contentTint.copy(alpha = 0.85f)
                     )

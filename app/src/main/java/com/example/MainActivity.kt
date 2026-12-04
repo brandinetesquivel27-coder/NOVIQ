@@ -110,6 +110,7 @@ import com.example.data.repository.MotionLevel
 import com.example.data.repository.PreferencesRepository
 import com.example.data.repository.ProgressRepository
 import com.example.data.repository.QuotaRepository
+import com.example.data.repository.StudentToolsRepository
 import com.example.data.repository.StudyImageStorage
 import com.example.data.repository.StudySessionRepository
 import com.example.data.repository.UpdateCheckRepository
@@ -125,6 +126,7 @@ import com.example.ui.screens.LibraryAndImagesScreen
 import com.example.ui.screens.NoviqOnboardingScreen
 import com.example.ui.screens.ProgressAchievementsScreen
 import com.example.ui.screens.SettingsSheetType
+import com.example.ui.screens.StudentStudyToolsScreen
 import com.example.ui.screens.StudyHubSection
 import com.example.ui.screens.SubjectReinforcementScreen
 import com.example.ui.screens.VoiceTutorScreen
@@ -133,6 +135,7 @@ import com.example.ui.viewmodel.ImagesViewModel
 import com.example.ui.viewmodel.ProgressViewModel
 import com.example.ui.viewmodel.ReinforcementViewModel
 import com.example.ui.viewmodel.SettingsViewModel
+import com.example.ui.viewmodel.StudentToolsViewModel
 import com.example.ui.viewmodel.TutorViewModel
 import com.example.ui.viewmodel.VoiceViewModel
 import com.example.voice.HeyNoviqHotwordMatcher
@@ -155,6 +158,7 @@ private enum class NoviqDestination {
     TUTOR,
     VOICE,
     REINFORCEMENT,
+    STUDY_TOOLS,
     LIBRARY,
     PROGRESS,
     SETTINGS
@@ -322,6 +326,12 @@ private fun NoviqRootApp() {
         }
     }
 
+    LaunchedEffect(currentUser?.uid) {
+        if (currentUser != null) {
+            preferencesRepository.setAssistantEngineMode(com.example.data.repository.AssistantEngineMode.DEEP_ARGON)
+        }
+    }
+
     LaunchedEffect(Unit) {
         HeyNoviqWakeState.wakeTriggerFlow.collect {
             if (currentUser != null) {
@@ -416,6 +426,11 @@ private fun NoviqRootApp() {
                                     pendingQuickEntry = null
                                     hasEnteredStudySpace = true
                                     showOnboardingGuide = !preferences.onboardingCompleted
+                                    rootScope.launch {
+                                        preferencesRepository.setAssistantEngineMode(
+                                            com.example.data.repository.AssistantEngineMode.DEEP_ARGON
+                                        )
+                                    }
                                 },
                                 onEnterStudySpace = {
                                     pendingQuickEntry = null
@@ -427,6 +442,11 @@ private fun NoviqRootApp() {
                                     pendingQuickEntry = null
                                     hasEnteredStudySpace = true
                                     showOnboardingGuide = !preferences.onboardingCompleted
+                                    rootScope.launch {
+                                        preferencesRepository.setAssistantEngineMode(
+                                            com.example.data.repository.AssistantEngineMode.FAST_LITE
+                                        )
+                                    }
                                 },
                                 onSelectStudyLanguage = { lang ->
                                     rootScope.launch { preferencesRepository.setStudyLanguage(lang) }
@@ -534,6 +554,13 @@ private fun NoviqRootApp() {
                                         showOnboardingGuide = false
                                         hasEnteredStudySpace = false
                                     },
+                                    onSignInRequested = {
+                                        isGuestMode = false
+                                        localGoogleAccount = null
+                                        pendingQuickEntry = null
+                                        showOnboardingGuide = false
+                                        hasEnteredStudySpace = false
+                                    },
                                     onRequestExitApp = { isExitingApp = true }
                                 )
                             }
@@ -607,6 +634,7 @@ private fun AuthenticatedNoviqShell(
     initialQuickEntry: AuthQuickEntry?,
     onConsumeQuickEntry: () -> Unit,
     onSignedOut: () -> Unit,
+    onSignInRequested: () -> Unit,
     onRequestExitApp: () -> Unit
 ) {
     val tutorGateway = remember { FirebaseAiTutorGateway() }
@@ -666,7 +694,8 @@ private fun AuthenticatedNoviqShell(
                     backupRepository = BackupRepository(
                         context = app.applicationContext,
                         preferencesRepository = preferencesRepository,
-                        sessionRepository = sessionRepo
+                        sessionRepository = sessionRepo,
+                        studentToolsRepository = StudentToolsRepository(app.applicationContext)
                     ),
                     updateCheckRepository = UpdateCheckRepository(),
                     fontDownloadManager = FontDownloadManager(app.applicationContext),
@@ -718,6 +747,23 @@ private fun AuthenticatedNoviqShell(
                     tutorGateway = tutorGateway,
                     progressRepository = ProgressRepository(db),
                     currentUserId = currentUserId
+                )
+            }
+        }
+    )
+
+    val studentToolsViewModel: StudentToolsViewModel = viewModel(
+        key = "tools_$currentUserId",
+        factory = viewModelFactory {
+            initializer {
+                val app = checkNotNull(this[APPLICATION_KEY])
+                val db = obtainFirestoreSafely(app)
+                StudentToolsViewModel(
+                    toolsRepository = StudentToolsRepository(app.applicationContext),
+                    sessionRepository = StudySessionRepository(db),
+                    tutorGateway = tutorGateway,
+                    currentUserId = currentUserId,
+                    studentName = userDisplayName
                 )
             }
         }
@@ -788,6 +834,7 @@ private fun AuthenticatedNoviqShell(
         val studySubject = when (selectedTab) {
             NoviqDestination.TUTOR,
             NoviqDestination.REINFORCEMENT,
+            NoviqDestination.STUDY_TOOLS,
             NoviqDestination.LIBRARY -> activeTutorSubject
             NoviqDestination.VOICE -> activeVoiceSubject
             NoviqDestination.PROGRESS, NoviqDestination.SETTINGS -> null
@@ -823,6 +870,7 @@ private fun AuthenticatedNoviqShell(
         NoviqDestination.TUTOR -> DrawerDestination.CHAT
         NoviqDestination.VOICE -> DrawerDestination.VOICE
         NoviqDestination.REINFORCEMENT -> DrawerDestination.REINFORCEMENT
+        NoviqDestination.STUDY_TOOLS -> DrawerDestination.STUDY_TOOLS
         NoviqDestination.LIBRARY -> if (selectedHubSection == StudyHubSection.IMAGES) {
             DrawerDestination.IMAGES
         } else {
@@ -863,6 +911,7 @@ private fun AuthenticatedNoviqShell(
                         DrawerDestination.CHAT -> selectedTab = NoviqDestination.TUTOR
                         DrawerDestination.VOICE -> selectedTab = NoviqDestination.VOICE
                         DrawerDestination.REINFORCEMENT -> selectedTab = NoviqDestination.REINFORCEMENT
+                        DrawerDestination.STUDY_TOOLS -> selectedTab = NoviqDestination.STUDY_TOOLS
                         DrawerDestination.LIBRARY -> {
                             selectedHubSection = StudyHubSection.LIBRARY
                             selectedTab = NoviqDestination.LIBRARY
@@ -906,6 +955,7 @@ private fun AuthenticatedNoviqShell(
                     imagesViewModel = imagesViewModel,
                     progressViewModel = progressViewModel,
                     reinforcementViewModel = reinforcementViewModel,
+                    studentToolsViewModel = studentToolsViewModel,
                     preferences = preferences,
                     preferencesRepository = preferencesRepository,
                     userEmail = userEmail,
@@ -917,7 +967,8 @@ private fun AuthenticatedNoviqShell(
                     onOpenDrawer = { drawerScope.launch { drawerState.open() } },
                     onSelectTab = { selectedTab = it },
                     onSelectHubSection = { selectedHubSection = it },
-                    onSignedOut = onSignedOut
+                    onSignedOut = onSignedOut,
+                    onSignInRequested = onSignInRequested
                 )
 
                 HeyNoviqWakeOverlay(
@@ -950,6 +1001,7 @@ private fun DestinationContent(
     imagesViewModel: ImagesViewModel,
     progressViewModel: ProgressViewModel,
     reinforcementViewModel: ReinforcementViewModel,
+    studentToolsViewModel: StudentToolsViewModel,
     preferences: AppPreferences,
     preferencesRepository: PreferencesRepository,
     userEmail: String?,
@@ -961,7 +1013,8 @@ private fun DestinationContent(
     onOpenDrawer: () -> Unit,
     onSelectTab: (NoviqDestination) -> Unit,
     onSelectHubSection: (StudyHubSection) -> Unit,
-    onSignedOut: () -> Unit
+    onSignedOut: () -> Unit,
+    onSignInRequested: () -> Unit
 ) {
     val activeTutorSubject by tutorViewModel.selectedSubject.collectAsStateWithLifecycle()
     val destScope = rememberCoroutineScope()
@@ -1011,7 +1064,20 @@ private fun DestinationContent(
                     reinforcementViewModel.exitToSubjectSetup()
                     reinforcementViewModel.selectSubject(activeTutorSubject)
                     onSelectTab(NoviqDestination.REINFORCEMENT)
-                }
+                },
+                onOpenStudentTools = {
+                    studentToolsViewModel.selectSummarySubject(activeTutorSubject)
+                    onSelectTab(NoviqDestination.STUDY_TOOLS)
+                },
+                onSummarizeMessage = { content ->
+                    studentToolsViewModel.summarizeChatMessage(content, activeTutorSubject)
+                    onSelectTab(NoviqDestination.STUDY_TOOLS)
+                },
+                onSaveConceptToFlashcards = { term, subject ->
+                    studentToolsViewModel.quickSaveConceptFromChat(term, subject)
+                    onSelectTab(NoviqDestination.STUDY_TOOLS)
+                },
+                onSignInRequested = onSignInRequested
             )
 
             NoviqDestination.VOICE -> VoiceTutorScreen(
@@ -1036,6 +1102,17 @@ private fun DestinationContent(
             NoviqDestination.REINFORCEMENT -> SubjectReinforcementScreen(
                 viewModel = reinforcementViewModel,
                 activeSubject = activeTutorSubject,
+                reduceMotion = preferences.reduceMotion,
+                onOpenDrawer = onOpenDrawer,
+                onPracticeInChat = { subject, prompt ->
+                    tutorViewModel.selectSubject(subject)
+                    tutorViewModel.sendMessage(prompt)
+                    onSelectTab(NoviqDestination.TUTOR)
+                }
+            )
+
+            NoviqDestination.STUDY_TOOLS -> StudentStudyToolsScreen(
+                viewModel = studentToolsViewModel,
                 reduceMotion = preferences.reduceMotion,
                 onOpenDrawer = onOpenDrawer,
                 onPracticeInChat = { subject, prompt ->
@@ -1122,6 +1199,9 @@ private fun DestinationContent(
                 },
                 onOpenProgress = {
                     onSelectTab(NoviqDestination.PROGRESS)
+                },
+                onOpenStudentTools = {
+                    onSelectTab(NoviqDestination.STUDY_TOOLS)
                 },
                 onSignedOut = onSignedOut
             )
