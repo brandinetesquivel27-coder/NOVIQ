@@ -4,6 +4,7 @@ import android.annotation.SuppressLint
 import android.graphics.Bitmap
 import android.view.ViewGroup
 import android.webkit.CookieManager
+import android.webkit.RenderProcessGoneDetail
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
@@ -19,8 +20,11 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Close
@@ -33,12 +37,14 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -56,6 +62,7 @@ import androidx.compose.ui.window.DialogProperties
 import com.example.data.auth.AuthDiagnosticError
 import com.example.data.auth.GoogleOAuthCallbackResult
 import com.example.data.auth.GoogleOAuthSessionSpec
+import com.example.data.auth.findActivity
 import com.example.data.auth.parseGoogleOAuthCallbackUrl
 import java.util.concurrent.atomic.AtomicBoolean
 
@@ -75,6 +82,7 @@ fun GoogleOAuthWebDialog(
     var webErrorMessage by remember { mutableStateOf<String?>(null) }
     var currentHostLabel by remember { mutableStateOf("accounts.google.com") }
     var webViewRef by remember { mutableStateOf<WebView?>(null) }
+    var webViewEpoch by remember { mutableIntStateOf(0) }
     val hasCompleted = remember(spec) { AtomicBoolean(false) }
 
     fun handlePossibleCallback(url: String?): Boolean {
@@ -121,6 +129,9 @@ fun GoogleOAuthWebDialog(
         onDispose {
             runCatching {
                 webViewRef?.stopLoading()
+                webViewRef?.webViewClient = WebViewClient()
+                webViewRef?.webChromeClient = null
+                (webViewRef?.parent as? ViewGroup)?.removeView(webViewRef)
                 webViewRef?.destroy()
             }
             webViewRef = null
@@ -135,17 +146,19 @@ fun GoogleOAuthWebDialog(
         },
         properties = DialogProperties(
             usePlatformDefaultWidth = false,
+            decorFitsSystemWindows = false,
             dismissOnBackPress = true,
             dismissOnClickOutside = false
         )
     ) {
-        Surface(
-            shape = RoundedCornerShape(24.dp),
-            color = MaterialTheme.colorScheme.surface,
-            tonalElevation = 6.dp,
+        SoftReliefSurface(
+            shape = RoundedCornerShape(26.dp),
+            containerColor = NoviqSheetDefaults.containerColor(),
             modifier = Modifier
                 .fillMaxSize()
-                .padding(horizontal = 10.dp, vertical = 22.dp)
+                .statusBarsPadding()
+                .navigationBarsPadding()
+                .padding(horizontal = 10.dp, vertical = 14.dp)
                 .testTag("google_oauth_web_dialog")
         ) {
             Column(modifier = Modifier.fillMaxSize()) {
@@ -199,7 +212,13 @@ fun GoogleOAuthWebDialog(
                     IconButton(
                         onClick = {
                             webErrorMessage = null
-                            webViewRef?.reload()
+                            isLoadingPage = true
+                            val wv = webViewRef
+                            if (wv != null) {
+                                wv.reload()
+                            } else {
+                                webViewEpoch++
+                            }
                         },
                         modifier = Modifier
                             .minimumInteractiveComponentSize()
@@ -224,108 +243,132 @@ fun GoogleOAuthWebDialog(
                 }
 
                 Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
-                    AndroidView(
-                        factory = { ctx ->
-                            WebView(ctx).apply {
-                                layoutParams = ViewGroup.LayoutParams(
-                                    ViewGroup.LayoutParams.MATCH_PARENT,
-                                    ViewGroup.LayoutParams.MATCH_PARENT
-                                )
-                                settings.apply {
-                                    javaScriptEnabled = true
-                                    domStorageEnabled = true
-                                    databaseEnabled = true
-                                    useWideViewPort = true
-                                    loadWithOverviewMode = true
-                                    setSupportZoom(true)
-                                    builtInZoomControls = true
-                                    displayZoomControls = false
-                                    setSupportMultipleWindows(false)
-                                    javaScriptCanOpenWindowsAutomatically = false
-                                    mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
-                                    userAgentString = MOBILE_CHROME_USER_AGENT
-                                }
-
-                                val cookieManager = CookieManager.getInstance()
-                                cookieManager.setAcceptCookie(true)
-                                cookieManager.setAcceptThirdPartyCookies(this, true)
-
-                                webChromeClient = object : WebChromeClient() {
-                                    override fun onProgressChanged(view: WebView?, newProgress: Int) {
-                                        loadProgress = newProgress
-                                        isLoadingPage = newProgress < 100
+                    key(webViewEpoch) {
+                        AndroidView(
+                            factory = { ctx ->
+                                val targetCtx = ctx.findActivity() ?: ctx
+                                WebView(targetCtx).apply {
+                                    layoutParams = ViewGroup.LayoutParams(
+                                        ViewGroup.LayoutParams.MATCH_PARENT,
+                                        ViewGroup.LayoutParams.MATCH_PARENT
+                                    )
+                                    runCatching {
+                                        // Set software layer type to prevent GPU rendernode crashes in containerized emulators
+                                        setLayerType(android.view.View.LAYER_TYPE_SOFTWARE, null)
                                     }
-                                }
+                                    settings.apply {
+                                        javaScriptEnabled = true
+                                        domStorageEnabled = true
+                                        useWideViewPort = true
+                                        loadWithOverviewMode = true
+                                        setSupportZoom(false)
+                                        builtInZoomControls = false
+                                        displayZoomControls = false
+                                        setSupportMultipleWindows(false)
+                                        javaScriptCanOpenWindowsAutomatically = false
+                                        mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
+                                        userAgentString = MOBILE_CHROME_USER_AGENT
+                                        allowContentAccess = true
+                                        allowFileAccess = false
+                                        cacheMode = WebSettings.LOAD_DEFAULT
+                                    }
 
-                                webViewClient = object : WebViewClient() {
-                                    override fun shouldOverrideUrlLoading(
-                                        view: WebView?,
-                                        request: WebResourceRequest?
-                                    ): Boolean {
-                                        val nextUrl = request?.url?.toString().orEmpty()
-                                        if (handlePossibleCallback(nextUrl)) {
+                                    val cookieManager = CookieManager.getInstance()
+                                    cookieManager.setAcceptCookie(true)
+                                    cookieManager.setAcceptThirdPartyCookies(this, true)
+
+                                    webChromeClient = object : WebChromeClient() {
+                                        override fun onProgressChanged(view: WebView?, newProgress: Int) {
+                                            loadProgress = newProgress
+                                            isLoadingPage = newProgress < 100
+                                        }
+                                    }
+
+                                    webViewClient = object : WebViewClient() {
+                                        override fun onRenderProcessGone(
+                                            view: WebView?,
+                                            detail: RenderProcessGoneDetail?
+                                        ): Boolean {
+                                            runCatching {
+                                                view?.stopLoading()
+                                                (view?.parent as? ViewGroup)?.removeView(view)
+                                                view?.destroy()
+                                            }
+                                            webViewRef = null
+                                            isLoadingPage = false
+                                            webErrorMessage = "El entorno virtual no dispone de aceleración gráfica GPU (rendernode). Puedes reintentar con motor por software o continuar directamente como invitado."
                                             return true
                                         }
-                                        if (nextUrl.startsWith("http://") || nextUrl.startsWith("https://")) {
-                                            return false
+
+                                        override fun shouldOverrideUrlLoading(
+                                            view: WebView?,
+                                            request: WebResourceRequest?
+                                        ): Boolean {
+                                            val nextUrl = request?.url?.toString().orEmpty()
+                                            if (handlePossibleCallback(nextUrl)) {
+                                                return true
+                                            }
+                                            if (nextUrl.startsWith("http://") || nextUrl.startsWith("https://")) {
+                                                return false
+                                            }
+                                            // Ignore non-http external schemes cleanly inside OAuth dialog
+                                            return true
                                         }
-                                        // Ignore non-http external schemes cleanly inside OAuth dialog
-                                        return true
-                                    }
 
-                                    override fun onPageStarted(view: WebView?, url: String?, favicon: Bitmap?) {
-                                        super.onPageStarted(view, url, favicon)
-                                        isLoadingPage = true
-                                        webErrorMessage = null
-                                        runCatching {
-                                            android.net.Uri.parse(url.orEmpty()).host?.takeIf { it.isNotBlank() }
-                                        }.getOrNull()?.let { currentHostLabel = it }
+                                        override fun onPageStarted(view: WebView?, url: String?, favicon: Bitmap?) {
+                                            super.onPageStarted(view, url, favicon)
+                                            isLoadingPage = true
+                                            webErrorMessage = null
+                                            runCatching {
+                                                android.net.Uri.parse(url.orEmpty()).host?.takeIf { it.isNotBlank() }
+                                            }.getOrNull()?.let { currentHostLabel = it }
 
-                                        if (handlePossibleCallback(url)) {
-                                            view?.stopLoading()
+                                            if (handlePossibleCallback(url)) {
+                                                view?.stopLoading()
+                                            }
                                         }
-                                    }
 
-                                    override fun doUpdateVisitedHistory(view: WebView?, url: String?, isReload: Boolean) {
-                                        super.doUpdateVisitedHistory(view, url, isReload)
-                                        handlePossibleCallback(url)
-                                    }
+                                        override fun doUpdateVisitedHistory(view: WebView?, url: String?, isReload: Boolean) {
+                                            super.doUpdateVisitedHistory(view, url, isReload)
+                                            handlePossibleCallback(url)
+                                        }
 
-                                    override fun onPageFinished(view: WebView?, url: String?) {
-                                        super.onPageFinished(view, url)
-                                        isLoadingPage = false
-                                        if (handlePossibleCallback(url)) return
-                                        if (!url.isNullOrBlank() && url.startsWith(spec.redirectUriPrefix, ignoreCase = true)) {
-                                            view?.evaluateJavascript("window.location.href") { jsHref ->
-                                                val cleaned = jsHref?.trim()?.trim('"')?.replace("\\u0026", "&")
-                                                handlePossibleCallback(cleaned)
+                                        override fun onPageFinished(view: WebView?, url: String?) {
+                                            super.onPageFinished(view, url)
+                                            isLoadingPage = false
+                                            if (handlePossibleCallback(url)) return
+                                            if (!url.isNullOrBlank() && url.startsWith(spec.redirectUriPrefix, ignoreCase = true)) {
+                                                view?.evaluateJavascript("window.location.href") { jsHref ->
+                                                    val cleaned = jsHref?.trim()?.trim('"')?.replace("\\u0026", "&")
+                                                    handlePossibleCallback(cleaned)
+                                                }
+                                            }
+                                        }
+
+                                        override fun onReceivedError(
+                                            view: WebView?,
+                                            request: WebResourceRequest?,
+                                            error: WebResourceError?
+                                        ) {
+                                            super.onReceivedError(view, request, error)
+                                            if (request?.isForMainFrame == true && !hasCompleted.get()) {
+                                                val failingUrl = request.url?.toString().orEmpty()
+                                                if (!handlePossibleCallback(failingUrl)) {
+                                                    isLoadingPage = false
+                                                    webErrorMessage = error?.description?.toString()?.takeIf { it.isNotBlank() }
+                                                        ?: "No se pudo conectar con la página de Google."
+                                                }
                                             }
                                         }
                                     }
 
-                                    override fun onReceivedError(
-                                        view: WebView?,
-                                        request: WebResourceRequest?,
-                                        error: WebResourceError?
-                                    ) {
-                                        super.onReceivedError(view, request, error)
-                                        if (request?.isForMainFrame == true && !hasCompleted.get()) {
-                                            val failingUrl = request.url?.toString().orEmpty()
-                                            if (!handlePossibleCallback(failingUrl)) {
-                                                isLoadingPage = false
-                                                webErrorMessage = error?.description?.toString()?.takeIf { it.isNotBlank() }
-                                                    ?: "No se pudo conectar con la página de Google."
-                                            }
-                                        }
-                                    }
+                                    webViewRef = this
+                                    loadUrl(spec.authorizationUrl)
                                 }
-
-                                webViewRef = this
-                                loadUrl(spec.authorizationUrl)
-                            }
-                        },
-                        modifier = Modifier.fillMaxSize()
-                    )
+                            },
+                            modifier = Modifier.fillMaxSize()
+                        )
+                    }
 
                     webErrorMessage?.let { errText ->
                         Surface(
@@ -347,7 +390,7 @@ fun GoogleOAuthWebDialog(
                                 )
                                 Spacer(modifier = Modifier.height(12.dp))
                                 Text(
-                                    text = "Error de conexión OAuth",
+                                    text = "Entorno sin aceleración gráfica",
                                     style = MaterialTheme.typography.titleMedium,
                                     fontWeight = FontWeight.Bold,
                                     textAlign = TextAlign.Center
@@ -360,14 +403,32 @@ fun GoogleOAuthWebDialog(
                                     textAlign = TextAlign.Center
                                 )
                                 Spacer(modifier = Modifier.height(18.dp))
-                                Button(
-                                    onClick = {
-                                        webErrorMessage = null
-                                        isLoadingPage = true
-                                        webViewRef?.loadUrl(spec.authorizationUrl)
-                                    }
+                                Row(
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                    verticalAlignment = Alignment.CenterVertically
                                 ) {
-                                    Text("Reintentar conexión")
+                                    Button(
+                                        onClick = {
+                                            webErrorMessage = null
+                                            isLoadingPage = true
+                                            webViewEpoch++
+                                        },
+                                        modifier = Modifier.testTag("oauth_web_retry_button")
+                                    ) {
+                                        Icon(Icons.Rounded.Refresh, contentDescription = null, modifier = Modifier.size(18.dp))
+                                        Spacer(Modifier.width(6.dp))
+                                        Text("Reintentar")
+                                    }
+                                    OutlinedButton(
+                                        onClick = {
+                                            if (hasCompleted.compareAndSet(false, true)) {
+                                                onCancelled()
+                                            }
+                                        },
+                                        modifier = Modifier.testTag("oauth_web_guest_button")
+                                    ) {
+                                        Text("Modo Invitado")
+                                    }
                                 }
                             }
                         }

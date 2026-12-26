@@ -11,6 +11,7 @@ import android.speech.SpeechRecognizer
 import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
 import android.util.Log
+import com.example.data.repository.StudyLanguage
 import java.util.Locale
 import java.util.UUID
 
@@ -48,6 +49,9 @@ class VoiceTutorController(
     private var speechRate: Float = 1.0f
     private var speechPitch: Float = 1.0f
     private var preferredVoiceName: String = ""
+    private var activeStudyLanguage: StudyLanguage = StudyLanguage.ES_LATAM
+    private var cachedSelectedVoice: android.speech.tts.Voice? = null
+    private var cachedVoiceKey: String = ""
 
     val isRecognitionAvailable: Boolean
         get() = runCatching { SpeechRecognizer.isRecognitionAvailable(context) }.getOrDefault(false)
@@ -111,31 +115,72 @@ class VoiceTutorController(
     }
 
     private fun applyTtsVoiceSettings(tts: TextToSpeech) {
-        mainHandler.postDelayed({
-            runCatching {
-                tts.setSpeechRate(speechRate)
-                tts.setPitch(speechPitch)
-                val voices = runCatching { tts.voices }.getOrNull().orEmpty()
-                if (preferredVoiceName.isNotBlank()) {
-                    val match = voices.firstOrNull { it.name == preferredVoiceName }
-                    if (match != null) {
-                        runCatching { tts.voice = match }
-                        return@runCatching
-                    }
+        runCatching {
+            tts.setSpeechRate(speechRate)
+            tts.setPitch(speechPitch)
+            val langLocales = when (activeStudyLanguage) {
+                StudyLanguage.ES_LATAM -> listOf(
+                    Locale.forLanguageTag("es-419"),
+                    Locale.forLanguageTag("es-PE"),
+                    Locale.forLanguageTag("es-MX"),
+                    Locale.forLanguageTag("es-ES"),
+                    Locale.forLanguageTag("es")
+                )
+                StudyLanguage.PT_BR -> listOf(
+                    Locale.forLanguageTag("pt-BR"),
+                    Locale.forLanguageTag("pt-PT"),
+                    Locale.forLanguageTag("pt")
+                )
+                StudyLanguage.EN -> listOf(
+                    Locale.forLanguageTag("en-US"),
+                    Locale.forLanguageTag("en-GB"),
+                    Locale.forLanguageTag("en")
+                )
+            }
+            for (loc in langLocales) {
+                val res = tts.setLanguage(loc)
+                if (res != TextToSpeech.LANG_MISSING_DATA && res != TextToSpeech.LANG_NOT_SUPPORTED) {
+                    break
                 }
-                // Auto-select the best offline/high-quality Spanish voice available if none explicitly chosen.
-                val bestSpanish = voices
-                    .filter { it.locale?.language?.equals("es", ignoreCase = true) == true }
+            }
+            val langPrefix = when (activeStudyLanguage) {
+                StudyLanguage.ES_LATAM -> "es"
+                StudyLanguage.PT_BR -> "pt"
+                StudyLanguage.EN -> "en"
+            }
+            val cacheKey = "${activeStudyLanguage.name}:${preferredVoiceName.ifBlank { "__auto__" }}"
+            val cached = cachedSelectedVoice
+            if (cached != null && cachedVoiceKey == cacheKey) {
+                runCatching { tts.voice = cached }
+                return
+            }
+            val voices = runCatching { tts.voices }.getOrNull().orEmpty()
+            val selected = if (preferredVoiceName.isNotBlank() && activeStudyLanguage == StudyLanguage.ES_LATAM) {
+                voices.firstOrNull { it.name == preferredVoiceName }
+            } else {
+                voices
+                    .filter { it.locale?.language?.equals(langPrefix, ignoreCase = true) == true }
                     .sortedWith(
                         compareByDescending<android.speech.tts.Voice> { !it.isNetworkConnectionRequired }
                             .thenByDescending { it.quality }
                     )
                     .firstOrNull()
-                if (bestSpanish != null) {
-                    runCatching { tts.voice = bestSpanish }
-                }
             }
-        }, 150L)
+            if (selected != null) {
+                cachedSelectedVoice = selected
+                cachedVoiceKey = cacheKey
+                runCatching { tts.voice = selected }
+            }
+        }
+    }
+
+    fun setStudyLanguage(language: StudyLanguage) {
+        if (activeStudyLanguage != language) {
+            activeStudyLanguage = language
+            cachedSelectedVoice = null
+            cachedVoiceKey = ""
+            textToSpeech?.let { applyTtsVoiceSettings(it) }
+        }
     }
 
     fun setSpeechRate(rate: Float) {
@@ -146,6 +191,10 @@ class VoiceTutorController(
     fun setVoiceConfig(rate: Float, pitch: Float, voiceName: String) {
         speechRate = rate.coerceIn(0.8f, 1.25f)
         speechPitch = pitch.coerceIn(0.75f, 1.25f)
+        if (preferredVoiceName != voiceName) {
+            cachedSelectedVoice = null
+            cachedVoiceKey = ""
+        }
         preferredVoiceName = voiceName
         textToSpeech?.let { applyTtsVoiceSettings(it) }
     }
@@ -284,6 +333,8 @@ class VoiceTutorController(
                     putExtra(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE, "es")
                     putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
                     putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1)
+                    putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, 1000L)
+                    putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 1200L)
                 }
                 speechRecognizer?.startListening(intent)
             } catch (e: Exception) {

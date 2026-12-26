@@ -20,6 +20,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import com.example.core.calendar.SpecialCalendarEvent
+import com.example.core.calendar.SpecialCalendarEventManager
 import com.example.core.haptics.LocalNoviqHaptics
 import com.example.core.haptics.rememberNoviqHaptics
 import com.example.data.repository.AnimationSpeed
@@ -32,20 +34,23 @@ import com.example.data.repository.VisualVariant
 data class LiquidGlassConfig(
     val enabled: Boolean = false,
     val blurIntensity: Float = 0.0f,
+    val animatedTextEnabled: Boolean = true,
     val motionLevel: MotionLevel = MotionLevel.FULL,
     val animationSpeed: AnimationSpeed = AnimationSpeed.FLUID
 )
 
 val LocalVariantPalette = staticCompositionLocalOf { paletteForVariant(VisualVariant.SERENE_SKY) }
 val LocalIsDarkTheme = staticCompositionLocalOf { false }
+val LocalIsUltraDark = staticCompositionLocalOf { false }
+val LocalActiveSpecialEvent = staticCompositionLocalOf<SpecialCalendarEvent?> { null }
 val LocalLiquidGlassConfig = staticCompositionLocalOf { LiquidGlassConfig() }
 
 val NoviqShapes = Shapes(
-    extraSmall = RoundedCornerShape(8.dp),
-    small = RoundedCornerShape(12.dp),
-    medium = RoundedCornerShape(18.dp),
-    large = RoundedCornerShape(24.dp),
-    extraLarge = RoundedCornerShape(30.dp)
+    extraSmall = RoundedCornerShape(12.dp),
+    small = RoundedCornerShape(18.dp),
+    medium = RoundedCornerShape(24.dp),
+    large = RoundedCornerShape(30.dp),
+    extraLarge = RoundedCornerShape(36.dp)
 )
 
 @Composable
@@ -55,6 +60,7 @@ fun NoviqTheme(
     visualVariant: VisualVariant = VisualVariant.SERENE_SKY,
     liquidGlassEnabled: Boolean = true,
     liquidGlassBlur: Float = 0.65f,
+    animatedTextEnabled: Boolean = true,
     motionLevel: MotionLevel = MotionLevel.FULL,
     animationSpeed: AnimationSpeed = AnimationSpeed.FLUID,
     reduceMotion: Boolean = motionLevel == MotionLevel.REDUCED,
@@ -63,14 +69,16 @@ fun NoviqTheme(
     customFontPath: String = "",
     fontScale: Float = 1.0f,
     highContrastEnabled: Boolean = false,
+    specialEventOverride: SpecialCalendarEvent? = SpecialCalendarEventManager.activeEventToday(),
     content: @Composable () -> Unit
 ) {
     val context = LocalContext.current
     val systemDark = isSystemInDarkTheme()
+    val isUltraDark = themeMode == ThemeMode.ULTRA_DARK && specialEventOverride == null
     val useDark = when (themeMode) {
         ThemeMode.SYSTEM -> systemDark
         ThemeMode.LIGHT -> false
-        ThemeMode.DARK -> true
+        ThemeMode.DARK, ThemeMode.ULTRA_DARK -> true
     }
 
     val variantPalette = paletteForVariant(visualVariant)
@@ -82,13 +90,22 @@ fun NoviqTheme(
         else -> variantPalette.lightScheme
     }
 
-    // Enforce adaptive crisp white typography in dark mode and deep black typography in light mode.
-    val targetScheme = enforceAdaptiveTypographyContrast(rawScheme, useDark, highContrastEnabled)
+    val contrastScheme = enforceAdaptiveTypographyContrast(rawScheme, useDark, highContrastEnabled)
+    val eventOrModeScheme = when {
+        specialEventOverride != null -> SpecialCalendarEventManager.applySpecialEventOverrides(
+            baseScheme = contrastScheme,
+            useDark = useDark,
+            isUltraDark = false,
+            event = specialEventOverride
+        )
+        isUltraDark -> enforceUltraDarkScheme(contrastScheme)
+        else -> contrastScheme
+    }
 
     val animatedScheme = if (reduceMotion) {
-        targetScheme
+        eventOrModeScheme
     } else {
-        animateColorScheme(targetScheme)
+        animateColorScheme(eventOrModeScheme)
     }
 
     val fontManager = remember(context) { FontDownloadManager(context.applicationContext) }
@@ -107,9 +124,12 @@ fun NoviqTheme(
     CompositionLocalProvider(
         LocalVariantPalette provides variantPalette,
         LocalIsDarkTheme provides useDark,
+        LocalIsUltraDark provides isUltraDark,
+        LocalActiveSpecialEvent provides specialEventOverride,
         LocalLiquidGlassConfig provides LiquidGlassConfig(
             enabled = liquidGlassEnabled,
             blurIntensity = liquidGlassBlur.coerceIn(0.15f, 1f),
+            animatedTextEnabled = animatedTextEnabled,
             motionLevel = motionLevel,
             animationSpeed = animationSpeed
         ),

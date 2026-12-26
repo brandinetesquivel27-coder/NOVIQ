@@ -16,16 +16,28 @@ import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInParent
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.core.haptics.LocalNoviqHaptics
 import com.example.ui.components.HorizontalScrollFadeRow
+import com.example.ui.theme.LocalIsDarkTheme
+import com.example.ui.theme.LocalLiquidGlassConfig
 
 enum class GradeLevel(val shortLabel: String, val fullLabel: String, val levelNumber: Int) {
     FIRST("1° Sec", "1° Secundaria", 1),
@@ -51,15 +63,29 @@ enum class GradeLevel(val shortLabel: String, val fullLabel: String, val levelNu
 @Composable
 fun WhiteboardCard(
     modifier: Modifier = Modifier,
-    containerColor: Color = MaterialTheme.colorScheme.surfaceContainerLow,
+    containerColor: Color = Color.Unspecified,
     content: @Composable ColumnScope.() -> Unit
 ) {
+    val glassEnabled = LocalLiquidGlassConfig.current.enabled
+    val isDark = LocalIsDarkTheme.current
+    val resolvedBg = when {
+        containerColor != Color.Unspecified -> containerColor
+        glassEnabled && isDark -> Color(0xFF0E1D3B).copy(alpha = 0.42f)
+        glassEnabled -> Color.White.copy(alpha = 0.68f)
+        isDark -> MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = 0.88f)
+        else -> MaterialTheme.colorScheme.surfaceContainerLow
+    }
+    val resolvedBorder = when {
+        glassEnabled && isDark -> Color.White.copy(alpha = 0.18f)
+        glassEnabled -> Color.White.copy(alpha = 0.85f)
+        else -> MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)
+    }
     Surface(
-        shape = RoundedCornerShape(20.dp),
-        color = containerColor,
+        shape = RoundedCornerShape(22.dp),
+        color = resolvedBg,
         tonalElevation = 0.dp,
         shadowElevation = 0.dp,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)),
+        border = BorderStroke(1.dp, resolvedBorder),
         modifier = modifier.fillMaxWidth()
     ) {
         Column(
@@ -74,12 +100,26 @@ fun WhiteboardCard(
 fun FormulaBadge(
     text: String,
     modifier: Modifier = Modifier,
-    containerColor: Color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f),
+    containerColor: Color = Color.Unspecified,
     contentColor: Color = MaterialTheme.colorScheme.onSurface
 ) {
+    val glassEnabled = LocalLiquidGlassConfig.current.enabled
+    val isDark = LocalIsDarkTheme.current
+    val resolvedBg = when {
+        containerColor != Color.Unspecified -> containerColor
+        glassEnabled && isDark -> Color(0xFF1A325C).copy(alpha = 0.46f)
+        glassEnabled -> Color.White.copy(alpha = 0.72f)
+        else -> MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f)
+    }
+    val resolvedBorder = if (glassEnabled) {
+        if (isDark) Color.White.copy(alpha = 0.16f) else Color.White.copy(alpha = 0.82f)
+    } else {
+        Color.Transparent
+    }
     Surface(
-        shape = RoundedCornerShape(12.dp),
-        color = containerColor,
+        shape = RoundedCornerShape(14.dp),
+        color = resolvedBg,
+        border = if (resolvedBorder != Color.Transparent) BorderStroke(0.8.dp, resolvedBorder) else null,
         tonalElevation = 0.dp,
         shadowElevation = 0.dp,
         modifier = modifier.fillMaxWidth()
@@ -96,6 +136,47 @@ fun FormulaBadge(
 }
 
 @Composable
+fun GradeReadOnlyBadge(
+    grade: GradeLevel,
+    modifier: Modifier = Modifier
+) {
+    val isDark = LocalIsDarkTheme.current
+    val glassEnabled = LocalLiquidGlassConfig.current.enabled
+    val bg = when {
+        glassEnabled && isDark -> MaterialTheme.colorScheme.primary.copy(alpha = 0.16f)
+        glassEnabled -> Color.White.copy(alpha = 0.72f)
+        else -> MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.42f)
+    }
+    Surface(
+        shape = RoundedCornerShape(50),
+        color = bg,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.30f)),
+        modifier = modifier.fillMaxWidth()
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 14.dp, vertical = 8.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = "Nivel escolar: ${grade.fullLabel}",
+                style = MaterialTheme.typography.labelMedium,
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.onSurface
+            )
+            Text(
+                text = "Cambiar en Ajustes",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.primary,
+                fontWeight = FontWeight.SemiBold
+            )
+        }
+    }
+}
+
+@Composable
 fun <T> WhiteboardChipSelector(
     items: List<T>,
     selected: T,
@@ -106,17 +187,94 @@ fun <T> WhiteboardChipSelector(
 ) {
     val haptics = LocalNoviqHaptics.current
     val scrollState = rememberScrollState()
-    HorizontalScrollFadeRow(scrollState = scrollState, modifier = modifier) {
+    val chipPositions = androidx.compose.runtime.remember {
+        androidx.compose.runtime.mutableStateMapOf<Int, Pair<Float, Float>>()
+    }
+    var viewportWidthPx by androidx.compose.runtime.remember {
+        androidx.compose.runtime.mutableFloatStateOf(0f)
+    }
+
+    val selectedIndex = items.indexOf(selected).coerceAtLeast(0)
+    val selectedBounds = chipPositions[selectedIndex]
+
+    androidx.compose.runtime.LaunchedEffect(selectedIndex, items.size, selectedBounds, viewportWidthPx) {
+        val bounds = chipPositions[selectedIndex]
+        if (bounds != null && viewportWidthPx > 0f) {
+            val targetScroll = (bounds.first + bounds.second / 2f - viewportWidthPx / 2f)
+                .toInt()
+                .coerceIn(0, scrollState.maxValue)
+            scrollState.animateScrollTo(
+                value = targetScroll,
+                animationSpec = androidx.compose.animation.core.spring(
+                    dampingRatio = 0.82f,
+                    stiffness = 340f
+                )
+            )
+        }
+    }
+
+    val targetX = selectedBounds?.first ?: 0f
+    val targetW = selectedBounds?.second ?: 0f
+    val animX by androidx.compose.animation.core.animateFloatAsState(
+        targetValue = targetX,
+        animationSpec = androidx.compose.animation.core.spring(
+            dampingRatio = 0.68f,
+            stiffness = 380f
+        ),
+        label = "chip_drop_x"
+    )
+    val animW by androidx.compose.animation.core.animateFloatAsState(
+        targetValue = targetW,
+        animationSpec = androidx.compose.animation.core.spring(
+            dampingRatio = 0.72f,
+            stiffness = 400f
+        ),
+        label = "chip_drop_w"
+    )
+    val dropStretch = kotlin.math.abs(targetX - animX)
+    val dropColor = MaterialTheme.colorScheme.primary
+
+    HorizontalScrollFadeRow(
+        scrollState = scrollState,
+        modifier = modifier.onGloballyPositioned { coords ->
+            viewportWidthPx = coords.size.width.toFloat()
+        }
+    ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .horizontalScroll(scrollState),
+                .horizontalScroll(scrollState)
+                .drawBehind {
+                    if (animW > 4f) {
+                        val stretchExtra = (dropStretch * 0.22f).coerceAtMost(28.dp.toPx())
+                        val drawW = animW + stretchExtra
+                        val drawX = (animX - stretchExtra / 2f).coerceAtLeast(0f)
+                        val verticalPad = 5.dp.toPx()
+                        val pillH = (size.height - verticalPad * 2f).coerceAtLeast(18.dp.toPx())
+                        val radius = pillH / 2f
+                        drawRoundRect(
+                            color = dropColor.copy(alpha = 0.16f),
+                            topLeft = androidx.compose.ui.geometry.Offset(drawX, verticalPad),
+                            size = androidx.compose.ui.geometry.Size(drawW, pillH),
+                            cornerRadius = androidx.compose.ui.geometry.CornerRadius(radius, radius)
+                        )
+                    }
+                },
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            items.forEach { item ->
+            items.forEachIndexed { index, item ->
+                val isSelected = item == selected
                 val tag = tagOf?.invoke(item)
+                val chipScale by androidx.compose.animation.core.animateFloatAsState(
+                    targetValue = if (isSelected) 1.035f else 1f,
+                    animationSpec = androidx.compose.animation.core.spring(
+                        dampingRatio = 0.68f,
+                        stiffness = 480f
+                    ),
+                    label = "wb_chip_scale_$index"
+                )
                 FilterChip(
-                    selected = item == selected,
+                    selected = isSelected,
                     onClick = {
                         haptics.tap()
                         onSelected(item)
@@ -129,7 +287,19 @@ fun <T> WhiteboardChipSelector(
                             overflow = TextOverflow.Ellipsis
                         )
                     },
-                    modifier = if (tag != null) Modifier.testTag(tag) else Modifier
+                    modifier = Modifier
+                        .graphicsLayer {
+                            scaleX = chipScale
+                            scaleY = chipScale
+                        }
+                        .onGloballyPositioned { coords ->
+                            val pos = coords.positionInParent().x
+                            val width = coords.size.width.toFloat()
+                            if (chipPositions[index]?.first != pos || chipPositions[index]?.second != width) {
+                                chipPositions[index] = pos to width
+                            }
+                        }
+                        .let { base -> if (tag != null) base.testTag(tag) else base }
                 )
             }
         }

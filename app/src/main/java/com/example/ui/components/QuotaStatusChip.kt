@@ -68,15 +68,26 @@ fun QuotaStatusPill(
     modifier: Modifier = Modifier
 ) {
     val haptics = LocalNoviqHaptics.current
+    val clampedPercent = usedPercent.coerceIn(0, 100)
+    val animatedFill by animateFloatAsState(
+        targetValue = clampedPercent / 100f,
+        animationSpec = tween(durationMillis = 480),
+        label = "quota_pill_mini_fill"
+    )
     val containerColor = if (isWarning) {
         MaterialTheme.colorScheme.errorContainer
     } else {
-        MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.85f)
+        MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.88f)
     }
     val contentColor = if (isWarning) {
         MaterialTheme.colorScheme.onErrorContainer
     } else {
         MaterialTheme.colorScheme.onSecondaryContainer
+    }
+    val fillColor = if (isWarning) {
+        MaterialTheme.colorScheme.error
+    } else {
+        MaterialTheme.colorScheme.primary
     }
 
     Surface(
@@ -97,21 +108,43 @@ fun QuotaStatusPill(
         color = containerColor,
         contentColor = contentColor
     ) {
-        Row(
-            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(5.dp)
+        Column(
+            modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(2.dp)
         ) {
-            Icon(
-                imageVector = if (isWarning) Icons.Rounded.HourglassTop else Icons.Rounded.Bolt,
-                contentDescription = "Estadísticas de uso",
-                modifier = Modifier.size(14.dp)
-            )
-            Text(
-                text = "$label · ${usedPercent.coerceIn(0, 100)}%",
-                style = MaterialTheme.typography.labelSmall,
-                fontWeight = FontWeight.Bold
-            )
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                Icon(
+                    imageVector = if (isWarning) Icons.Rounded.HourglassTop else Icons.Rounded.Bolt,
+                    contentDescription = "Estadísticas de uso",
+                    modifier = Modifier.size(12.dp)
+                )
+                Text(
+                    text = "$label · $clampedPercent%",
+                    style = MaterialTheme.typography.labelSmall,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1
+                )
+            }
+            Box(
+                modifier = Modifier
+                    .width(54.dp)
+                    .height(3.5.dp)
+                    .clip(RoundedCornerShape(50))
+                    .background(contentColor.copy(alpha = 0.18f))
+                    .testTag("quota_pill_mini_bar")
+            ) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth(animatedFill.coerceIn(0.03f, 1f))
+                        .height(3.5.dp)
+                        .clip(RoundedCornerShape(50))
+                        .background(fillColor)
+                )
+            }
         }
     }
 }
@@ -297,7 +330,7 @@ fun UsageStatisticsCard(
                         color = MaterialTheme.colorScheme.onSurface
                     )
                     ReasoningModeCooldownRow(
-                        title = "Lite (Rápido / Voz)",
+                        title = "Rápido (Chat y Voz)",
                         subtitle = "Respuesta inmediata · -${QuotaUsageMode.FAST.costPercent}% por turno",
                         rechargeLabel = "1 h 15 min",
                         icon = Icons.Rounded.Speed,
@@ -309,7 +342,7 @@ fun UsageStatisticsCard(
                     )
                     ReasoningModeCooldownRow(
                         title = "Automático",
-                        subtitle = "Balance inteligente Flash · -${QuotaUsageMode.AUTO.costPercent}% por turno",
+                        subtitle = "Balance inteligente · -${QuotaUsageMode.AUTO.costPercent}% por turno",
                         rechargeLabel = "1 h 40 min",
                         icon = Icons.Rounded.AutoAwesome,
                         mode = QuotaUsageMode.AUTO,
@@ -319,8 +352,8 @@ fun UsageStatisticsCard(
                         reduceMotion = reduceMotion
                     )
                     ReasoningModeCooldownRow(
-                        title = "Profundo (Argon / IA)",
-                        subtitle = "Análisis avanzado STEM · -${QuotaUsageMode.DEEP.costPercent}% por turno",
+                        title = "Profundo",
+                        subtitle = "Análisis avanzado paso a paso · -${QuotaUsageMode.DEEP.costPercent}% por turno",
                         rechargeLabel = "2 h 45 min",
                         icon = Icons.Rounded.Psychology,
                         mode = QuotaUsageMode.DEEP,
@@ -556,7 +589,12 @@ fun UsageStatisticsSheet(
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     ModalBottomSheet(
         onDismissRequest = onDismiss,
-        sheetState = sheetState
+        sheetState = sheetState,
+        shape = NoviqSheetDefaults.shape,
+        containerColor = NoviqSheetDefaults.containerColor(),
+        contentColor = NoviqSheetDefaults.contentColor(),
+        scrimColor = NoviqSheetDefaults.scrimColor(),
+        dragHandle = { NoviqSheetDefaults.DragHandle() }
     ) {
         Column(
             modifier = Modifier

@@ -107,6 +107,126 @@ class QuotaRepository(
         mode: QuotaUsageMode = QuotaUsageMode.VOICE
     ): Result<DailyUsage> = consumeTurn(userId = userId, mode = mode, isVoice = true)
 
+    suspend fun consumeExtraPercent(
+        userId: String,
+        extraPercent: Long,
+        mode: QuotaUsageMode = QuotaUsageMode.FAST
+    ): Result<DailyUsage> {
+        val safeExtra = extraPercent.coerceIn(1L, 3L)
+        if (isGuestOrOffline(userId)) {
+            val nowMillis = System.currentTimeMillis()
+            val todayKey = todayDateKey(Date(nowMillis))
+            val weekKey = currentWeekKey(Date(nowMillis))
+            val existing = localQuotaState.value[userId] ?: defaultUsage(userId)
+            val baseDaily = if (existing.dateKey != todayKey) 0L else existing.dailyUsedPercent
+            val baseWeekly = if (existing.weekKey != weekKey) 0L else existing.weeklyUsedPercent
+            val isGuest = userId == "guest_local_user" || userId.startsWith("guest_")
+            val cap = if (isGuest) 35L else existing.maxPercent
+            if (existing.usedPercent >= cap) {
+                return Result.failure(QuotaExceededException("Cupo alcanzado; no se descontó energía extra por el esquema SVG."))
+            }
+            val nextUsed = (existing.usedPercent + safeExtra).coerceAtMost(existing.maxPercent)
+            val delta = (nextUsed - existing.usedPercent).coerceAtLeast(0L)
+            val updated = existing.copy(
+                usedPercent = nextUsed,
+                dateKey = todayKey,
+                dailyUsedPercent = (baseDaily + delta).coerceAtMost(existing.dailyLimitPercent),
+                weekKey = weekKey,
+                weeklyUsedPercent = (baseWeekly + delta).coerceAtMost(existing.weeklyLimitPercent)
+            )
+            val map = localQuotaState.value.toMutableMap()
+            map[userId] = updated
+            localQuotaState.value = map
+            return Result.success(updated)
+        }
+        val activeDb = db!!
+        val docRef = activeDb.collection("users")
+            .document(userId)
+            .collection("quota_windows")
+            .document("unified")
+        return try {
+            val (_, uid) = requireAuthenticatedFirestore(userId)
+            val nowMillis = System.currentTimeMillis()
+            val todayKey = todayDateKey(Date(nowMillis))
+            val weekKey = currentWeekKey(Date(nowMillis))
+            val updatedUsage = activeDb.runTransaction { transaction ->
+                val snapshot = transaction.get(docRef)
+                if (!snapshot.exists()) {
+                    throw QuotaExceededException("No hay ventana de cupo activa para el cargo adicional.")
+                }
+                val existingWinStart = snapshot.getLong("windowStartMillis") ?: 0L
+                val existingUsed = snapshot.getLong("usedPercent") ?: 0L
+                val maxPercent = snapshot.getLong("maxPercent") ?: 300L
+                if (existingUsed >= maxPercent) {
+                    throw QuotaExceededException("Ventana de energía completa.")
+                }
+                val existingDateKey = snapshot.getString("dateKey").orEmpty()
+                val baseDaily = if (existingDateKey != todayKey) 0L else (snapshot.getLong("dailyUsedPercent") ?: 0L)
+                val dailyLimit = snapshot.getLong("dailyLimitPercent") ?: DailyUsage.DEFAULT_DAILY_LIMIT_PERCENT
+                val existingWeekKey = snapshot.getString("weekKey").orEmpty()
+                val baseWeekly = if (existingWeekKey != weekKey) 0L else (snapshot.getLong("weeklyUsedPercent") ?: 0L)
+                val weeklyLimit = snapshot.getLong("weeklyLimitPercent") ?: DailyUsage.DEFAULT_WEEKLY_LIMIT_PERCENT
+
+                val nextUsed = (existingUsed + safeExtra).coerceAtMost(maxPercent)
+                val delta = (nextUsed - existingUsed).coerceAtLeast(1L)
+                val nextDaily = (baseDaily + delta).coerceAtMost(dailyLimit)
+                val nextWeekly = (baseWeekly + delta).coerceAtMost(weeklyLimit)
+
+                val existingCooldown = snapshot.getLong("cooldownStartMillis") ?: 0L
+                val existingFastB = snapshot.getLong("fastBlockedUntilMillis") ?: 0L
+                val existingAutoB = snapshot.getLong("autoBlockedUntilMillis") ?: 0L
+                val existingDeepB = snapshot.getLong("deepBlockedUntilMillis") ?: 0L
+                val nextCooldown = if (nextUsed >= maxPercent) nowMillis else existingCooldown
+                val nextFastB = if (nextUsed >= maxPercent) maxOf(existingFastB, nowMillis + QuotaUsageMode.FAST.rechargeMillis) else existingFastB
+                val nextAutoB = if (nextUsed >= maxPercent) maxOf(existingAutoB, nowMillis + QuotaUsageMode.AUTO.rechargeMillis) else existingAutoB
+                val nextDeepB = if (nextUsed >= maxPercent) maxOf(existingDeepB, nowMillis + QuotaUsageMode.DEEP.rechargeMillis) else existingDeepB
+
+                transaction.update(
+                    docRef,
+                    mapOf(
+                        "usedPercent" to nextUsed,
+                        "cooldownStartMillis" to nextCooldown,
+                        "fastBlockedUntilMillis" to nextFastB,
+                        "autoBlockedUntilMillis" to nextAutoB,
+                        "deepBlockedUntilMillis" to nextDeepB,
+                        "dateKey" to todayKey,
+                        "dailyUsedPercent" to nextDaily,
+                        "weekKey" to weekKey,
+                        "weeklyUsedPercent" to nextWeekly,
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                )
+                DailyUsage(
+                    id = "unified",
+                    userId = uid,
+                    windowStartMillis = existingWinStart,
+                    usedPercent = nextUsed,
+                    maxPercent = maxPercent,
+                    cooldownStartMillis = nextCooldown,
+                    fastBlockedUntilMillis = nextFastB,
+                    autoBlockedUntilMillis = nextAutoB,
+                    deepBlockedUntilMillis = nextDeepB,
+                    dateKey = todayKey,
+                    dailyUsedPercent = nextDaily,
+                    dailyLimitPercent = dailyLimit,
+                    weekKey = weekKey,
+                    weeklyUsedPercent = nextWeekly,
+                    weeklyLimitPercent = weeklyLimit,
+                    textTurnsUsed = snapshot.getLong("textTurnsUsed") ?: 0L,
+                    voiceTurnsUsed = snapshot.getLong("voiceTurnsUsed") ?: 0L
+                )
+            }.await()
+            Result.success(updatedUsage)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: QuotaExceededException) {
+            Result.failure(e)
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.WRITE, docRef.path)
+            Result.failure(e)
+        }
+    }
+
     private fun consumeLocalTurn(
         userId: String,
         mode: QuotaUsageMode,
@@ -125,14 +245,21 @@ class QuotaRepository(
             weekKey = weekKey,
             weeklyUsedPercent = baseWeekly
         )
-        if (userId == "guest_local_user" && mode == QuotaUsageMode.DEEP) {
+
+        val isGuest = userId == "guest_local_user" || userId.startsWith("guest_")
+        if (isGuest && mode == QuotaUsageMode.DEEP) {
             return Result.failure(
-                QuotaExceededException("El Razonamiento Profundo (Gemini 3.8 Flash y Gemini Decision) está bloqueado en Modo Invitado. Inicia sesión con Google para desbloquearlo automáticamente.")
+                QuotaExceededException("El razonamiento profundo está bloqueado en el Modo Invitado por seguridad. Inicia sesión con Google para desbloquearlo.")
             )
         }
-        if (userId == "guest_local_user" && (currentPreview.usedPercent >= 30L || currentPreview.textTurnsUsed >= 5L || currentPreview.voiceTurnsUsed >= 3L)) {
+        if (isGuest && (isVoice || mode == QuotaUsageMode.VOICE)) {
             return Result.failure(
-                QuotaExceededException("Has alcanzado el límite gratuito del Modo Invitado (30 % / 5 consultas). Inicia sesión con Google para disfrutar de acceso completo e ilimitado a Noviq.")
+                QuotaExceededException("La voz en vivo está bloqueada en el Modo Invitado por seguridad. Inicia sesión con Google para desbloquearla.")
+            )
+        }
+        if (isGuest && currentPreview.usedPercent >= 35L) {
+            return Result.failure(
+                QuotaExceededException("Has alcanzado el límite gratuito del Modo Invitado (35/100). Inicia sesión con Google para disfrutar del triple de capacidad.")
             )
         }
         if (!currentPreview.isModeAvailable(mode, nowMillis)) {
@@ -214,7 +341,7 @@ class QuotaRepository(
                         "userId" to uid,
                         "windowStartMillis" to nowMillis,
                         "usedPercent" to initCost,
-                        "maxPercent" to DailyUsage.DEFAULT_MAX_PERCENT,
+                        "maxPercent" to if (uid == "guest_local_user") 35L else 300L,
                         "cooldownStartMillis" to 0L,
                         "fastBlockedUntilMillis" to 0L,
                         "autoBlockedUntilMillis" to 0L,
@@ -236,6 +363,7 @@ class QuotaRepository(
                         userId = uid,
                         windowStartMillis = nowMillis,
                         usedPercent = initCost,
+                        maxPercent = if (uid == "guest_local_user") 35L else 300L,
                         dateKey = todayKey,
                         dailyUsedPercent = initCost,
                         weekKey = weekKey,
@@ -391,7 +519,7 @@ class QuotaRepository(
             userId = snapshot.getString("userId") ?: userId,
             windowStartMillis = snapshot.getLong("windowStartMillis") ?: 0L,
             usedPercent = snapshot.getLong("usedPercent") ?: 0L,
-            maxPercent = snapshot.getLong("maxPercent") ?: DailyUsage.DEFAULT_MAX_PERCENT,
+            maxPercent = snapshot.getLong("maxPercent") ?: if (userId == "guest_local_user") 35L else 300L,
             cooldownStartMillis = snapshot.getLong("cooldownStartMillis") ?: 0L,
             fastBlockedUntilMillis = snapshot.getLong("fastBlockedUntilMillis") ?: 0L,
             autoBlockedUntilMillis = snapshot.getLong("autoBlockedUntilMillis") ?: 0L,
@@ -409,11 +537,13 @@ class QuotaRepository(
 
     private fun defaultUsage(userId: String): DailyUsage {
         val now = System.currentTimeMillis()
+        val isGuest = userId == "guest_local_user" || userId.startsWith("guest_")
         return DailyUsage(
             id = "unified",
             userId = userId,
             windowStartMillis = now,
             usedPercent = 0L,
+            maxPercent = if (isGuest) 35L else 300L,
             dateKey = todayDateKey(Date(now)),
             weekKey = currentWeekKey(Date(now))
         )

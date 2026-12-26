@@ -6,6 +6,9 @@ import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import org.json.JSONObject
+import java.text.SimpleDateFormat
+import java.util.Locale
+import java.util.TimeZone
 import java.util.concurrent.TimeUnit
 
 sealed interface UpdateCheckResult {
@@ -17,7 +20,10 @@ sealed interface UpdateCheckResult {
         val latestVersionCode: Int,
         val downloadUrl: String,
         val releaseNotes: String,
-        val highlights: List<String> = emptyList()
+        val highlights: List<String> = emptyList(),
+        val releaseTitle: String = "",
+        val publishedDateLabel: String = "",
+        val packageSizeLabel: String = ""
     ) : UpdateCheckResult
     data class Failed(val message: String, val fallbackWebUrl: String) : UpdateCheckResult
 }
@@ -100,12 +106,24 @@ class UpdateCheckRepository(
                     val json = JSONObject(body)
                     val remoteCode = json.optInt("versionCode", -1)
                     val remoteName = json.optString("versionName").trim()
+                    val remoteTitle = json.optString("releaseTitle").trim()
+                        .ifBlank { json.optString("title").trim() }
+                    val publishedRaw = json.optString("publishedAt").trim()
+                        .ifBlank { json.optString("date").trim() }
+                    val sizeBytes = json.optLong("apkSizeBytes", -1L)
+                        .takeIf { it > 0L } ?: json.optLong("sizeBytes", -1L)
+                    val sizeText = if (sizeBytes > 0L) {
+                        formatPackageSizeMb(sizeBytes)
+                    } else {
+                        json.optString("packageSize").trim().ifBlank { json.optString("size").trim() }
+                    }
                     val apkUrl = json.optString("apkUrl").trim()
                         .ifBlank { json.optString("downloadUrl").trim() }
                         .ifBlank { cleanBase }
                     val notes = json.optString("notes").trim()
                         .ifBlank { json.optString("releaseNotes").trim() }
                     val highlightsArr = json.optJSONArray("highlights")
+                        ?: json.optJSONArray("changelog")
                     val highlights = buildList {
                         if (highlightsArr != null) {
                             for (i in 0 until highlightsArr.length()) {
@@ -126,7 +144,10 @@ class UpdateCheckRepository(
                             latestVersionCode = if (remoteCode > 0) remoteCode else BuildConfig.VERSION_CODE + 1,
                             downloadUrl = apkUrl,
                             releaseNotes = notes,
-                            highlights = highlights.ifEmpty { extractHighlightsFromNotes(notes) }
+                            highlights = highlights.ifEmpty { extractHighlightsFromNotes(notes) },
+                            releaseTitle = remoteTitle,
+                            publishedDateLabel = formatReleaseDateLabel(publishedRaw),
+                            packageSizeLabel = sizeText
                         )
                     } else {
                         UpdateCheckResult.UpToDate(
@@ -197,8 +218,10 @@ class UpdateCheckRepository(
 
         val htmlUrl = json.optString("html_url").trim().ifBlank { fallbackUrl }
         val notes = json.optString("body").trim()
+        val publishedAt = json.optString("published_at").trim()
         val assets = json.optJSONArray("assets")
         var apkDownloadUrl = ""
+        var apkSizeBytes = -1L
         if (assets != null) {
             for (i in 0 until assets.length()) {
                 val asset = assets.optJSONObject(i) ?: continue
@@ -206,6 +229,7 @@ class UpdateCheckRepository(
                 val dl = asset.optString("browser_download_url").trim()
                 if (assetName.endsWith(".apk") && dl.isNotBlank()) {
                     apkDownloadUrl = dl
+                    apkSizeBytes = asset.optLong("size", -1L)
                     break
                 }
             }
@@ -218,7 +242,10 @@ class UpdateCheckRepository(
                 latestVersionCode = BuildConfig.VERSION_CODE + 1,
                 downloadUrl = apkDownloadUrl.ifBlank { htmlUrl },
                 releaseNotes = notes,
-                highlights = extractHighlightsFromNotes(notes)
+                highlights = extractHighlightsFromNotes(notes),
+                releaseTitle = releaseName.ifBlank { "Noviq $displayVersion" },
+                publishedDateLabel = formatReleaseDateLabel(publishedAt),
+                packageSizeLabel = formatPackageSizeMb(apkSizeBytes)
             )
         } else {
             UpdateCheckResult.UpToDate(
@@ -228,12 +255,40 @@ class UpdateCheckRepository(
         }
     }
 
+    internal fun formatPackageSizeMb(bytes: Long): String {
+        if (bytes <= 0L) return ""
+        val mb = bytes.toDouble() / (1024.0 * 1024.0)
+        return String.format(Locale.US, "%.1f MB", mb)
+    }
+
+    internal fun formatReleaseDateLabel(rawIso: String): String {
+        val clean = rawIso.trim()
+        if (clean.isBlank()) return ""
+        val parserPatterns = listOf(
+            "yyyy-MM-dd'T'HH:mm:ss'Z'",
+            "yyyy-MM-dd'T'HH:mm:ssXXX",
+            "yyyy-MM-dd"
+        )
+        val outFmt = SimpleDateFormat("d MMM yyyy", Locale.forLanguageTag("es-ES"))
+        for (pattern in parserPatterns) {
+            val parsed = runCatching {
+                SimpleDateFormat(pattern, Locale.US).apply {
+                    if (pattern.endsWith("'Z'")) timeZone = TimeZone.getTimeZone("UTC")
+                }.parse(clean)
+            }.getOrNull()
+            if (parsed != null) {
+                return outFmt.format(parsed)
+            }
+        }
+        return clean.take(10)
+    }
+
     private fun extractHighlightsFromNotes(notes: String): List<String> {
         if (notes.isBlank()) return emptyList()
         return notes.lineSequence()
             .map { it.trim().trimStart('-', '*', '•', ' ').trim() }
             .filter { it.length >= 6 }
-            .take(4)
+            .take(5)
             .toList()
     }
 

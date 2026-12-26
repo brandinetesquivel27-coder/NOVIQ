@@ -30,6 +30,8 @@ import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
@@ -56,19 +58,20 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Send
+import androidx.compose.material.icons.automirrored.rounded.VolumeOff
+import androidx.compose.material.icons.automirrored.rounded.ScreenShare
+import androidx.compose.material.icons.rounded.PhotoLibrary
+import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.AttachFile
 import androidx.compose.material.icons.rounded.CallEnd
-import androidx.compose.material.icons.rounded.CastForEducation
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Description
+import androidx.compose.material.icons.rounded.Draw
 import androidx.compose.material.icons.rounded.Menu
 import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.PhotoCamera
-import androidx.compose.material.icons.rounded.PhotoLibrary
-import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Stop
 import androidx.compose.material.icons.rounded.Subtitles
-import androidx.compose.material.icons.rounded.VolumeOff
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -107,6 +110,7 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -124,6 +128,7 @@ import com.example.data.repository.GeminiLiveVoice
 import com.example.data.repository.VoiceProfile
 import com.example.ui.components.ExpressiveFloatingPillBar
 import com.example.ui.components.HorizontalScrollFadeRow
+import com.example.ui.components.InteractiveSubjectBoardSheet
 import com.example.ui.components.ProgressiveBlurScrim
 import com.example.ui.components.QuotaLimitBanner
 import com.example.ui.components.QuotaStatusPill
@@ -164,6 +169,7 @@ fun VoiceTutorScreen(
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
+    val hostView = LocalView.current
     val haptics = LocalNoviqHaptics.current
     val uiScope = rememberCoroutineScope()
 
@@ -191,9 +197,10 @@ fun VoiceTutorScreen(
     }
 
     var pendingCameraUri by remember { mutableStateOf<Uri?>(null) }
-    var boardNotesText by remember { mutableStateOf("") }
+    var screenNotesText by remember { mutableStateOf("") }
     var fallbackText by remember { mutableStateOf("") }
     var showUsageSheet by remember { mutableStateOf(false) }
+    var showWhiteboardSheet by remember { mutableStateOf(false) }
 
     val voiceController = remember(context) {
         lateinit var controller: VoiceTutorController
@@ -310,11 +317,16 @@ fun VoiceTutorScreen(
     }
 
     fun launchCameraCapture() {
-        val cacheDir = File(context.cacheDir, "voice_camera").apply { mkdirs() }
-        val imageFile = File(cacheDir, "voice_capture_${System.currentTimeMillis()}.jpg")
-        val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", imageFile)
-        pendingCameraUri = uri
-        takePictureLauncher.launch(uri)
+        runCatching {
+            val cacheDir = File(context.cacheDir, "voice_camera").apply { mkdirs() }
+            val imageFile = File(cacheDir, "voice_capture_${System.currentTimeMillis()}.jpg")
+            val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", imageFile)
+            pendingCameraUri = uri
+            takePictureLauncher.launch(uri)
+        }.onFailure {
+            pendingCameraUri = null
+            viewModel.onSpeechError("No se pudo abrir la cámara para tomar la foto. Usa Fotos si prefieres subir una imagen.")
+        }
     }
 
     val cameraPermissionLauncher = rememberLauncherForActivityResult(
@@ -323,7 +335,7 @@ fun VoiceTutorScreen(
         if (granted) {
             launchCameraCapture()
         } else {
-            viewModel.onSpeechError("Activa el permiso de cámara para compartir tu cuaderno en Voz en vivo.")
+            viewModel.onSpeechError("Activa el permiso de cámara para tomar una foto de tu cuaderno.")
         }
     }
 
@@ -333,6 +345,16 @@ fun VoiceTutorScreen(
         if (uri != null) {
             decodeVoiceBitmapFromUri(context, uri)?.let { bmp ->
                 viewModel.attachImage(bmp, "Foto de galería")
+            }
+        }
+    }
+
+    val screenShotPickerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.PickVisualMedia()
+    ) { uri: Uri? ->
+        if (uri != null) {
+            decodeVoiceBitmapFromUri(context, uri)?.let { bmp ->
+                viewModel.attachImage(bmp, "Pantalla compartida (captura)")
             }
         }
     }
@@ -639,7 +661,7 @@ fun VoiceTutorScreen(
                 }
             }
 
-            // In-Call Multimodal Share Strip: Cámara, Fotos, Archivos/Drive, Pantalla/Pizarra
+            // In-Call Multimodal Share Strip: Cámara (tomar foto), Fotos, Archivos, Compartir pantalla, Pizarra
             val shareStripScroll = rememberScrollState()
             HorizontalScrollFadeRow(
                 scrollState = shareStripScroll,
@@ -696,7 +718,7 @@ fun VoiceTutorScreen(
                         leadingIcon = {
                             Icon(Icons.Rounded.AttachFile, contentDescription = null, modifier = Modifier.size(16.dp))
                         },
-                        label = { Text("Archivos / Drive", style = MaterialTheme.typography.labelMedium, maxLines = 1, softWrap = false) },
+                        label = { Text("Archivos", style = MaterialTheme.typography.labelMedium, maxLines = 1, softWrap = false) },
                         modifier = Modifier.testTag("voice_share_files_button")
                     )
                     FilterChip(
@@ -706,15 +728,27 @@ fun VoiceTutorScreen(
                             viewModel.toggleScreenShare()
                         },
                         leadingIcon = {
-                            Icon(Icons.Rounded.CastForEducation, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Icon(Icons.AutoMirrored.Rounded.ScreenShare, contentDescription = null, modifier = Modifier.size(16.dp))
                         },
-                        label = { Text("Pantalla / Pizarra", style = MaterialTheme.typography.labelMedium, maxLines = 1, softWrap = false) },
+                        label = { Text("Compartir pantalla", style = MaterialTheme.typography.labelMedium, maxLines = 1, softWrap = false) },
                         modifier = Modifier.testTag("voice_share_screen_button")
+                    )
+                    FilterChip(
+                        selected = showWhiteboardSheet,
+                        onClick = {
+                            haptics.tap()
+                            showWhiteboardSheet = true
+                        },
+                        leadingIcon = {
+                            Icon(Icons.Rounded.Draw, contentDescription = null, modifier = Modifier.size(16.dp))
+                        },
+                        label = { Text("Pizarra", style = MaterialTheme.typography.labelMedium, maxLines = 1, softWrap = false) },
+                        modifier = Modifier.testTag("voice_open_whiteboard_button")
                     )
                 }
             }
 
-            // Interactive Screen / Whiteboard Share Panel
+            // Dedicated Screen Sharing Panel (separated cleanly from Interactive Whiteboard)
             AnimatedVisibility(
                 visible = isScreenShareActive,
                 enter = fadeIn() + expandVertically(),
@@ -726,28 +760,80 @@ fun VoiceTutorScreen(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(top = 8.dp)
+                        .testTag("voice_screen_share_panel")
                 ) {
                     Column(
                         modifier = Modifier.padding(12.dp),
                         verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         Text(
-                            text = "Pizarra de estudio compartida",
+                            text = "Compartir pantalla del dispositivo con Noviq IA",
                             style = MaterialTheme.typography.labelLarge,
                             fontWeight = FontWeight.Bold,
                             color = MaterialTheme.colorScheme.primary
                         )
+                        Text(
+                            text = "Comparte una captura de tu pantalla o el texto que estás viendo en otra app para que Noviq lo analice contigo.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            FilledTonalButton(
+                                onClick = {
+                                    haptics.tap()
+                                    screenShotPickerLauncher.launch(
+                                        PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                                    )
+                                },
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .testTag("voice_pick_screenshot_button")
+                            ) {
+                                Text("Subir captura", maxLines = 1)
+                            }
+                            FilledTonalButton(
+                                onClick = {
+                                    val captured = runCatching {
+                                        val w = hostView.width.coerceAtLeast(1)
+                                        val h = hostView.height.coerceAtLeast(1)
+                                        val raw = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+                                        val c = AndroidCanvas(raw)
+                                        hostView.draw(c)
+                                        val scale = (1080f / maxOf(w, h)).coerceAtMost(1f)
+                                        if (scale < 1f) {
+                                            Bitmap.createScaledBitmap(raw, (w * scale).toInt().coerceAtLeast(1), (h * scale).toInt().coerceAtLeast(1), true)
+                                        } else {
+                                            raw
+                                        }
+                                    }.getOrNull()
+                                    if (captured != null) {
+                                        viewModel.attachImage(captured, "Pantalla compartida de la app")
+                                        haptics.confirm()
+                                    } else {
+                                        viewModel.onSpeechError("Usa 'Subir captura' si tu pantalla actual no admite captura directa.")
+                                    }
+                                },
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .testTag("voice_capture_current_screen_button")
+                            ) {
+                                Text("Capturar vista", maxLines = 1)
+                            }
+                        }
                         OutlinedTextField(
-                            value = boardNotesText,
-                            onValueChange = { boardNotesText = it },
+                            value = screenNotesText,
+                            onValueChange = { screenNotesText = it },
                             placeholder = {
                                 Text(
-                                    "Escribe la ecuación, ejercicio o apunte que estás viendo para que Noviq lo analice contigo…",
+                                    "O pega el contenido/enunciado que ves en pantalla…",
                                     style = MaterialTheme.typography.bodySmall
                                 )
                             },
                             minLines = 2,
-                            maxLines = 4,
+                            maxLines = 3,
                             modifier = Modifier.fillMaxWidth()
                         )
                         Row(
@@ -756,18 +842,18 @@ fun VoiceTutorScreen(
                         ) {
                             FilledTonalButton(
                                 onClick = {
-                                    val textToBoard = boardNotesText.trim().ifBlank {
-                                        "Tema actual: ${selectedSubject.displayName}"
+                                    val textToShare = screenNotesText.trim().ifBlank {
+                                        "Pantalla de estudio · ${selectedSubject.displayName}"
                                     }
                                     val boardBitmap = renderStudyBoardBitmap(
-                                        subjectName = selectedSubject.displayName,
-                                        boardText = textToBoard
+                                        subjectName = "Pantalla · ${selectedSubject.displayName}",
+                                        boardText = textToShare
                                     )
-                                    viewModel.attachImage(boardBitmap, "Pizarra compartida")
+                                    viewModel.attachImage(boardBitmap, "Pantalla compartida")
                                     haptics.confirm()
                                 }
                             ) {
-                                Text("Compartir vista con Noviq")
+                                Text("Enviar contexto de pantalla")
                             }
                         }
                     }
@@ -873,6 +959,7 @@ fun VoiceTutorScreen(
                         partialTranscript = partialTranscript,
                         subject = selectedSubject,
                         callState = effectiveState,
+                        reduceMotion = reduceMotion,
                         modifier = Modifier
                             .fillMaxSize()
                             .testTag("voice_live_captions_stage")
@@ -999,7 +1086,7 @@ fun VoiceTutorScreen(
                         .testTag("voice_mute_button")
                 ) {
                     Icon(
-                        imageVector = Icons.Rounded.VolumeOff,
+                        imageVector = Icons.AutoMirrored.Rounded.VolumeOff,
                         contentDescription = "Silenciar voz de Noviq"
                     )
                 }
@@ -1146,6 +1233,31 @@ fun VoiceTutorScreen(
         }
     }
 
+    if (showWhiteboardSheet) {
+        InteractiveSubjectBoardSheet(
+            initialSubject = selectedSubject,
+            reduceMotion = reduceMotion,
+            onDismiss = { showWhiteboardSheet = false },
+            onExplainInChat = { subject, prompt ->
+                showWhiteboardSheet = false
+                viewModel.selectSubject(subject)
+                val boardBitmap = renderStudyBoardBitmap(
+                    subjectName = subject.displayName,
+                    boardText = prompt
+                )
+                viewModel.attachImage(boardBitmap, "Pizarra interactiva (${subject.shortName})")
+                if (liveConnectionState == LiveConnectionState.LIVE_ACTIVE) {
+                    viewModel.onLiveUserTranscriptChunk(prompt)
+                    geminiLiveEngine.sendTypedOrContextTurn(prompt)
+                } else {
+                    viewModel.processSpokenPrompt(prompt) { reply ->
+                        voiceController.speak(reply)
+                    }
+                }
+            }
+        )
+    }
+
     if (showUsageSheet) {
         UsageStatisticsSheet(
             todayUsage = todayUsage,
@@ -1162,95 +1274,114 @@ private fun LiveCaptionsStage(
     partialTranscript: String,
     subject: SubjectArea,
     callState: VoiceCallState,
+    reduceMotion: Boolean,
     modifier: Modifier = Modifier
 ) {
-    val latestUserText = partialTranscript.takeIf { it.isNotBlank() }
-        ?: turns.lastOrNull { it.sender == MessageSender.USER }?.text
-    val latestNoviqText = turns.lastOrNull { it.sender == MessageSender.TUTOR }?.text
-
-    Box(
-        modifier = modifier.padding(horizontal = 4.dp),
-        contentAlignment = Alignment.Center
-    ) {
-        if (latestUserText.isNullOrBlank() && latestNoviqText.isNullOrBlank()) {
-            SoftReliefSurface(
-                shape = RoundedCornerShape(22.dp),
-                elevation = 2.dp,
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Column(
-                    modifier = Modifier.padding(18.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    Text(
-                        text = "Subtítulos automáticos activos",
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.primary
-                    )
-                    Text(
-                        text = "Lo que digas y lo que responda Noviq aparecerá aquí al instante mientras practicas ${subject.displayName}.",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        textAlign = TextAlign.Center
-                    )
+    val activeSubtitle: Triple<String, String, Boolean>? = remember(turns, partialTranscript, callState) {
+        when {
+            partialTranscript.isNotBlank() -> Triple("Tú · en vivo", "“$partialTranscript”", true)
+            callState == VoiceCallState.SPEAKING -> {
+                val reply = turns.lastOrNull { it.sender == MessageSender.TUTOR }?.text
+                reply?.let { Triple("Noviq · Hablando", it, false) }
+            }
+            callState == VoiceCallState.LISTENING -> {
+                val userLine = turns.lastOrNull { it.sender == MessageSender.USER }?.text
+                userLine?.let { Triple("Tú · en vivo", "“$it”", true) }
+            }
+            turns.isNotEmpty() -> {
+                val last = turns.last()
+                if (last.sender == MessageSender.TUTOR) {
+                    Triple("Noviq", last.text, false)
+                } else {
+                    Triple("Tú", "“${last.text}”", true)
                 }
             }
-        } else {
-            Column(
-                modifier = Modifier.fillMaxWidth(),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                if (!latestUserText.isNullOrBlank()) {
-                    SoftReliefSurface(
-                        shape = RoundedCornerShape(20.dp),
-                        containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.72f),
-                        elevation = 2.dp,
-                        modifier = Modifier.fillMaxWidth()
+            else -> null
+        }
+    }
+
+    Box(
+        modifier = modifier.padding(horizontal = 4.dp, vertical = 6.dp),
+        contentAlignment = Alignment.BottomCenter
+    ) {
+        AnimatedContent(
+            targetState = activeSubtitle,
+            contentAlignment = Alignment.BottomCenter,
+            transitionSpec = {
+                if (reduceMotion) {
+                    fadeIn(tween(0)) togetherWith fadeOut(tween(0))
+                } else {
+                    (fadeIn(tween(200)) + slideInVertically(
+                        initialOffsetY = { it / 3 },
+                        animationSpec = spring(dampingRatio = 0.84f, stiffness = Spring.StiffnessMediumLow)
+                    )) togetherWith (fadeOut(tween(150)) + slideOutVertically { -it / 4 })
+                }
+            },
+            label = "floating_video_subtitle",
+            modifier = Modifier.fillMaxWidth()
+        ) { subtitle ->
+            if (subtitle == null) {
+                Box(
+                    modifier = Modifier.fillMaxWidth(),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Surface(
+                        shape = RoundedCornerShape(50),
+                        color = Color(0xCC0C111E),
+                        border = BorderStroke(1.dp, Color.White.copy(alpha = 0.14f)),
+                        modifier = Modifier.testTag("voice_subtitle_idle_pill")
                     ) {
-                        Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                            Text(
-                                text = if (callState == VoiceCallState.LISTENING) "Tú (en vivo)" else "Tú dijiste",
-                                style = MaterialTheme.typography.labelMedium,
-                                fontWeight = FontWeight.Bold,
-                                color = MaterialTheme.colorScheme.onPrimaryContainer
-                            )
-                            Text(
-                                text = "“$latestUserText”",
-                                style = MaterialTheme.typography.bodyLarge,
-                                color = MaterialTheme.colorScheme.onPrimaryContainer
-                            )
-                        }
+                        Text(
+                            text = "Subtítulos en vivo listos · ${subject.shortName}",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = Color.White.copy(alpha = 0.90f),
+                            textAlign = TextAlign.Center,
+                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp)
+                        )
                     }
                 }
-
-                if (!latestNoviqText.isNullOrBlank()) {
-                    SoftReliefSurface(
-                        shape = RoundedCornerShape(20.dp),
-                        containerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.94f),
-                        elevation = 4.dp,
-                        modifier = Modifier.fillMaxWidth()
+            } else {
+                val (speakerLabel, captionText, isUserSpeaker) = subtitle
+                val accentColor = if (isUserSpeaker) {
+                    Color(0xFF38BDF8)
+                } else {
+                    MaterialTheme.colorScheme.primary
+                }
+                Surface(
+                    shape = RoundedCornerShape(22.dp),
+                    color = Color(0xE00A0F1C),
+                    border = BorderStroke(1.dp, accentColor.copy(alpha = 0.42f)),
+                    shadowElevation = 6.dp,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("voice_floating_subtitle_pill")
+                ) {
+                    Column(
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
-                        Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Surface(
+                            shape = RoundedCornerShape(50),
+                            color = accentColor.copy(alpha = 0.22f)
+                        ) {
                             Text(
-                                text = if (callState == VoiceCallState.SPEAKING) "Noviq · Hablando" else "Noviq",
-                                style = MaterialTheme.typography.labelMedium,
+                                text = speakerLabel,
+                                style = MaterialTheme.typography.labelSmall,
                                 fontWeight = FontWeight.Bold,
-                                color = MaterialTheme.colorScheme.primary
+                                color = accentColor,
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 3.dp)
                             )
-                            AnimatedContent(
-                                targetState = latestNoviqText,
-                                label = "noviq_live_caption_text"
-                            ) { caption ->
-                                Text(
-                                    text = caption,
-                                    style = MaterialTheme.typography.titleMedium,
-                                    fontWeight = FontWeight.Medium,
-                                    color = MaterialTheme.colorScheme.onSurface
-                                )
-                            }
                         }
+                        Text(
+                            text = captionText,
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.Medium,
+                            color = Color.White,
+                            textAlign = TextAlign.Center,
+                            maxLines = 3,
+                            overflow = TextOverflow.Ellipsis
+                        )
                     }
                 }
             }
@@ -1315,122 +1446,143 @@ fun VoiceAudioWaveVisualizer(
         VoiceCallState.IDLE -> primary
     }
 
-    Canvas(
-        modifier = modifier
-            .fillMaxWidth()
-            .height(124.dp)
-    ) {
-        val w = size.width
-        val h = size.height
-        val cy = h * 0.5f
+        Canvas(
+            modifier = modifier
+                .fillMaxWidth()
+                .height(132.dp)
+        ) {
+            val w = size.width
+            val h = size.height
+            val cy = h * 0.5f
 
-        drawCircle(
-            brush = Brush.radialGradient(
-                colors = listOf(
-                    mainColor.copy(alpha = 0.24f * intensity),
-                    primary.copy(alpha = 0.12f * intensity),
-                    Color.Transparent
+            // Multi-layer Aurora Harmonic Glow Halo
+            drawCircle(
+                brush = Brush.radialGradient(
+                    colors = listOf(
+                        mainColor.copy(alpha = 0.28f * intensity),
+                        tertiary.copy(alpha = 0.16f * intensity),
+                        primary.copy(alpha = 0.08f * intensity),
+                        Color.Transparent
+                    ),
+                    center = Offset(w * 0.5f, cy),
+                    radius = w * (0.38f + 0.06f * intensity)
                 ),
                 center = Offset(w * 0.5f, cy),
-                radius = w * 0.42f
-            ),
-            center = Offset(w * 0.5f, cy),
-            radius = w * 0.42f
-        )
-
-        val barCount = 26
-        val barWidth = (w * 0.68f) / (barCount * 1.8f)
-        val startX = w * 0.16f
-        val barSpacing = (w * 0.68f) / barCount
-        for (i in 0 until barCount) {
-            val normX = i / barCount.toFloat()
-            val envelope = sin(normX * PI).toFloat()
-            val harmonic = abs(sin((normX * 4.5f + phase * 2f) * PI)).toFloat()
-            val barHeight = (10f + (h * 0.56f) * intensity * envelope * (0.35f + 0.65f * harmonic))
-            val x = startX + i * barSpacing
-            drawRoundRect(
-                color = mainColor.copy(alpha = 0.22f + 0.25f * envelope),
-                topLeft = Offset(x, cy - barHeight / 2f),
-                size = Size(barWidth, barHeight),
-                cornerRadius = CornerRadius(barWidth / 2f, barWidth / 2f)
+                radius = w * (0.38f + 0.06f * intensity)
             )
-        }
+            val pulseRadius = (h * 0.28f + h * 0.16f * sin(phase * 2f * PI).toFloat()) * (0.75f + 0.35f * intensity)
+            drawCircle(
+                color = mainColor.copy(alpha = 0.22f * intensity),
+                radius = pulseRadius,
+                center = Offset(w * 0.5f, cy),
+                style = Stroke(width = 1.6.dp.toPx())
+            )
 
-        fun buildIntertwinedRibbon(
-            path: Path,
-            freq: Float,
-            phaseDirection: Float,
-            phaseShift: Float,
-            ampScale: Float,
-            weaveCarrier: Float
-        ) {
-            path.reset()
-            val steps = 64
-            for (step in 0..steps) {
-                val u = step / steps.toFloat()
-                val x = u * w
-                val envelope = sin(u * PI).toFloat()
-                val primaryAngle = (u * freq * 2f * PI + phase * phaseDirection * 2f * PI + phaseShift).toFloat()
-                val braidMod = sin((u * weaveCarrier + phase * phaseDirection) * PI).toFloat()
-                val y = cy + (sin(primaryAngle) * 0.78f + braidMod * 0.22f) * (h * 0.37f) * intensity * ampScale * envelope
-                if (step == 0) path.moveTo(x, y) else path.lineTo(x, y)
+            val barCount = 30
+            val barWidth = (w * 0.72f) / (barCount * 1.9f)
+            val startX = w * 0.14f
+            val barSpacing = (w * 0.72f) / barCount
+            for (i in 0 until barCount) {
+                val normX = i / barCount.toFloat()
+                val envelope = sin(normX * PI).toFloat()
+                val harmonic = abs(sin((normX * 5.0f + phase * 2f) * PI)).toFloat()
+                val secondaryHarmonic = abs(sin((normX * 3.0f - phase * 1.5f) * PI)).toFloat()
+                val barHeight = (10f + (h * 0.56f) * intensity * envelope * (0.28f + 0.45f * harmonic + 0.27f * secondaryHarmonic))
+                val x = startX + i * barSpacing
+                drawRoundRect(
+                    brush = Brush.verticalGradient(
+                        listOf(
+                            neonCyan.copy(alpha = 0.28f + 0.24f * envelope),
+                            mainColor.copy(alpha = 0.20f + 0.22f * envelope)
+                        )
+                    ),
+                    topLeft = Offset(x, cy - barHeight / 2f),
+                    size = Size(barWidth, barHeight),
+                    cornerRadius = CornerRadius(barWidth / 2f, barWidth / 2f)
+                )
+            }
+
+            fun buildIntertwinedRibbon(
+                path: Path,
+                freq: Float,
+                phaseDirection: Float,
+                phaseShift: Float,
+                ampScale: Float,
+                weaveCarrier: Float
+            ) {
+                path.reset()
+                val steps = 72
+                for (step in 0..steps) {
+                    val u = step / steps.toFloat()
+                    val x = u * w
+                    val envelope = sin(u * PI).toFloat()
+                    val primaryAngle = (u * freq * 2f * PI + phase * phaseDirection * 2f * PI + phaseShift).toFloat()
+                    val braidMod = sin((u * weaveCarrier + phase * phaseDirection) * PI).toFloat()
+                    val y = cy + (sin(primaryAngle) * 0.76f + braidMod * 0.24f) * (h * 0.38f) * intensity * ampScale * envelope
+                    if (step == 0) path.moveTo(x, y) else path.lineTo(x, y)
+                }
+            }
+
+            buildIntertwinedRibbon(
+                path = wavePathA,
+                freq = 2.4f,
+                phaseDirection = 1f,
+                phaseShift = 0f,
+                ampScale = 1.02f,
+                weaveCarrier = 3.2f
+            )
+            buildIntertwinedRibbon(
+                path = wavePathB,
+                freq = 2.4f,
+                phaseDirection = -1f,
+                phaseShift = PI.toFloat(),
+                ampScale = 0.90f,
+                weaveCarrier = 2.6f
+            )
+            buildIntertwinedRibbon(
+                path = wavePathC,
+                freq = 3.4f,
+                phaseDirection = 1.5f,
+                phaseShift = (PI * 0.55).toFloat(),
+                ampScale = 0.66f,
+                weaveCarrier = 4.2f
+            )
+
+            // Soft aurora glow stroke underneath primary ribbon
+            drawPath(
+                path = wavePathA,
+                brush = Brush.horizontalGradient(listOf(primary.copy(alpha = 0.22f), mainColor.copy(alpha = 0.34f), tertiary.copy(alpha = 0.22f))),
+                style = Stroke(width = 10.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round)
+            )
+            drawPath(
+                path = wavePathC,
+                brush = Brush.horizontalGradient(listOf(secondary.copy(alpha = 0.38f), tertiary.copy(alpha = 0.68f), secondary.copy(alpha = 0.38f))),
+                style = Stroke(width = 2.6.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round)
+            )
+            drawPath(
+                path = wavePathB,
+                brush = Brush.horizontalGradient(listOf(tertiary.copy(alpha = 0.75f), primary.copy(alpha = 0.85f), neonCyan.copy(alpha = 0.75f))),
+                style = Stroke(width = 3.5.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round)
+            )
+            drawPath(
+                path = wavePathA,
+                brush = Brush.horizontalGradient(listOf(primary, mainColor, tertiary)),
+                style = Stroke(width = 4.6.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round)
+            )
+
+            // Luminous harmonic nodes floating along braided waves
+            for (nodeIdx in 1..5) {
+                val u = nodeIdx / 6f
+                val nx = u * w
+                val ny = cy + sin((u * 2.4f * 2f * PI + phase * 2f * PI).toFloat()) * (h * 0.18f) * intensity
+                drawCircle(
+                    color = mainColor.copy(alpha = 0.44f * intensity),
+                    radius = (3.2f + 2.4f * intensity).dp.toPx(),
+                    center = Offset(nx, ny)
+                )
             }
         }
-
-        buildIntertwinedRibbon(
-            path = wavePathA,
-            freq = 2.3f,
-            phaseDirection = 1f,
-            phaseShift = 0f,
-            ampScale = 1.0f,
-            weaveCarrier = 3.0f
-        )
-        buildIntertwinedRibbon(
-            path = wavePathB,
-            freq = 2.3f,
-            phaseDirection = -1f,
-            phaseShift = PI.toFloat(),
-            ampScale = 0.88f,
-            weaveCarrier = 2.5f
-        )
-        buildIntertwinedRibbon(
-            path = wavePathC,
-            freq = 3.2f,
-            phaseDirection = 1.5f,
-            phaseShift = (PI * 0.55).toFloat(),
-            ampScale = 0.64f,
-            weaveCarrier = 4.0f
-        )
-
-        drawPath(
-            path = wavePathC,
-            brush = Brush.horizontalGradient(listOf(secondary.copy(alpha = 0.35f), tertiary.copy(alpha = 0.65f), secondary.copy(alpha = 0.35f))),
-            style = Stroke(width = 2.6.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round)
-        )
-        drawPath(
-            path = wavePathB,
-            brush = Brush.horizontalGradient(listOf(tertiary.copy(alpha = 0.72f), primary.copy(alpha = 0.82f), neonCyan.copy(alpha = 0.72f))),
-            style = Stroke(width = 3.4.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round)
-        )
-        drawPath(
-            path = wavePathA,
-            brush = Brush.horizontalGradient(listOf(primary, mainColor, tertiary)),
-            style = Stroke(width = 4.4.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round)
-        )
-
-        // Subtle luminous nodes where the braided ribbons cross the center axis
-        for (nodeIdx in 1..3) {
-            val u = nodeIdx / 4f
-            val nx = u * w
-            val ny = cy + sin((u * 2.3f * 2f * PI + phase * 2f * PI).toFloat()) * (h * 0.16f) * intensity
-            drawCircle(
-                color = mainColor.copy(alpha = 0.38f * intensity),
-                radius = (3.5f + 2f * intensity).dp.toPx(),
-                center = Offset(nx, ny)
-            )
-        }
     }
-}
 
 private fun decodeVoiceBitmapFromUri(context: Context, uri: Uri): Bitmap? {
     return runCatching {

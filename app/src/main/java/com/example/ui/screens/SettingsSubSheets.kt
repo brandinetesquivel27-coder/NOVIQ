@@ -14,6 +14,8 @@ import androidx.activity.result.IntentSenderRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.content.ContextCompat
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
@@ -23,9 +25,11 @@ import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
@@ -40,9 +44,11 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -50,6 +56,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowForward
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
+import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Backup
 import androidx.compose.material.icons.rounded.CheckCircle
@@ -62,7 +69,6 @@ import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.Language
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.NotificationsActive
-import androidx.compose.material.icons.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.RecordVoiceOver
@@ -73,10 +79,8 @@ import androidx.compose.material.icons.rounded.Subtitles
 import androidx.compose.material.icons.rounded.UploadFile
 import androidx.compose.material.icons.rounded.Verified
 import androidx.compose.material.icons.rounded.WifiOff
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -114,11 +118,20 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import kotlin.math.PI
+import kotlin.math.cos
+import kotlin.math.sin
+import androidx.compose.material3.minimumInteractiveComponentSize
 import com.example.BuildConfig
 import com.example.R
+import com.example.core.haptics.LocalNoviqHaptics
 import com.example.data.model.DailyUsage
+import com.example.data.model.PizarraSubject
 import com.example.data.model.StudySession
 import com.example.data.model.SubjectArea
+import com.example.data.model.SubjectMasteryLevel
 import com.example.data.model.UiState
 import com.example.data.repository.AppPreferences
 import com.example.data.repository.AssistantEngineMode
@@ -133,9 +146,13 @@ import com.example.data.repository.VoiceProfile
 import com.example.ui.components.ExpressiveWavyLinearProgressBar
 import com.example.ui.components.GitHubLogoMark
 import com.example.ui.components.HorizontalScrollFadeRow
+import com.example.ui.components.NoviqAnimatedDialog
+import com.example.ui.components.NoviqFluidLoader
 import com.example.ui.components.NoviqLogoBadge
+import com.example.ui.components.SmoothStaggerReveal
 import com.example.ui.components.SoftReliefSurface
 import com.example.ui.components.UnifiedQuotaPercentageBar
+import com.example.ui.components.noviqTactileClickable
 import com.example.ui.viewmodel.SettingsViewModel
 import com.example.voice.VoiceTutorController
 import com.google.android.gms.auth.api.identity.AuthorizationRequest
@@ -261,7 +278,7 @@ fun SettingsAssistantVoicesSheet(
                         Text(mode.label, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, color = fg)
                         Text(
                             text = if (isLockedGuestDeep) {
-                                "Bloqueado en Modo Invitado · Inicia sesión con Google para activar Gemini 3.8 Flash + Gemini Decision"
+                                "Bloqueado en Modo Invitado · Inicia sesión con Google para activar el modo Profundo"
                             } else {
                                 mode.subtitle
                             },
@@ -719,15 +736,15 @@ fun SettingsLimitsSheet(todayUsage: DailyUsage) {
                     color = MaterialTheme.colorScheme.primary
                 )
                 Text(
-                    text = "• Modo Rápido (Gemini 3.5 Flash Lite y Voz): recarga en 1 hora con 15 minutos (-2% por turno).",
+                    text = "• Modo Rápido (Chat y Voz): recarga en 1 hora con 15 minutos (-2% por turno).",
                     style = MaterialTheme.typography.bodySmall
                 )
                 Text(
-                    text = "• Modo Automático (Gemini 3.5 Flash Lite): espera 1 hora con 40 minutos (-3% por turno).",
+                    text = "• Modo Automático: espera 1 hora con 40 minutos (-3% por turno).",
                     style = MaterialTheme.typography.bodySmall
                 )
                 Text(
-                    text = "• Modo Profundo (Gemini 3.8 Flash + Gemini Decision / IA Imagen): espera 2 horas con 45 minutos (-5% por turno).",
+                    text = "• Modo Profundo: espera 2 horas con 45 minutos (-5% por turno).",
                     style = MaterialTheme.typography.bodySmall
                 )
             }
@@ -797,6 +814,7 @@ fun SettingsActivitySheet(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun SettingsLanguageProfileSheet(
     prefs: AppPreferences,
@@ -805,8 +823,14 @@ fun SettingsLanguageProfileSheet(
     initialSubject: SubjectArea,
     viewModel: SettingsViewModel
 ) {
+    val haptics = LocalNoviqHaptics.current
     var displayName by remember(initialName) { mutableStateOf(initialName) }
-    var grade by remember(initialGrade) { mutableStateOf(initialGrade) }
+    var grade by remember(initialGrade, prefs.studentGrade) {
+        mutableStateOf(prefs.studentGrade.ifBlank { initialGrade })
+    }
+    var section by remember(prefs.studentSection) {
+        mutableStateOf(prefs.studentSection.ifBlank { "A" })
+    }
     var subject by remember(initialSubject) { mutableStateOf(initialSubject) }
 
     Column(
@@ -816,18 +840,144 @@ fun SettingsLanguageProfileSheet(
             .padding(horizontal = 20.dp, vertical = 12.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        Text("Idioma y perfil escolar", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+        Text("Idioma, materias y Pizarra", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
         Text("Idioma de tutoría", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
-        StudyLanguage.entries.forEach { lang ->
-            FilterChip(
-                selected = prefs.studyLanguage == lang,
-                onClick = { viewModel.setStudyLanguage(lang) },
-                label = { Text(lang.label) },
-                modifier = Modifier.fillMaxWidth()
+        val languages = StudyLanguage.entries
+        val activeLangIdx = languages.indexOf(prefs.studyLanguage).coerceAtLeast(0)
+        androidx.compose.foundation.layout.BoxWithConstraints(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(50))
+                .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f))
+                .padding(4.dp)
+        ) {
+            val pillWidth = maxWidth / languages.size
+            val targetOffset = pillWidth * activeLangIdx
+            val slideOffset by androidx.compose.animation.core.animateDpAsState(
+                targetValue = targetOffset,
+                animationSpec = if (prefs.reduceMotion) tween(0) else spring(
+                    dampingRatio = 0.72f,
+                    stiffness = 340f
+                ),
+                label = "settings_lang_slide"
             )
+            val deltaFraction = if (pillWidth.value > 0f && !prefs.reduceMotion) {
+                (kotlin.math.abs(targetOffset.value - slideOffset.value) / pillWidth.value).coerceIn(0f, 1.2f)
+            } else 0f
+            Surface(
+                shape = RoundedCornerShape(50),
+                color = MaterialTheme.colorScheme.primaryContainer,
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.42f)),
+                modifier = Modifier
+                    .offset(x = slideOffset)
+                    .width(pillWidth)
+                    .height(48.dp)
+                    .graphicsLayer {
+                        scaleX = 1f + deltaFraction * 0.14f
+                        scaleY = 1f - deltaFraction * 0.08f
+                    }
+            ) {}
+            Row(modifier = Modifier.fillMaxWidth()) {
+                languages.forEach { lang ->
+                    val isSelected = prefs.studyLanguage == lang
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(48.dp)
+                            .clip(RoundedCornerShape(50))
+                            .clickable {
+                                haptics.tap()
+                                viewModel.setStudyLanguage(lang)
+                            }
+                            .testTag("settings_lang_${lang.name.lowercase()}")
+                    ) {
+                        Text(
+                            text = lang.label,
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                            color = if (isSelected) {
+                                MaterialTheme.colorScheme.onPrimaryContainer
+                            } else {
+                                MaterialTheme.colorScheme.onSurfaceVariant
+                            },
+                            maxLines = 1
+                        )
+                    }
+                }
+            }
         }
+
         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f))
-        Text("Datos del estudiante", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
+        Text("Materias de Pizarra y nivel de dominio", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
+        Text(
+            text = "Elige tus materias STEM para Pizarra (Matemática, Biología, Química y Física). Su visibilidad se ajusta automáticamente según tu grado (en Pre/UNI se habilitan todas).",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            PizarraSubject.entries.forEach { pizarraSubj ->
+                val active = pizarraSubj in prefs.pizarraSelectedSubjects
+                FilterChip(
+                    selected = active,
+                    onClick = {
+                        haptics.tap()
+                        viewModel.togglePizarraSubject(pizarraSubj)
+                    },
+                    label = { Text(pizarraSubj.displayName, maxLines = 1) },
+                    modifier = Modifier
+                        .minimumInteractiveComponentSize()
+                        .testTag("settings_pizarra_subject_${pizarraSubj.name.lowercase()}")
+                )
+            }
+        }
+
+        prefs.pizarraSelectedSubjects.sortedBy { it.ordinal }.forEach { pizarraSubj ->
+            val currentMastery = prefs.masteryFor(pizarraSubj)
+            Surface(
+                shape = RoundedCornerShape(16.dp),
+                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.42f),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(
+                    modifier = Modifier.padding(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Text(
+                        text = "${pizarraSubj.displayName} · Nivel actual: ${currentMastery.label}",
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.Bold,
+                        color = Color(pizarraSubj.primaryHex)
+                    )
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        SubjectMasteryLevel.entries.forEach { level ->
+                            FilterChip(
+                                selected = currentMastery == level,
+                                onClick = {
+                                    haptics.tap()
+                                    viewModel.setSubjectMastery(pizarraSubj, level)
+                                },
+                                label = { Text(level.label, maxLines = 1) },
+                                modifier = Modifier
+                                    .minimumInteractiveComponentSize()
+                                    .testTag("settings_mastery_${pizarraSubj.name.lowercase()}_${level.name.lowercase()}")
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f))
+        Text("Grado o nivel académico (CNEB Perú / UNI)", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
         OutlinedTextField(
             value = displayName,
             onValueChange = { displayName = it },
@@ -847,15 +997,49 @@ fun SettingsLanguageProfileSheet(
                     .horizontalScroll(gradeScroll),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                listOf("1° Secundaria", "2° Secundaria", "3° Secundaria", "4° Secundaria", "5° Secundaria").forEach { g ->
+                com.example.data.model.AcademicTrack.ALL_GRADE_OPTIONS.forEach { g ->
                     FilterChip(
                         selected = grade == g,
-                        onClick = { grade = g },
-                        label = { Text(g, maxLines = 1, softWrap = false) }
+                        onClick = {
+                            haptics.tap()
+                            grade = g
+                        },
+                        label = {
+                            Text(
+                                text = if (com.example.data.model.AcademicTrack.isUniAdmission(g)) "$g · Catedrático" else g,
+                                maxLines = 1,
+                                softWrap = false
+                            )
+                        }
                     )
                 }
             }
         }
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            listOf("A", "B", "C", "D", "E", "F").forEach { sec ->
+                FilterChip(
+                    selected = section.equals(sec, ignoreCase = true),
+                    onClick = {
+                        haptics.tap()
+                        section = sec
+                    },
+                    label = { Text("Sección $sec") },
+                    modifier = Modifier.minimumInteractiveComponentSize()
+                )
+            }
+        }
+        OutlinedTextField(
+            value = section,
+            onValueChange = { if (it.length <= 10) section = it },
+            label = { Text("Sección personalizada") },
+            singleLine = true,
+            modifier = Modifier.fillMaxWidth()
+        )
+
         val subjectProfileScroll = rememberScrollState()
         HorizontalScrollFadeRow(
             scrollState = subjectProfileScroll,
@@ -871,21 +1055,31 @@ fun SettingsLanguageProfileSheet(
                 SubjectArea.entries.forEach { s ->
                     FilterChip(
                         selected = subject == s,
-                        onClick = { subject = s },
+                        onClick = {
+                            haptics.tap()
+                            subject = s
+                        },
                         label = { Text(s.shortName, maxLines = 1, softWrap = false) }
                     )
                 }
             }
         }
         Button(
-            onClick = { viewModel.updateProfile(displayName, grade, subject) },
-            modifier = Modifier.fillMaxWidth()
+            onClick = {
+                haptics.confirm()
+                viewModel.setStudentGradeAndSection(grade, section)
+                viewModel.updateProfile(displayName, grade, subject)
+            },
+            shape = RoundedCornerShape(50),
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(48.dp)
         ) {
             Icon(Icons.Rounded.Save, contentDescription = null, modifier = Modifier.size(18.dp))
             Spacer(Modifier.width(8.dp))
-            Text("Guardar idioma y perfil")
+            Text("Guardar idioma, grado y perfil", fontWeight = FontWeight.Bold)
         }
-        Spacer(Modifier.height(16.dp))
+        Spacer(Modifier.height(24.dp))
     }
 }
 
@@ -894,31 +1088,197 @@ fun SettingsSourcesBillingSheet(
     prefs: AppPreferences,
     viewModel: SettingsViewModel
 ) {
+    val haptics = LocalNoviqHaptics.current
+    val svgIconBg by animateColorAsState(
+        targetValue = if (prefs.autoSvgEnabled) {
+            MaterialTheme.colorScheme.primaryContainer
+        } else {
+            MaterialTheme.colorScheme.surfaceVariant
+        },
+        animationSpec = if (prefs.reduceMotion) tween(0) else tween(260),
+        label = "auto_svg_icon_bg"
+    )
+    val svgIconTint by animateColorAsState(
+        targetValue = if (prefs.autoSvgEnabled) {
+            MaterialTheme.colorScheme.primary
+        } else {
+            MaterialTheme.colorScheme.onSurfaceVariant
+        },
+        animationSpec = if (prefs.reduceMotion) tween(0) else tween(260),
+        label = "auto_svg_icon_tint"
+    )
+
     Column(
         modifier = Modifier
             .fillMaxWidth()
             .verticalScroll(rememberScrollState())
             .padding(horizontal = 20.dp, vertical = 12.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
+        verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
-        Text("Esquemas y fuentes", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween
-        ) {
-            Column(modifier = Modifier.weight(1f)) {
-                Text("Búsqueda web en Google con previsualización", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+        SmoothStaggerReveal(delayMillis = 0, reduceMotion = prefs.reduceMotion) {
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text("Esquemas y fuentes", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
                 Text(
-                    text = "Conexión directa con la app de Google y Google Chrome para obtener imágenes de referencia, esquemas y enlaces directos a YouTube.",
+                    text = "Controla cómo Noviq crea esquemas vectoriales SVG y consulta fuentes web verificadas.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
-            Switch(
-                checked = prefs.showSourcesAndLinks,
-                onCheckedChange = { viewModel.setShowSourcesAndLinks(it) }
-            )
+        }
+
+        // Auto-SVG toggle strictly limited to Matemática and Física
+        SmoothStaggerReveal(delayMillis = 60, reduceMotion = prefs.reduceMotion) {
+            SoftReliefSurface(
+                shape = RoundedCornerShape(28.dp),
+                elevation = 2.dp,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(
+                    modifier = Modifier.padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        Surface(
+                            shape = CircleShape,
+                            color = svgIconBg,
+                            modifier = Modifier.size(44.dp)
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Icon(
+                                    imageVector = Icons.Rounded.AutoAwesome,
+                                    contentDescription = null,
+                                    tint = svgIconTint,
+                                    modifier = Modifier.size(22.dp)
+                                )
+                            }
+                        }
+                        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Text(
+                                text = "Esquemas SVG automáticos",
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.Bold
+                            )
+                            Text(
+                                text = "Exclusivo para Matemática y Física. Deshabilitado automáticamente en Ciencia y Tecnología y Comunicación.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        Switch(
+                            checked = prefs.autoSvgEnabled,
+                            onCheckedChange = {
+                                haptics.tap()
+                                viewModel.setAutoSvgEnabled(it)
+                            },
+                            modifier = Modifier.testTag("settings_auto_svg_switch")
+                        )
+                    }
+
+                    @OptIn(ExperimentalLayoutApi::class)
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        listOf(
+                            "Matemática" to true,
+                            "Física" to true,
+                            "Ciencia y Tec." to false,
+                            "Comunicación" to false
+                        ).forEach { (label, supported) ->
+                            val chipActive = supported && prefs.autoSvgEnabled
+                            val chipBg by animateColorAsState(
+                                targetValue = when {
+                                    chipActive -> MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.85f)
+                                    supported -> MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.72f)
+                                    else -> MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.40f)
+                                },
+                                animationSpec = if (prefs.reduceMotion) tween(0) else tween(220),
+                                label = "svg_subject_badge_$label"
+                            )
+                            Surface(
+                                shape = CircleShape,
+                                color = chipBg
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = if (chipActive) Icons.Rounded.CheckCircle else Icons.Rounded.Lock,
+                                        contentDescription = null,
+                                        tint = if (chipActive) {
+                                            MaterialTheme.colorScheme.primary
+                                        } else {
+                                            MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = if (supported) 0.8f else 0.55f)
+                                        },
+                                        modifier = Modifier.size(13.dp)
+                                    )
+                                    Text(
+                                        text = if (supported) label else "$label · no",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontWeight = if (chipActive) FontWeight.Bold else FontWeight.Medium,
+                                        color = if (chipActive) {
+                                            MaterialTheme.colorScheme.onPrimaryContainer
+                                        } else {
+                                            MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = if (supported) 0.9f else 0.65f)
+                                        }
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    AnimatedVisibility(
+                        visible = prefs.autoSvgEnabled,
+                        enter = fadeIn(tween(200)) + expandVertically(spring(dampingRatio = 0.82f)),
+                        exit = fadeOut(tween(150)) + shrinkVertically()
+                    ) {
+                        Text(
+                            text = "Cuando una explicación geométrica o física lo necesite, Noviq añadirá un esquema SVG interactivo con texto anti-superposición y zoom táctil.",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                    }
+                }
+            }
+        }
+
+        // Google web search preview card
+        SmoothStaggerReveal(delayMillis = 120, reduceMotion = prefs.reduceMotion) {
+            SoftReliefSurface(
+                shape = RoundedCornerShape(28.dp),
+                elevation = 2.dp,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(16.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text("Búsqueda web en Google con previsualización", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                        Text(
+                            text = "Conexión directa con la app de Google y Google Chrome para obtener imágenes de referencia, esquemas y enlaces directos a YouTube.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    Switch(
+                        checked = prefs.showSourcesAndLinks,
+                        onCheckedChange = {
+                            haptics.tap()
+                            viewModel.setShowSourcesAndLinks(it)
+                        }
+                    )
+                }
+            }
         }
         Spacer(Modifier.height(16.dp))
     }
@@ -956,25 +1316,24 @@ fun SettingsPrivacySheet(
         Spacer(Modifier.height(16.dp))
     }
 
-    if (confirmClearHistory) {
-        AlertDialog(
-            onDismissRequest = { confirmClearHistory = false },
-            title = { Text("¿Borrar todo el historial?") },
-            text = { Text("Se eliminarán todas tus conversaciones de estudio en Noviq. Tus apuntes de Biblioteca permanecerán intactos.") },
-            confirmButton = {
-                TextButton(onClick = {
-                    confirmClearHistory = false
-                    viewModel.clearAllChatHistory()
-                    onDismissSheet()
-                }) {
-                    Text("Eliminar", color = MaterialTheme.colorScheme.error, fontWeight = FontWeight.Bold)
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { confirmClearHistory = false }) { Text("Cancelar") }
+    NoviqAnimatedDialog(
+        visible = confirmClearHistory,
+        onDismissRequest = { confirmClearHistory = false },
+        title = { Text("¿Borrar todo el historial?") },
+        text = { Text("Se eliminarán todas tus conversaciones de estudio en Noviq. Tus apuntes de Biblioteca permanecerán intactos.") },
+        confirmButton = {
+            TextButton(onClick = {
+                confirmClearHistory = false
+                viewModel.clearAllChatHistory()
+                onDismissSheet()
+            }) {
+                Text("Eliminar", color = MaterialTheme.colorScheme.error, fontWeight = FontWeight.Bold)
             }
-        )
-    }
+        },
+        dismissButton = {
+            TextButton(onClick = { confirmClearHistory = false }) { Text("Cancelar") }
+        }
+    )
 }
 
 @Composable
@@ -1044,7 +1403,7 @@ fun SettingsBackupSheet(
             if (action == "upload") viewModel.exportBackupToDrive(token)
             else if (action == "restore") viewModel.restoreBackupFromDrive(token)
         } else {
-            viewModel.postNotice("No se obtuvo permiso de Google Drive. Puedes usar el respaldo JSON local.")
+            viewModel.postNotice("No se obtuvo permiso de Almacenamiento en la nube de Google. Puedes usar el respaldo JSON local.")
         }
     }
 
@@ -1078,7 +1437,7 @@ fun SettingsBackupSheet(
                         driveAuthLauncher.launch(IntentSenderRequest.Builder(pi.intentSender).build())
                     } else {
                         pendingDriveAction = null
-                        viewModel.postNotice("No se pudo abrir la autorización de Google Drive.")
+                        viewModel.postNotice("No se pudo abrir la autorización del Almacenamiento en la nube de Google.")
                     }
                 } else {
                     val token = result.accessToken
@@ -1087,13 +1446,13 @@ fun SettingsBackupSheet(
                         if (mode == "upload") viewModel.exportBackupToDrive(token)
                         else viewModel.restoreBackupFromDrive(token)
                     } else {
-                        viewModel.postNotice("Google Drive no devolvió token. Usa el respaldo JSON local.")
+                        viewModel.postNotice("El almacenamiento en la nube de Google no devolvió token. Usa el respaldo JSON local.")
                     }
                 }
             }
             .addOnFailureListener {
                 pendingDriveAction = null
-                viewModel.postNotice("Google Drive requiere Play Services autorizado. Puedes usar el respaldo JSON local.")
+                viewModel.postNotice("La copia en la nube de Google requiere Play Services autorizado. Puedes usar el respaldo JSON local.")
             }
     }
 
@@ -1106,7 +1465,7 @@ fun SettingsBackupSheet(
     ) {
         Text("Respaldo y restauración", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
         Text(
-            text = "Guarda o restaura tus chats, apuntes de biblioteca, perfil y preferencias visuales en tu Google Drive (appDataFolder) o en un archivo JSON.",
+            text = "Guarda o restaura tus chats, apuntes de biblioteca, perfil y preferencias visuales en el Almacenamiento en la nube de Google (copia de seguridad de tu cuenta de Google) o en un archivo JSON local.",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
@@ -1124,33 +1483,59 @@ fun SettingsBackupSheet(
             }
         }
         if (isBusy) {
-            LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                Text(
+                    text = "Empaquetando y subiendo copia a la nube de Google...",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.primary,
+                    fontWeight = FontWeight.Bold
+                )
+            }
         }
 
-        Text("Google Drive del estudiante", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
+        Text("Almacenamiento en la nube de Google", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
+        val isGuest = viewModel.userEmail.isNullOrBlank()
+        if (isGuest) {
+            Surface(
+                shape = RoundedCornerShape(12.dp),
+                color = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.5f),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Text(
+                    text = "La copia y sincronización en la nube de Google es exclusiva para cuentas de Google. (Actualmente en modo invitado local)",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onErrorContainer,
+                    modifier = Modifier.padding(12.dp)
+                )
+            }
+        }
         Button(
             onClick = { launchDriveAction("upload") },
-            enabled = !isBusy,
+            enabled = !isBusy && !isGuest,
             shape = RoundedCornerShape(14.dp),
             modifier = Modifier.fillMaxWidth().testTag("drive_backup_upload_button")
         ) {
             Icon(Icons.Rounded.CloudUpload, contentDescription = null, modifier = Modifier.size(18.dp))
             Spacer(Modifier.width(8.dp))
-            Text("Subir copia a Google Drive")
+            Text("Subir copia a la nube de Google")
         }
         OutlinedButton(
             onClick = { launchDriveAction("restore") },
-            enabled = !isBusy,
+            enabled = !isBusy && !isGuest,
             shape = RoundedCornerShape(14.dp),
             modifier = Modifier.fillMaxWidth().testTag("drive_backup_restore_button")
         ) {
             Icon(Icons.Rounded.CloudDownload, contentDescription = null, modifier = Modifier.size(18.dp))
             Spacer(Modifier.width(8.dp))
-            Text("Restaurar desde Google Drive")
+            Text("Restaurar desde la nube de Google")
         }
 
         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f))
-        Text("Archivo JSON local (sin conexión a Drive)", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
+        Text("Archivo JSON local (sin conexión a la nube)", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             OutlinedButton(
                 onClick = { createLocalJsonLauncher.launch(BackupRepository.BACKUP_FILENAME) },
@@ -1188,11 +1573,11 @@ fun SettingsUpdatesSheet(
 
     val releaseHighlights = remember {
         listOf(
-            "Resúmenes, Tareas y Glosario con Fichas" to "Convierte tus apuntes en esquemas rápidos, organiza entregas y repasa con fichas interactivas.",
-            "Pizarra interactiva por materia" to "Gráficas de funciones, pirámides 3D, célula, átomos, vectores cinemáticos y organizadores.",
-            "Calendario personalizable y guía de inicio" to "Seguimiento diario de racha por mes y año más transición interactiva de bienvenida.",
-            "Tonos de Noviq con reproductor adaptativo" to "10 tonos descargables encabezados por Over The Horizon (BASSCUBE) con ondas al color de la portada.",
-            "Estabilidad Android 11+ y Modo invitado" to "Protección de arranque NoviqCrashGuard y funcionamiento fluido sin cuentas bloqueantes."
+            "Guías visuales Nano Banana 2 Lite" to "Noviq genera automáticamente esquemas claros encima de explicaciones complejas de Química, Biología, Física y Matemática.",
+            "Tonos modernizados + Google Pixel" to "Nueva biblioteca con 14 tonos cristalinos y marimbas Pixel sin modificar tu pista estrella Over The Horizon.",
+            "Modo Ultra Oscuro OLED y 13 íconos" to "Fondo negro puro para pantallas AMOLED/OLED, ícono Simple 3D sombreado y temas festivos automáticos.",
+            "Voz en vivo instantánea y subtítulos" to "Respuesta más rápida con interrupción fluida y subtítulos animados estilo video en la parte inferior.",
+            "Buscador inteligente en historial y cupos" to "Encuentra cualquier sesión al instante desde el cajón lateral e indicador compacto con barra de llenado."
         )
     }
 
@@ -1204,7 +1589,7 @@ fun SettingsUpdatesSheet(
             initialValue = 0f,
             targetValue = 1f,
             animationSpec = infiniteRepeatable(
-                animation = tween(4200, easing = LinearEasing),
+                animation = tween(4600, easing = LinearEasing),
                 repeatMode = RepeatMode.Restart
             ),
             label = "hero_sweep_phase"
@@ -1227,7 +1612,7 @@ fun SettingsUpdatesSheet(
             modifier = Modifier.align(Alignment.Start)
         )
 
-        // Hero Banner Onyx v17.6.4
+        // Hero Banner v17.6.5 with animated orbital geometric artwork
         Surface(
             shape = RoundedCornerShape(22.dp),
             color = Color.Transparent,
@@ -1250,9 +1635,15 @@ fun SettingsUpdatesSheet(
                             end = Offset(720f + heroSweep * 240f, 360f)
                         )
                     )
-                    .padding(16.dp)
             ) {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                UpdatesOrbitalArtwork(
+                    phase = heroSweep,
+                    modifier = Modifier.matchParentSize()
+                )
+                Column(
+                    modifier = Modifier.padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically,
@@ -1265,7 +1656,7 @@ fun SettingsUpdatesSheet(
                         ) {
                             NoviqLogoBadge(
                                 variant = VisualVariant.SOFT_AURORA,
-                                iconStyle = IconMonochromeStyle.OSCURO,
+                                iconStyle = IconMonochromeStyle.CENIT_DARK,
                                 isSelected = updateState is UpdateCheckResult.Checking || updateState is UpdateCheckResult.UpdateAvailable,
                                 reduceMotion = reduceMotion,
                                 size = 46.dp,
@@ -1292,7 +1683,7 @@ fun SettingsUpdatesSheet(
                             UpdateCheckResult.Checking -> "Buscando…"
                             is UpdateCheckResult.UpToDate -> "Actualizado"
                             is UpdateCheckResult.UpdateAvailable -> "Nueva versión"
-                            else -> "v17.6.4"
+                            else -> "v${BuildConfig.VERSION_NAME}"
                         }
                         Surface(
                             shape = RoundedCornerShape(50),
@@ -1313,7 +1704,7 @@ fun SettingsUpdatesSheet(
                         }
                     }
                     Text(
-                        text = "Estabilidad reforzada, herramientas estudiantiles (resúmenes, tareas y fichas), pizarra interactiva y Fondos Noviq en alta definición.",
+                        text = "Guías visuales automáticas, tonos Pixel, modo Ultra Oscuro OLED, animaciones suaves y estudio integral para secundaria.",
                         style = MaterialTheme.typography.bodySmall,
                         color = Color(0xFFE2E8F0)
                     )
@@ -1401,7 +1792,7 @@ fun SettingsUpdatesSheet(
                                     Text("Reintentar")
                                 }
                                 TextButton(onClick = { runCatching { uriHandler.openUri(state.fallbackWebUrl) } }) {
-                                    Icon(Icons.Rounded.OpenInNew, contentDescription = null, modifier = Modifier.size(16.dp))
+                                    Icon(Icons.AutoMirrored.Rounded.OpenInNew, contentDescription = null, modifier = Modifier.size(16.dp))
                                     Spacer(Modifier.width(4.dp))
                                     Text("Página Web oficial")
                                 }
@@ -1422,10 +1813,9 @@ fun SettingsUpdatesSheet(
                 .testTag("check_updates_button")
         ) {
             if (updateState is UpdateCheckResult.Checking) {
-                CircularProgressIndicator(
-                    modifier = Modifier.size(18.dp),
-                    strokeWidth = 2.dp,
-                    color = MaterialTheme.colorScheme.onPrimary
+                NoviqFluidLoader(
+                    reduceMotion = reduceMotion,
+                    size = 18.dp
                 )
             } else {
                 Icon(Icons.Rounded.Refresh, contentDescription = null, modifier = Modifier.size(18.dp))
@@ -1534,7 +1924,7 @@ fun SettingsUpdatesSheet(
                     )
                 }
                 Icon(
-                    imageVector = Icons.Rounded.OpenInNew,
+                    imageVector = Icons.AutoMirrored.Rounded.OpenInNew,
                     contentDescription = "Abrir página web oficial",
                     tint = MaterialTheme.colorScheme.primary,
                     modifier = Modifier.size(18.dp)
@@ -1697,7 +2087,7 @@ private fun UpdateUpToDateCard(
             }
             Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                 Text(
-                    text = "Tu Novik está actualizado",
+                    text = "Tu Noviq está actualizado",
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.ExtraBold,
                     color = MaterialTheme.colorScheme.onPrimaryContainer
@@ -1712,6 +2102,7 @@ private fun UpdateUpToDateCard(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun UpdateAvailableThemedCard(
     update: UpdateCheckResult.UpdateAvailable,
@@ -1786,11 +2177,21 @@ private fun UpdateAvailableThemedCard(
                     }
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = "¡Nueva actualización de Novik!",
+                            text = "¡Nueva actualización de Noviq!",
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.ExtraBold,
                             color = Color.White
                         )
+                        if (update.releaseTitle.isNotBlank()) {
+                            Text(
+                                text = update.releaseTitle,
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.SemiBold,
+                                color = Color(0xFF93C5FD),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(6.dp)
@@ -1816,6 +2217,44 @@ private fun UpdateAvailableThemedCard(
                                     fontWeight = FontWeight.Bold,
                                     color = Color.White,
                                     modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
+                                )
+                            }
+                        }
+                    }
+                }
+
+                if (update.publishedDateLabel.isNotBlank() || update.packageSizeLabel.isNotBlank()) {
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                        modifier = Modifier.testTag("update_metadata_chips")
+                    ) {
+                        if (update.publishedDateLabel.isNotBlank()) {
+                            Surface(
+                                shape = RoundedCornerShape(50),
+                                color = Color.White.copy(alpha = 0.12f),
+                                border = BorderStroke(0.75.dp, Color(0xFF818CF8).copy(alpha = 0.45f))
+                            ) {
+                                Text(
+                                    text = "Publicado: ${update.publishedDateLabel}",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = Color(0xFFE2E8F0),
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                                )
+                            }
+                        }
+                        if (update.packageSizeLabel.isNotBlank()) {
+                            Surface(
+                                shape = RoundedCornerShape(50),
+                                color = Color(0xFF38BDF8).copy(alpha = 0.18f),
+                                border = BorderStroke(0.75.dp, Color(0xFF38BDF8).copy(alpha = 0.5f))
+                            ) {
+                                Text(
+                                    text = "Tamaño APK: ${update.packageSizeLabel}",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = Color(0xFFBAE6FD),
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
                                 )
                             }
                         }
@@ -1884,11 +2323,68 @@ private fun UpdateAvailableThemedCard(
                         colors = ButtonDefaults.outlinedButtonColors(contentColor = Color.White),
                         modifier = Modifier.height(48.dp)
                     ) {
-                        Icon(Icons.Rounded.OpenInNew, contentDescription = "Ver detalles en web", modifier = Modifier.size(18.dp))
+                        Icon(Icons.AutoMirrored.Rounded.OpenInNew, contentDescription = "Ver detalles en web", modifier = Modifier.size(18.dp))
                     }
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun UpdatesOrbitalArtwork(
+    phase: Float,
+    modifier: Modifier = Modifier
+) {
+    Canvas(modifier = modifier) {
+        val w = size.width
+        val h = size.height
+        val angleRad = phase * 2f * PI.toFloat()
+        val cx = w * 0.86f
+        val cy = h * 0.36f
+        val orbitR = minOf(w, h) * 0.38f
+
+        drawCircle(
+            brush = Brush.radialGradient(
+                colors = listOf(
+                    Color(0xFF38BDF8).copy(alpha = 0.22f),
+                    Color(0xFF818CF8).copy(alpha = 0.12f),
+                    Color.Transparent
+                ),
+                center = Offset(cx, cy),
+                radius = orbitR * 1.45f
+            ),
+            center = Offset(cx, cy),
+            radius = orbitR * 1.45f
+        )
+
+        drawCircle(
+            color = Color(0xFF818CF8).copy(alpha = 0.24f),
+            radius = orbitR,
+            center = Offset(cx, cy),
+            style = Stroke(width = 1.4.dp.toPx())
+        )
+        drawCircle(
+            color = Color(0xFF38BDF8).copy(alpha = 0.20f),
+            radius = orbitR * 0.64f,
+            center = Offset(cx, cy),
+            style = Stroke(width = 1.1.dp.toPx())
+        )
+
+        val orbX = cx + cos(angleRad) * orbitR
+        val orbY = cy + sin(angleRad) * orbitR
+        drawCircle(
+            color = Color(0xFF38BDF8).copy(alpha = 0.82f),
+            radius = 4.dp.toPx(),
+            center = Offset(orbX, orbY)
+        )
+        val orb2X = cx + cos(-angleRad * 1.4f) * (orbitR * 0.64f)
+        val orb2Y = cy + sin(-angleRad * 1.4f) * (orbitR * 0.64f)
+        drawCircle(
+            color = Color(0xFFC084FC).copy(alpha = 0.78f),
+            radius = 3.2.dp.toPx(),
+            center = Offset(orb2X, orb2Y)
+        )
     }
 }
 
@@ -2048,33 +2544,41 @@ fun SettingsAboutSheet(
 fun SettingsGroupCard(
     title: String,
     subtitle: String? = null,
+    delayMillis: Int = 0,
+    reduceMotion: Boolean = false,
     content: @Composable () -> Unit
 ) {
-    SoftReliefSurface(
-        shape = RoundedCornerShape(24.dp),
-        elevation = 3.dp,
+    SmoothStaggerReveal(
+        delayMillis = delayMillis,
+        reduceMotion = reduceMotion,
         modifier = Modifier.fillMaxWidth()
     ) {
-        Column(
-            modifier = Modifier.padding(18.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
+        SoftReliefSurface(
+            shape = RoundedCornerShape(28.dp),
+            elevation = 3.dp,
+            modifier = Modifier.fillMaxWidth()
         ) {
-            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text(
-                    text = title,
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.primary
-                )
-                if (!subtitle.isNullOrBlank()) {
+            Column(
+                modifier = Modifier.padding(18.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     Text(
-                        text = subtitle,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                        text = title,
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.primary
                     )
+                    if (!subtitle.isNullOrBlank()) {
+                        Text(
+                            text = subtitle,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
                 }
+                content()
             }
-            content()
         }
     }
 }
@@ -2085,29 +2589,32 @@ fun SettingsMenuRow(
     title: String,
     subtitle: String,
     onClick: () -> Unit,
-    testTag: String
+    testTag: String,
+    reduceMotion: Boolean = false
 ) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(12.dp))
-            .clickable(onClick = onClick)
-            .padding(vertical = 10.dp, horizontal = 4.dp)
+            .minimumInteractiveComponentSize()
+            .clip(RoundedCornerShape(18.dp))
+            .noviqTactileClickable(reduceMotion = reduceMotion, pressedScale = 0.975f, onClick = onClick)
+            .padding(vertical = 10.dp, horizontal = 6.dp)
             .testTag(testTag),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         Surface(
-            shape = RoundedCornerShape(12.dp),
-            color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.72f),
-            modifier = Modifier.size(38.dp)
+            shape = RoundedCornerShape(16.dp),
+            color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.78f),
+            border = BorderStroke(0.75.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.22f)),
+            modifier = Modifier.size(44.dp)
         ) {
             Box(contentAlignment = Alignment.Center) {
                 Icon(
                     imageVector = icon,
                     contentDescription = null,
                     tint = MaterialTheme.colorScheme.onPrimaryContainer,
-                    modifier = Modifier.size(20.dp)
+                    modifier = Modifier.size(21.dp)
                 )
             }
         }

@@ -661,7 +661,8 @@ private fun CalendarDayCell(
         CalendarColorTheme.HEATMAP_EMERALD -> Color(0xFF10B981)
         CalendarColorTheme.SUBJECT_COLOR -> when (stats?.let(::dominantSubjectFor)) {
             SubjectArea.MATEMATICA -> Color(0xFF38BDF8)
-            SubjectArea.CIENCIA_TECNOLOGIA -> Color(0xFF10B981)
+            SubjectArea.BIOLOGIA -> Color(0xFF10B981)
+            SubjectArea.QUIMICA -> Color(0xFFEC4899)
             SubjectArea.FISICA -> Color(0xFFF59E0B)
             SubjectArea.COMUNICACION -> Color(0xFFA855F7)
             null -> MaterialTheme.colorScheme.primary
@@ -785,7 +786,8 @@ private fun isDayActive(stats: StudyDayStats?): Boolean {
 private fun dominantSubjectFor(stats: StudyDayStats): SubjectArea {
     val pairs = listOf(
         SubjectArea.MATEMATICA to stats.mathSeconds,
-        SubjectArea.CIENCIA_TECNOLOGIA to stats.scienceSeconds,
+        SubjectArea.BIOLOGIA to stats.scienceSeconds,
+        SubjectArea.QUIMICA to stats.chemistrySeconds,
         SubjectArea.FISICA to stats.physicsSeconds,
         SubjectArea.COMUNICACION to stats.communicationSeconds
     )

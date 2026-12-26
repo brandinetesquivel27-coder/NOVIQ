@@ -4,10 +4,13 @@ import android.content.Context
 import android.net.Uri
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.example.core.calendar.SpecialCalendarEventManager
 import com.example.core.icons.LauncherIconManager
 import com.example.core.notifications.StudyNotificationManager
 import com.example.voice.HeyNoviqWakeService
+import com.example.data.model.PizarraSubject
 import com.example.data.model.SubjectArea
+import com.example.data.model.SubjectMasteryLevel
 import com.example.data.model.UserProfile
 import com.example.data.repository.AnimationSpeed
 import com.example.data.repository.AppPreferences
@@ -17,9 +20,13 @@ import com.example.data.repository.BackupRepository
 import com.example.data.repository.DownloadableFontPack
 import com.example.data.repository.FontDownloadManager
 import com.example.data.repository.GeminiLiveVoice
+import com.example.data.repository.GlassmorphismPreset
 import com.example.data.repository.IconMonochromeStyle
+import com.example.data.repository.LanguageBackdropStyle
+import com.example.data.repository.MathBackdropStyle
 import com.example.data.repository.MotionLevel
 import com.example.data.repository.PreferencesRepository
+import com.example.data.repository.ScienceBackdropStyle
 import com.example.data.repository.StorageUsageSummary
 import com.example.data.repository.StudyLanguage
 import com.example.data.repository.StudySessionRepository
@@ -47,7 +54,7 @@ class SettingsViewModel(
     private val updateCheckRepository: UpdateCheckRepository,
     private val fontDownloadManager: FontDownloadManager,
     private val currentUserId: String,
-    private val userEmail: String?
+    val userEmail: String?
 ) : ViewModel() {
 
     val isGuestMode: Boolean
@@ -151,10 +158,10 @@ class SettingsViewModel(
             val result = backupRepository.uploadToGoogleDrive(accessToken, currentUserId, userEmail)
             _saveMessage.value = result.fold(
                 onSuccess = { stats ->
-                    "Respaldo subido a Google Drive (${stats.sessionsCount} chats, ${stats.libraryCount} apuntes)."
+                    "Copia subida al almacenamiento en la nube de Google (${stats.sessionsCount} chats, ${stats.libraryCount} apuntes)."
                 },
                 onFailure = { err ->
-                    err.localizedMessage ?: "No se pudo subir el respaldo a Google Drive."
+                    err.localizedMessage ?: "No se pudo subir la copia al almacenamiento en la nube de Google."
                 }
             )
             _isBackupBusy.value = false
@@ -168,10 +175,10 @@ class SettingsViewModel(
             val result = backupRepository.downloadAndRestoreFromDrive(accessToken, currentUserId)
             _saveMessage.value = result.fold(
                 onSuccess = { stats ->
-                    "Respaldo restaurado desde Drive (${stats.sessionsCount} chats, ${stats.libraryCount} apuntes)."
+                    "Copia restaurada desde el almacenamiento en la nube de Google (${stats.sessionsCount} chats, ${stats.libraryCount} apuntes)."
                 },
                 onFailure = { err ->
-                    err.localizedMessage ?: "No se pudo restaurar desde Google Drive."
+                    err.localizedMessage ?: "No se pudo restaurar desde el almacenamiento en la nube de Google."
                 }
             )
             _isBackupBusy.value = false
@@ -233,21 +240,41 @@ class SettingsViewModel(
     }
 
     fun setThemeMode(mode: ThemeMode) {
+        val activeEvent = SpecialCalendarEventManager.activeEventToday()
+        if (activeEvent != null) {
+            _saveMessage.value = "Tema e ícono bloqueados hoy automáticamente por: ${activeEvent.title}."
+            return
+        }
         viewModelScope.launch { preferencesRepository.setThemeMode(mode) }
     }
 
     fun setUseDynamicColor(enabled: Boolean) {
+        val activeEvent = SpecialCalendarEventManager.activeEventToday()
+        if (activeEvent != null) {
+            _saveMessage.value = "Colores automáticos bloqueados hoy por: ${activeEvent.title}."
+            return
+        }
         viewModelScope.launch { preferencesRepository.setUseDynamicColor(enabled) }
     }
 
     fun setVisualVariant(variant: VisualVariant) {
+        val activeEvent = SpecialCalendarEventManager.activeEventToday()
+        if (activeEvent != null) {
+            _saveMessage.value = "Paleta bloqueada hoy automáticamente por: ${activeEvent.title}."
+            return
+        }
         viewModelScope.launch { preferencesRepository.setVisualVariant(variant) }
     }
 
     fun setIconStyle(style: IconMonochromeStyle) {
+        val activeEvent = SpecialCalendarEventManager.activeEventToday()
+        if (activeEvent != null) {
+            _saveMessage.value = "Ícono bloqueado hoy automáticamente por: ${activeEvent.title}."
+            return
+        }
         viewModelScope.launch {
             preferencesRepository.setIconStyle(style)
-            val changed = LauncherIconManager.applyIconStyle(appContext, style)
+            val changed = LauncherIconManager.applyIconStyle(appContext, style, activeEvent = null)
             _saveMessage.value = if (changed) {
                 "Ícono '${style.label}' aplicado en la app y en el launcher."
             } else {
@@ -271,12 +298,69 @@ class SettingsViewModel(
         }
     }
 
+    fun setGlassmorphismPreset(preset: GlassmorphismPreset) {
+        viewModelScope.launch {
+            preferencesRepository.setGlassmorphismPreset(preset)
+            _saveMessage.value = "Fondo glassmorphism '${preset.label}' aplicado."
+        }
+    }
+
+    fun setMathBackdropStyle(style: MathBackdropStyle) {
+        viewModelScope.launch {
+            preferencesRepository.setMathBackdropStyle(style)
+            _saveMessage.value = "Fondo de Matemática '${style.label}' aplicado."
+        }
+    }
+
+    fun setScienceBackdropStyle(style: ScienceBackdropStyle) {
+        viewModelScope.launch {
+            preferencesRepository.setScienceBackdropStyle(style)
+            _saveMessage.value = "Fondo de Ciencias '${style.label}' aplicado."
+        }
+    }
+
+    fun setLanguageBackdropStyle(style: LanguageBackdropStyle) {
+        viewModelScope.launch {
+            preferencesRepository.setLanguageBackdropStyle(style)
+            _saveMessage.value = "Fondo de Lenguaje '${style.label}' aplicado."
+        }
+    }
+
+    fun setCustomImageGlassEnabled(enabled: Boolean) {
+        viewModelScope.launch {
+            preferencesRepository.setCustomImageGlassEnabled(enabled)
+            _saveMessage.value = if (enabled) {
+                "Efecto glassmorphism activado en tu foto personalizada."
+            } else {
+                "Efecto glassmorphism desactivado en tu foto personalizada."
+            }
+        }
+    }
+
     fun setLiquidGlassEnabled(enabled: Boolean) {
-        viewModelScope.launch { preferencesRepository.setLiquidGlassEnabled(enabled) }
+        viewModelScope.launch {
+            preferencesRepository.setLiquidGlassEnabled(enabled)
+            _saveMessage.value = if (enabled) {
+                "Estilo Liquid Glass activado en toda la interfaz y ajustes."
+            } else {
+                "Estilo Material 3 Expressive activado."
+            }
+        }
     }
 
     fun setLiquidGlassBlur(intensity: Float) {
         viewModelScope.launch { preferencesRepository.setLiquidGlassBlur(intensity) }
+    }
+
+    fun setAnimatedTextEnabled(enabled: Boolean) {
+        viewModelScope.launch {
+            preferencesRepository.setAnimatedTextEnabled(enabled)
+            _saveMessage.value = if (enabled) {
+                "Texto animado activado en respuestas, saludos y títulos."
+            } else {
+                "Texto animado desactivado."
+            }
+        }
     }
 
     fun setMotionLevel(level: MotionLevel) {
@@ -289,7 +373,7 @@ class SettingsViewModel(
 
     fun setAssistantEngineMode(mode: AssistantEngineMode) {
         if (isGuestMode && mode == AssistantEngineMode.DEEP_ARGON) {
-            _saveMessage.value = "Razonamiento Profundo (Gemini 3.8 Flash + Gemini Decision) requiere iniciar sesión con Google."
+            _saveMessage.value = "El modo Profundo requiere iniciar sesión con Google."
             return
         }
         viewModelScope.launch { preferencesRepository.setAssistantEngineMode(mode) }
@@ -299,8 +383,48 @@ class SettingsViewModel(
         viewModelScope.launch { preferencesRepository.setStudyLanguage(language) }
     }
 
+    fun setStudentGradeAndSection(grade: String, section: String) {
+        viewModelScope.launch {
+            preferencesRepository.setStudentGradeAndSection(grade, section)
+            _saveMessage.value = "Grado y sección actualizados ($grade · $section)."
+        }
+    }
+
+    fun togglePizarraSubject(subject: PizarraSubject) {
+        viewModelScope.launch {
+            val current = preferences.value.pizarraSelectedSubjects
+            val next = if (subject in current) {
+                if (current.size <= 1) {
+                    _saveMessage.value = "Mantén al menos 1 materia activa en Pizarra."
+                    return@launch
+                }
+                current - subject
+            } else {
+                current + subject
+            }
+            preferencesRepository.setPizarraSelectedSubjects(next)
+        }
+    }
+
+    fun setSubjectMastery(subject: PizarraSubject, level: SubjectMasteryLevel) {
+        viewModelScope.launch {
+            preferencesRepository.setSubjectMastery(subject, level)
+        }
+    }
+
     fun setShowSourcesAndLinks(enabled: Boolean) {
         viewModelScope.launch { preferencesRepository.setShowSourcesAndLinks(enabled) }
+    }
+
+    fun setAutoSvgEnabled(enabled: Boolean) {
+        viewModelScope.launch {
+            preferencesRepository.setAutoSvgEnabled(enabled)
+            _saveMessage.value = if (enabled) {
+                "Esquemas SVG activados para Matemática, Física, Química y Biología."
+            } else {
+                "Esquemas SVG automáticos desactivados."
+            }
+        }
     }
 
     fun setResponseRippleSoundEnabled(enabled: Boolean) {

@@ -20,14 +20,11 @@ fun ScienceWhiteboardPane(
     reduceMotion: Boolean,
     onPromptChanged: (String) -> Unit
 ) {
-    var grade by remember { mutableStateOf(GradeLevel.fromRaw(studentGradeLevel)) }
+    val grade = remember(studentGradeLevel) { GradeLevel.fromRaw(studentGradeLevel) }
     var division by remember { mutableStateOf(ScienceDivision.CHEMISTRY) }
 
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        GradeLevelSelectorBar(
-            selectedGrade = grade,
-            onGradeChange = { grade = it }
-        )
+        GradeReadOnlyBadge(grade = grade)
 
         WhiteboardChipSelector(
             items = ScienceDivision.entries,

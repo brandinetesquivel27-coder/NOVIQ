@@ -3,6 +3,7 @@ package com.example.ui.components
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.CubicBezierEasing
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
@@ -31,15 +32,15 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.BuildConfig
 import com.example.core.audio.NoviqAudioFeedback
 import com.example.data.repository.IconMonochromeStyle
 import com.example.data.repository.VisualVariant
@@ -47,11 +48,11 @@ import com.example.ui.theme.LocalLiquidGlassConfig
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
-private val SplashEaseOutExpo = CubicBezierEasing(0.16f, 1f, 0.3f, 1f)
+private val SplashEaseOutSilk = CubicBezierEasing(0.19f, 1f, 0.22f, 1f)
 
 /**
- * Optimized 60/120 Hz expanding luminous point splash animation using GPU-layer
- * graphicsLayer transforms and pre-allocated Paths to eliminate relayout/GC frames.
+ * Optimized 60/120 Hz clean luminous breath splash animation using GPU-layer
+ * graphicsLayer transforms — zero colliding vector letters or jagged strokes.
  */
 @Composable
 fun NoviqSplashMorphOverlay(
@@ -64,13 +65,12 @@ fun NoviqSplashMorphOverlay(
 ) {
     val speedMult = LocalLiquidGlassConfig.current.animationSpeed.durationMultiplier
     val progress = remember { Animatable(if (reduceMotion) 1f else 0f) }
-    val reusableNPath = remember { Path() }
 
     LaunchedEffect(visible, reduceMotion) {
         if (!visible) return@LaunchedEffect
         if (reduceMotion) {
             progress.snapTo(1f)
-            delay(180L)
+            delay(120L)
             onSplashFinished()
         } else {
             launch { NoviqAudioFeedback.playStartupRhythmicChime() }
@@ -78,25 +78,27 @@ fun NoviqSplashMorphOverlay(
             progress.animateTo(
                 targetValue = 1f,
                 animationSpec = tween(
-                    durationMillis = (860 * speedMult).toInt().coerceIn(450, 1400),
-                    easing = SplashEaseOutExpo
+                    durationMillis = (640 * speedMult).toInt().coerceIn(360, 1050),
+                    easing = SplashEaseOutSilk
                 )
             )
-            delay((200 * speedMult).toLong().coerceIn(100L, 420L))
+            delay((110 * speedMult).toLong().coerceIn(60L, 220L))
             onSplashFinished()
         }
     }
 
     AnimatedVisibility(
         visible = visible,
-        enter = fadeIn(tween(120)),
-        exit = fadeOut(tween(260, easing = SplashEaseOutExpo)),
-        modifier = modifier
+        enter = fadeIn(tween(160)),
+        exit = androidx.compose.animation.scaleOut(
+            targetScale = 1.12f,
+            animationSpec = tween(380, easing = SplashEaseOutSilk)
+        ) + fadeOut(tween(360, easing = SplashEaseOutSilk)),
+        modifier = modifier.testTag("noviq_splash_overlay")
     ) {
-        val neonCyan = Color(0xFF38BDF8)
-        val neonIndigo = Color(0xFF818CF8)
-        val bg = MaterialTheme.colorScheme.background
         val primary = MaterialTheme.colorScheme.primary
+        val tertiary = MaterialTheme.colorScheme.tertiary
+        val bg = MaterialTheme.colorScheme.background
 
         Box(
             modifier = Modifier
@@ -104,19 +106,22 @@ fun NoviqSplashMorphOverlay(
                 .background(bg),
             contentAlignment = Alignment.Center
         ) {
-            // Smooth GPU-backed radial glow backdrop without recreating Brush during layout
+            // Smooth GPU-backed atmospheric halo backdrop
             Canvas(modifier = Modifier.fillMaxSize()) {
                 val t = progress.value
-                drawRect(
+                val center = Offset(size.width * 0.5f, size.height * 0.46f)
+                drawCircle(
                     brush = Brush.radialGradient(
                         colors = listOf(
-                            neonCyan.copy(alpha = 0.16f * t),
-                            neonIndigo.copy(alpha = 0.10f * t),
+                            primary.copy(alpha = 0.20f * t),
+                            tertiary.copy(alpha = 0.11f * t),
                             Color.Transparent
                         ),
-                        center = Offset(size.width / 2f, size.height * 0.46f),
-                        radius = size.minDimension * 0.72f
-                    )
+                        center = center,
+                        radius = size.minDimension * (0.45f + 0.42f * t)
+                    ),
+                    center = center,
+                    radius = size.minDimension * (0.45f + 0.42f * t)
                 )
             }
 
@@ -125,91 +130,57 @@ fun NoviqSplashMorphOverlay(
                 verticalArrangement = Arrangement.Center
             ) {
                 Box(
-                    modifier = Modifier.size(176.dp),
+                    modifier = Modifier.size(164.dp),
                     contentAlignment = Alignment.Center
                 ) {
                     Canvas(modifier = Modifier.fillMaxSize()) {
                         val t = progress.value
-                        val cx = size.width / 2f
-                        val cy = size.height / 2f
-                        val center = Offset(cx, cy)
+                        val center = Offset(size.width / 2f, size.height / 2f)
+                        val maxR = size.minDimension * 0.48f
 
-                        val dotRadius = if (t < 0.35f) {
-                            (size.minDimension * 0.03f) + (t / 0.35f) * (size.minDimension * 0.28f)
-                        } else {
-                            (size.minDimension * 0.31f) + ((t - 0.35f) / 0.65f) * (size.minDimension * 0.16f)
-                        }
-
+                        // Soft inner luminous bloom behind logo
                         drawCircle(
                             brush = Brush.radialGradient(
                                 colors = listOf(
-                                    neonCyan.copy(alpha = (0.52f * (1f - t * 0.35f)).coerceIn(0f, 0.7f)),
-                                    neonIndigo.copy(alpha = 0.24f * t),
+                                    primary.copy(alpha = 0.34f * t),
+                                    tertiary.copy(alpha = 0.16f * t),
                                     Color.Transparent
                                 ),
                                 center = center,
-                                radius = dotRadius * 1.45f
+                                radius = maxR * (0.55f + 0.45f * t)
                             ),
                             center = center,
-                            radius = dotRadius * 1.45f
+                            radius = maxR * (0.55f + 0.45f * t)
                         )
 
-                        drawCircle(
-                            color = neonCyan.copy(alpha = (1f - t).coerceIn(0f, 0.75f)),
-                            radius = (size.minDimension * 0.08f) + (size.minDimension * 0.42f * t),
-                            style = Stroke(width = 3.dp.toPx())
-                        )
-
-                        val letterAlpha = ((t - 0.18f) / 0.38f).coerceIn(0f, 1f) *
-                            (1f - ((t - 0.72f) / 0.28f).coerceIn(0f, 1f))
-                        if (letterAlpha > 0.01f) {
-                            val strokeW = 4.5.dp.toPx()
-                            val nLeft = cx - 32.dp.toPx()
-                            val nRight = cx - 4.dp.toPx()
-                            val topY = cy - 18.dp.toPx()
-                            val botY = cy + 18.dp.toPx()
-                            reusableNPath.reset()
-                            reusableNPath.moveTo(nLeft, botY)
-                            reusableNPath.lineTo(nLeft, topY)
-                            reusableNPath.lineTo(nRight, botY)
-                            reusableNPath.lineTo(nRight, topY)
-
-                            drawPath(
-                                path = reusableNPath,
-                                color = neonCyan.copy(alpha = letterAlpha),
-                                style = Stroke(width = strokeW, cap = StrokeCap.Round, join = StrokeJoin.Round)
-                            )
-                            val qCenter = Offset(cx + 21.dp.toPx(), cy)
+                        // Single silk ripple ring that fades cleanly without visual clutter
+                        val ringAlpha = (1f - t).coerceIn(0f, 1f) * 0.55f
+                        if (ringAlpha > 0.01f) {
                             drawCircle(
-                                color = primary.copy(alpha = letterAlpha),
-                                radius = 16.dp.toPx(),
-                                center = qCenter,
-                                style = Stroke(width = strokeW)
-                            )
-                            drawLine(
-                                color = neonIndigo.copy(alpha = letterAlpha),
-                                start = Offset(qCenter.x + 5.dp.toPx(), qCenter.y + 5.dp.toPx()),
-                                end = Offset(qCenter.x + 17.dp.toPx(), qCenter.y + 17.dp.toPx()),
-                                strokeWidth = strokeW,
-                                cap = StrokeCap.Round
+                                color = primary.copy(alpha = ringAlpha),
+                                radius = size.minDimension * (0.16f + 0.32f * t),
+                                center = center,
+                                style = Stroke(width = (2.6f - 1.4f * t).dp.toPx(), cap = StrokeCap.Round)
                             )
                         }
                     }
 
                     Box(
                         modifier = Modifier.graphicsLayer {
-                            val badgeReveal = ((progress.value - 0.42f) / 0.58f).coerceIn(0f, 1f)
-                            val scale = 0.70f + 0.30f * badgeReveal
+                            val t = progress.value
+                            val reveal = ((t - 0.12f) / 0.68f).coerceIn(0f, 1f)
+                            val eased = FastOutSlowInEasing.transform(reveal)
+                            val scale = 0.82f + 0.18f * eased
                             scaleX = scale
                             scaleY = scale
-                            alpha = badgeReveal
+                            alpha = eased
                         }
                     ) {
                         BreathingNoviqLogo(
                             variant = visualVariant,
                             iconStyle = iconStyle,
                             reduceMotion = reduceMotion,
-                            size = 92.dp,
+                            size = 94.dp,
                             cornerRadius = 26.dp
                         )
                     }
@@ -223,15 +194,19 @@ fun NoviqSplashMorphOverlay(
                     fontWeight = FontWeight.ExtraBold,
                     color = MaterialTheme.colorScheme.onBackground,
                     modifier = Modifier.graphicsLayer {
-                        alpha = ((progress.value - 0.50f) / 0.50f).coerceIn(0f, 1f)
+                        val reveal = ((progress.value - 0.28f) / 0.62f).coerceIn(0f, 1f)
+                        alpha = reveal
+                        translationY = (1f - reveal) * 14f
                     }
                 )
                 Text(
-                    text = "Tutor educativo · v17.6.4 Onyx",
+                    text = "Tutor educativo · v${BuildConfig.VERSION_NAME}",
                     style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.primary,
                     modifier = Modifier.graphicsLayer {
-                        alpha = ((progress.value - 0.55f) / 0.45f).coerceIn(0f, 1f) * 0.9f
+                        val reveal = ((progress.value - 0.36f) / 0.60f).coerceIn(0f, 1f)
+                        alpha = reveal * 0.90f
+                        translationY = (1f - reveal) * 10f
                     }
                 )
             }

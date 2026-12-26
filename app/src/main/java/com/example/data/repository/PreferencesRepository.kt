@@ -15,6 +15,8 @@ import androidx.datastore.preferences.core.floatPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import androidx.core.graphics.scale
+import com.example.data.model.PizarraSubject
+import com.example.data.model.SubjectMasteryLevel
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
@@ -31,7 +33,8 @@ private val Context.noviqPreferencesDataStore: DataStore<Preferences> by prefere
 enum class ThemeMode(val label: String) {
     SYSTEM("Sistema"),
     LIGHT("Claro"),
-    DARK("Oscuro");
+    DARK("Oscuro"),
+    ULTRA_DARK("Ultra Oscuro");
 
     companion object {
         fun fromRaw(raw: String?): ThemeMode =
@@ -65,9 +68,9 @@ enum class AnimationSpeed(val label: String, val durationMultiplier: Float) {
 }
 
 enum class AssistantEngineMode(val label: String, val subtitle: String) {
-    FAST_LITE("Rápido (Flash Lite)", "Motor Gemini 3.5 Flash Lite · Disponible para todos e Invitado"),
-    AUTO_REASONING("Automático (Flash Lite)", "Motor Gemini 3.5 Flash Lite · Disponible para todos e Invitado"),
-    DEEP_ARGON("Razonamiento Profundo", "Exclusivo con cuenta · Gemini 3.8 Flash + Gemini Decision");
+    FAST_LITE("Rápido", "Respuestas ágiles y directas · Disponible para todos e Invitado"),
+    AUTO_REASONING("Automático", "Balance inteligente para estudiar · Disponible para todos e Invitado"),
+    DEEP_ARGON("Profundo", "Exclusivo con cuenta Google · Análisis avanzado paso a paso");
 
     companion object {
         fun fromRaw(raw: String?): AssistantEngineMode =
@@ -75,28 +78,74 @@ enum class AssistantEngineMode(val label: String, val subtitle: String) {
     }
 }
 
-enum class StudyLanguage(val label: String, val promptHint: String) {
-    ES_LATAM("Español (Latinoamérica)", "Español latinoamericano claro para secundaria"),
-    ES_ES("Español (España)", "Español peninsular claro para secundaria"),
-    BILINGUAL_EN("Bilingüe (ES + EN)", "Explica en español e incluye términos clave en inglés");
+enum class StudyLanguage(
+    val label: String,
+    val promptHint: String,
+    val localeTag: String
+) {
+    ES_LATAM("Español", "Español latinoamericano claro para secundaria", "es-419"),
+    PT_BR("Português", "Português brasileiro claro para ensino médio", "pt-BR"),
+    EN("English", "Clear high school English", "en-US");
 
     companion object {
-        fun fromRaw(raw: String?): StudyLanguage =
-            entries.firstOrNull { it.name == raw } ?: ES_LATAM
+        fun fromRaw(raw: String?): StudyLanguage = when (raw?.uppercase()) {
+            "ES_ES", "ES_LATAM", "ES" -> ES_LATAM
+            "PT_BR", "PT" -> PT_BR
+            "BILINGUAL_EN", "EN" -> EN
+            else -> entries.firstOrNull { it.name == raw } ?: ES_LATAM
+        }
     }
 }
 
 enum class WallpaperCategory(val label: String, val subtitle: String) {
-    NOVIQ("Noviq", "Fondos geométricos y animados con sello N·Q"),
-    PAISAJES("Paisajes", "Escenarios serenos con movimiento natural"),
-    ARTE("Arte", "Composiciones abstractas y geometría 3D"),
-    ANIMALES("Animales", "Figuras origami únicas en movimiento"),
-    MUSICA("Música", "Ondas acústicas, vinilo y ritmo lo-fi"),
-    UNIVERSO("Universo", "Planetas realistas y la Vía Láctea en órbita");
+    NOVIQ("Noviq", "Fondos translúcidos y órbita atómica N·Q"),
+    PAISAJES("Paisajes", "Escenarios naturales y atmósferas semirrealistas"),
+    ARTE("Arte", "Composiciones dinámicas y trazos cinéticos"),
+    ANIMALES("Animales", "Siluetas orgánicas semirrealistas en movimiento"),
+    MUSICA("Música", "Ondas reactivas, vinilo y ritmo en vivo"),
+    UNIVERSO("Universo", "Planetas, Marte, Sol, Nave Espacial y Tierra Live");
+}
+
+enum class MathBackdropStyle(val label: String, val subtitle: String) {
+    GEOMETRIA("Geometría", "Sólidos, planos y trazos en cristal"),
+    TRIGONOMETRIA("Trigonometría", "Círculo unitario y ondas senoidales"),
+    ARITMETICA("Aritmética", "Proporciones, razones y sucesiones"),
+    ESTADISTICA("Estadística", "Curvas de distribución y barras de vidrio"),
+    CALCULO("Cálculo", "Derivadas tangentes e integrales luminosas"),
+    NUMEROS("Números", "Espiral numérica, primos y constantes"),
+    ALGEBRA("Álgebra", "Parábolas, ejes cartesianos y funciones");
+
+    companion object {
+        fun fromRaw(raw: String?): MathBackdropStyle =
+            entries.firstOrNull { it.name == raw } ?: GEOMETRIA
+    }
+}
+
+enum class ScienceBackdropStyle(val label: String, val subtitle: String) {
+    ATOM_CORE("Átomo central", "Núcleo brillante con protones giratorios"),
+    QUIMICA("Química", "Anillos moleculares y reacciones en cristal"),
+    FISICA("Física", "Campos electromagnéticos y ondas en movimiento"),
+    BIOLOGIA("Biología", "Doble hélice de ADN y células luminosas");
+
+    companion object {
+        fun fromRaw(raw: String?): ScienceBackdropStyle =
+            entries.firstOrNull { it.name == raw } ?: ATOM_CORE
+    }
+}
+
+enum class LanguageBackdropStyle(val label: String, val subtitle: String) {
+    VOICE_WAVES("Ondas de voz", "Ondas acústicas de voz y dictado"),
+    POETRY_LETTERS("Letras y poesía", "Estrofas flotantes y trazos literarios"),
+    GRAMMAR_RHETORIC("Gramática", "Redes de ideas, conectores y oratoria");
+
+    companion object {
+        fun fromRaw(raw: String?): LanguageBackdropStyle =
+            entries.firstOrNull { it.name == raw } ?: VOICE_WAVES
+    }
 }
 
 /**
- * 36 preloaded procedural wallpapers (6 per category across 6 categories).
+ * 44 preloaded procedural wallpapers across 6 categories.
  */
 enum class WallpaperPreset(
     val category: WallpaperCategory,
@@ -145,12 +194,20 @@ enum class WallpaperPreset(
     MUSIC_MINIMAL_PIANO(WallpaperCategory.MUSICA, "Piano Minimal", 0xFF334155, 0xFFCBD5E1, 0xFF0F172A),
     MUSIC_AMBIENT_ECHO(WallpaperCategory.MUSICA, "Eco Ambiental", 0xFF0D9488, 0xFF38BDF8, 0xFFA7F3D0),
 
-    // 6 Universo (Planetas realistas y Vía Láctea)
+    // 14 Universo (Sistema Solar, Tierra Live, Nave y Vía Láctea)
+    UNIVERSE_LIVE_EARTH(WallpaperCategory.UNIVERSO, "Tierra Live", 0xFF0284C7, 0xFF10B981, 0xFFFDE047),
     UNIVERSE_EARTH(WallpaperCategory.UNIVERSO, "Tierra", 0xFF0284C7, 0xFF10B981, 0xFFE0F2FE),
     UNIVERSE_MOON(WallpaperCategory.UNIVERSO, "Luna", 0xFF94A3B8, 0xFF475569, 0xFFF8FAFC),
-    UNIVERSE_SATURN(WallpaperCategory.UNIVERSO, "Saturno", 0xFFEAB308, 0xFF92400E, 0xFFFEF08A),
+    UNIVERSE_MERCURY(WallpaperCategory.UNIVERSO, "Mercurio", 0xFF94A3B8, 0xFF475569, 0xFFCBD5E1),
+    UNIVERSE_VENUS(WallpaperCategory.UNIVERSO, "Venus", 0xFFF59E0B, 0xFFB45309, 0xFFFEF08A),
+    UNIVERSE_MARS(WallpaperCategory.UNIVERSO, "Marte", 0xFFDC2626, 0xFF7F1D1D, 0xFFFDBA74),
     UNIVERSE_JUPITER(WallpaperCategory.UNIVERSO, "Júpiter", 0xFFEA580C, 0xFF9A3412, 0xFFFED7AA),
+    UNIVERSE_SATURN(WallpaperCategory.UNIVERSO, "Saturno", 0xFFEAB308, 0xFF92400E, 0xFFFEF08A),
     UNIVERSE_URANUS(WallpaperCategory.UNIVERSO, "Urano", 0xFF22D3EE, 0xFF0E7490, 0xFFCFFAFE),
+    UNIVERSE_NEPTUNE(WallpaperCategory.UNIVERSO, "Neptuno", 0xFF2563EB, 0xFF1E3A8A, 0xFF93C5FD),
+    UNIVERSE_PLUTO(WallpaperCategory.UNIVERSO, "Plutón", 0xFFA8A29E, 0xFF57534E, 0xFFE7E5E4),
+    UNIVERSE_SUN(WallpaperCategory.UNIVERSO, "El Sol", 0xFFF97316, 0xFFEA580C, 0xFFFEF08A),
+    UNIVERSE_SPACESHIP(WallpaperCategory.UNIVERSO, "Nave Espacial", 0xFF38BDF8, 0xFF1E293B, 0xFFF8FAFC),
     UNIVERSE_MILKY_WAY(WallpaperCategory.UNIVERSO, "Vía Láctea", 0xFF6366F1, 0xFFA855F7, 0xFF38BDF8);
 
     companion object {
@@ -162,13 +219,79 @@ enum class WallpaperPreset(
     }
 }
 
+enum class GlassmorphismPreset(
+    val label: String,
+    val subtitle: String,
+    val baseHex: Long,
+    val deepHex: Long,
+    val primarySphereHex: Long,
+    val secondarySphereHex: Long
+) {
+    GLASS_NOCHE(
+        label = "Glass Noche",
+        subtitle = "Azul noche, celeste y negro intenso con esferas de vidrio",
+        baseHex = 0xFF030B1D,
+        deepHex = 0xFF092A5E,
+        primarySphereHex = 0xFF38BDF8,
+        secondarySphereHex = 0xFF1D4ED8
+    ),
+    GLASS_CRISTAL_AURORA(
+        label = "Cristal Aurora",
+        subtitle = "Turquesa boreal, zafiro translúcido y reflejos polares",
+        baseHex = 0xFF03131E,
+        deepHex = 0xFF0E3A5C,
+        primarySphereHex = 0xFF2DD4BF,
+        secondarySphereHex = 0xFF6366F1
+    ),
+    GLASS_PRISMA_VIOLETA(
+        label = "Prisma Violeta",
+        subtitle = "Amatista profunda con órbitas lavanda y neón celeste",
+        baseHex = 0xFF0D071E,
+        deepHex = 0xFF2C1557,
+        primarySphereHex = 0xFFC084FC,
+        secondarySphereHex = 0xFF38BDF8
+    ),
+    GLASS_ESMERALDA_ABISAL(
+        label = "Esmeralda Abisal",
+        subtitle = "Verde jade sumergido con discos de vidrio esmerilado",
+        baseHex = 0xFF02130F,
+        deepHex = 0xFF0A3D30,
+        primarySphereHex = 0xFF34D399,
+        secondarySphereHex = 0xFF0EA5E9
+    ),
+    GLASS_AMBAR_SOLAR(
+        label = "Ámbar Líquido",
+        subtitle = "Obsidiana cálida con reflejos dorados y coral traslúcido",
+        baseHex = 0xFF160B06,
+        deepHex = 0xFF471F10,
+        primarySphereHex = 0xFFF59E0B,
+        secondarySphereHex = 0xFFFB7185
+    ),
+    GLASS_PLATINO_ARTICO(
+        label = "Platino Ártico",
+        subtitle = "Acero nocturno y perla helada de contraste sereno",
+        baseHex = 0xFF09121F,
+        deepHex = 0xFF1E324D,
+        primarySphereHex = 0xFF93C5FD,
+        secondarySphereHex = 0xFFE2E8F0
+    );
+
+    companion object {
+        fun fromRaw(raw: String?): GlassmorphismPreset =
+            entries.firstOrNull { it.name == raw } ?: GLASS_NOCHE
+    }
+}
+
 enum class BackgroundStyle(val label: String, val description: String) {
-    NOVIQ_NATIVE("Nativo Noviq", "Resplandor neón sutil y ondas propias de Noviq"),
-    PRELOADED_GALLERY("Galería Noviq", "36 fondos (Noviq, paisajes, arte, animales, música y universo)"),
-    SYSTEM_ANDROID("Tema Android", "Armoniza con los colores del sistema"),
-    UNIVERSE("Universo", "Nebulosa espacial y estrellas en movimiento suave"),
-    MATHEMATICS("Matemáticas", "Coordenadas, ondas senoidales y geometría sutil"),
-    SCIENCE("Ciencias", "Órbitas atómicas y partículas suaves"),
+    NOVIQ_NATIVE("Dinámico Noviq", "Iluminación dinámica suave acorde al tema claro u oscuro"),
+    GLASS_NOCHE("Glass Noche", "6 diseños glassmorphism con profundidad y esferas de vidrio"),
+    LIVE_DAY("Live Day", "Paisaje oceánico en vivo según la hora y el clima local"),
+    PRELOADED_GALLERY("Galería Noviq", "44 fondos (Noviq, paisajes, arte, animales, música y universo)"),
+    SYSTEM_ANDROID("Tema Android", "Geometrías Pixel M3 Expressive en vidrio reactivas al toque"),
+    UNIVERSE("Universo", "Espacio profundo interactivo: cielo nocturno live, meteoritos, lluvia de estrellas y vía láctea"),
+    MATHEMATICS("Matemáticas", "7 temáticas en cristal: Geometría, Trigonometría, Aritmética, Estadística, Cálculo, Números y Álgebra"),
+    SCIENCE("Ciencias", "Átomo central con protones giratorios, Química, Física y Biología en glassmorphism"),
+    LANGUAGE("Lenguaje", "Ondas de voz, dictado, letras poéticas y gramática en glassmorphism"),
     CUSTOM_IMAGE("Imagen propia", "Fondo elegido desde tu galería"),
     SOLID_CLEAN("Sin animación", "Fondo sólido de máximo rendimiento");
 
@@ -182,31 +305,34 @@ enum class BackgroundStyle(val label: String, val description: String) {
 }
 
 /**
- * 8 icon styles requested by the user.
+ * 13 icon styles for Noviq launcher & badges.
  */
 enum class IconMonochromeStyle(
     val label: String,
     val subtitle: String
 ) {
-    CLARO("Claro", "Fondo claro con icono nítido"),
-    OSCURO("Oscuro", "Fondo oscuro con icono blanco"),
-    AZUL_NOCHE("Azul Noche", "Azul académico nocturno"),
-    DEGRADADO("Degradado", "Degradado sutil M3"),
-    GRADIENTE("Gradiente", "Gradiente neón brillante"),
-    CRISTAL("Cristal", "Relieve 3D con brillo"),
-    ELEGANTE("Elegante", "Estilo tipográfico serif"),
-    SIMPLE("Simple", "Minimalista sin bordes");
+    ICON_3D("3D", "Relieve tridimensional profundo"),
+    CRISTAL("Cristal", "Vidrio traslúcido con destello"),
+    LIQUID_GLASS("Liquid glass", "Vidrio líquido fluido M3"),
+    NEON("Neón", "Trazos luminosos de alto brillo"),
+    GRADIENTE_NEGRO("Gradiente de negro", "Degradado carbón a obsidiana"),
+    GRADIENTE_LUZ("Gradiente de luz", "Luminancia suave perlada"),
+    TREN_NEGRO("Tren negro", "Contraste negro en riel urbano"),
+    TREN_BLANCO("Tren blanco", "Riel blanco minimalista"),
+    CENIT_BLANCO("Cenit Blanco", "Blanco puro con acento zen"),
+    PERLA_AURORA("Perla Aurora", "Perla iridiscente con halo aurora"),
+    ESTATICO("Estático", "Símbolo sólido de alto contraste"),
+    CENIT_DARK("Cenit Dark", "Oscuro profundo de alta precisión"),
+    SIMPLE("Simple", "Base minimal con sombreado 3D sutil");
 
     companion object {
         fun fromRaw(raw: String?): IconMonochromeStyle = when (raw) {
-            "BLACK" -> OSCURO
-            "WHITE" -> CLARO
-            "AUTO_CONTRAST" -> CRISTAL
-            "CHARCOAL" -> AZUL_NOCHE
-            "NEON_NQ" -> GRADIENTE
-            "CRYSTAL_GLASS" -> CRISTAL
-            "ROYAL_INDIGO" -> AZUL_NOCHE
-            "EMERALD_STEM" -> DEGRADADO
+            "BLACK", "OSCURO", "AZUL_NOCHE", "CHARCOAL", "ROYAL_INDIGO" -> CENIT_DARK
+            "WHITE", "CLARO" -> CENIT_BLANCO
+            "AUTO_CONTRAST", "CRYSTAL_GLASS" -> CRISTAL
+            "NEON_NQ", "GRADIENTE" -> NEON
+            "DEGRADADO", "EMERALD_STEM" -> GRADIENTE_LUZ
+            "ELEGANTE" -> PERLA_AURORA
             else -> entries.firstOrNull { it.name == raw } ?: CRISTAL
         }
     }
@@ -343,14 +469,21 @@ data class AppPreferences(
     val iconStyle: IconMonochromeStyle = IconMonochromeStyle.CRISTAL,
     val backgroundStyle: BackgroundStyle = BackgroundStyle.NOVIQ_NATIVE,
     val wallpaperPreset: WallpaperPreset = WallpaperPreset.NOVIQ_NEON_ORBIT,
+    val glassmorphismPreset: GlassmorphismPreset = GlassmorphismPreset.GLASS_NOCHE,
+    val mathBackdropStyle: MathBackdropStyle = MathBackdropStyle.GEOMETRIA,
+    val scienceBackdropStyle: ScienceBackdropStyle = ScienceBackdropStyle.ATOM_CORE,
+    val languageBackdropStyle: LanguageBackdropStyle = LanguageBackdropStyle.VOICE_WAVES,
     val customBackgroundPath: String = "",
+    val customImageGlassEnabled: Boolean = true,
     val liquidGlassEnabled: Boolean = false,
-    val liquidGlassBlur: Float = 0.0f,
+    val liquidGlassBlur: Float = 0.65f,
+    val animatedTextEnabled: Boolean = true,
     val motionLevel: MotionLevel = MotionLevel.FULL,
     val animationSpeed: AnimationSpeed = AnimationSpeed.FLUID,
     val assistantEngineMode: AssistantEngineMode = AssistantEngineMode.FAST_LITE,
     val studyLanguage: StudyLanguage = StudyLanguage.ES_LATAM,
     val showSourcesAndLinks: Boolean = true,
+    val autoSvgEnabled: Boolean = true,
     val responseRippleSoundEnabled: Boolean = false,
     val hapticFeedbackEnabled: Boolean = true,
     val soundPack: SoundPack = SoundPack.MODERN,
@@ -376,13 +509,21 @@ data class AppPreferences(
     val calendarColorTheme: CalendarColorTheme = CalendarColorTheme.ONYX_NEON,
     val calendarDetailMode: CalendarDetailMode = CalendarDetailMode.MINUTES,
     val fontScale: Float = 1.0f,
-    val highContrastEnabled: Boolean = false
+    val highContrastEnabled: Boolean = false,
+    val studentGrade: String = "3° Secundaria",
+    val studentSection: String = "A",
+    val welcomeSetupCompleted: Boolean = false,
+    val pizarraSelectedSubjects: Set<PizarraSubject> = PizarraSubject.entries.toSet(),
+    val pizarraMasteryMap: Map<PizarraSubject, SubjectMasteryLevel> = PizarraSubject.entries.associateWith { SubjectMasteryLevel.NOVATO }
 ) {
     val reduceMotion: Boolean
         get() = motionLevel == MotionLevel.REDUCED
 
     val moderateMotion: Boolean
         get() = motionLevel == MotionLevel.MODERATE
+
+    fun masteryFor(subject: PizarraSubject): SubjectMasteryLevel =
+        pizarraMasteryMap[subject] ?: SubjectMasteryLevel.NOVATO
 
     companion object {
         const val DEFAULT_EXTERNAL_WEB_URL = "https://noviq-app-officialweb.ai.studio"
@@ -399,15 +540,22 @@ class PreferencesRepository(private val context: Context) {
         val ICON_STYLE = stringPreferencesKey("icon_style")
         val BACKGROUND_STYLE = stringPreferencesKey("background_style")
         val WALLPAPER_PRESET = stringPreferencesKey("wallpaper_preset")
+        val GLASS_PRESET = stringPreferencesKey("glassmorphism_preset")
+        val MATH_BACKDROP_STYLE = stringPreferencesKey("math_backdrop_style")
+        val SCIENCE_BACKDROP_STYLE = stringPreferencesKey("science_backdrop_style")
+        val LANGUAGE_BACKDROP_STYLE = stringPreferencesKey("language_backdrop_style")
         val CUSTOM_BACKGROUND_PATH = stringPreferencesKey("custom_background_path")
+        val CUSTOM_IMAGE_GLASS_ENABLED = booleanPreferencesKey("custom_image_glass_enabled")
         val LIQUID_GLASS_ENABLED = booleanPreferencesKey("liquid_glass_enabled")
         val LIQUID_GLASS_BLUR = floatPreferencesKey("liquid_glass_blur")
+        val ANIMATED_TEXT_ENABLED = booleanPreferencesKey("animated_text_enabled")
         val MOTION_LEVEL = stringPreferencesKey("motion_level")
         val REDUCE_MOTION = booleanPreferencesKey("reduce_motion")
         val ANIMATION_SPEED = stringPreferencesKey("animation_speed")
         val ASSISTANT_ENGINE_MODE = stringPreferencesKey("assistant_engine_mode")
         val STUDY_LANGUAGE = stringPreferencesKey("study_language")
         val SHOW_SOURCES_AND_LINKS = booleanPreferencesKey("show_sources_and_links")
+        val AUTO_SVG_ENABLED = booleanPreferencesKey("auto_svg_enabled")
         val RESPONSE_RIPPLE_SOUND = booleanPreferencesKey("response_ripple_sound")
         val HAPTIC_FEEDBACK_ENABLED = booleanPreferencesKey("haptic_feedback_enabled")
         val FONT_STYLE_ID = stringPreferencesKey("font_style_id")
@@ -435,6 +583,14 @@ class PreferencesRepository(private val context: Context) {
         val CALENDAR_DETAIL_MODE = stringPreferencesKey("calendar_detail_mode")
         val FONT_SCALE = floatPreferencesKey("font_scale")
         val HIGH_CONTRAST_ENABLED = booleanPreferencesKey("high_contrast_enabled")
+        val STUDENT_GRADE = stringPreferencesKey("student_grade")
+        val STUDENT_SECTION = stringPreferencesKey("student_section")
+        val WELCOME_SETUP_COMPLETED = booleanPreferencesKey("welcome_setup_completed")
+        val PIZARRA_SUBJECTS = stringPreferencesKey("pizarra_subjects")
+        val PIZARRA_MASTERY_MATH = stringPreferencesKey("pizarra_mastery_math")
+        val PIZARRA_MASTERY_BIOLOGY = stringPreferencesKey("pizarra_mastery_biology")
+        val PIZARRA_MASTERY_PHYSICS = stringPreferencesKey("pizarra_mastery_physics")
+        val PIZARRA_MASTERY_CHEMISTRY = stringPreferencesKey("pizarra_mastery_chemistry")
     }
 
     val preferences: Flow<AppPreferences> = context.noviqPreferencesDataStore.data.map { prefs ->
@@ -465,14 +621,21 @@ class PreferencesRepository(private val context: Context) {
             iconStyle = IconMonochromeStyle.fromRaw(prefs[Keys.ICON_STYLE]),
             backgroundStyle = resolvedBgStyle,
             wallpaperPreset = WallpaperPreset.fromRaw(prefs[Keys.WALLPAPER_PRESET]),
+            glassmorphismPreset = GlassmorphismPreset.fromRaw(prefs[Keys.GLASS_PRESET]),
+            mathBackdropStyle = MathBackdropStyle.fromRaw(prefs[Keys.MATH_BACKDROP_STYLE]),
+            scienceBackdropStyle = ScienceBackdropStyle.fromRaw(prefs[Keys.SCIENCE_BACKDROP_STYLE]),
+            languageBackdropStyle = LanguageBackdropStyle.fromRaw(prefs[Keys.LANGUAGE_BACKDROP_STYLE]),
             customBackgroundPath = validBgPath,
-            liquidGlassEnabled = prefs[Keys.LIQUID_GLASS_ENABLED] ?: true,
+            customImageGlassEnabled = prefs[Keys.CUSTOM_IMAGE_GLASS_ENABLED] ?: true,
+            liquidGlassEnabled = prefs[Keys.LIQUID_GLASS_ENABLED] ?: false,
             liquidGlassBlur = (prefs[Keys.LIQUID_GLASS_BLUR] ?: 0.65f).coerceIn(0.15f, 1f),
+            animatedTextEnabled = prefs[Keys.ANIMATED_TEXT_ENABLED] ?: true,
             motionLevel = motionLevel,
             animationSpeed = AnimationSpeed.fromRaw(prefs[Keys.ANIMATION_SPEED]),
             assistantEngineMode = AssistantEngineMode.fromRaw(prefs[Keys.ASSISTANT_ENGINE_MODE]),
             studyLanguage = StudyLanguage.fromRaw(prefs[Keys.STUDY_LANGUAGE]),
             showSourcesAndLinks = prefs[Keys.SHOW_SOURCES_AND_LINKS] ?: true,
+            autoSvgEnabled = prefs[Keys.AUTO_SVG_ENABLED] ?: true,
             responseRippleSoundEnabled = prefs[Keys.RESPONSE_RIPPLE_SOUND] ?: false,
             hapticFeedbackEnabled = prefs[Keys.HAPTIC_FEEDBACK_ENABLED] ?: true,
             soundPack = SoundPack.fromRaw(prefs[Keys.SOUND_PACK]),
@@ -504,8 +667,26 @@ class PreferencesRepository(private val context: Context) {
             calendarColorTheme = CalendarColorTheme.fromRaw(prefs[Keys.CALENDAR_COLOR_THEME]),
             calendarDetailMode = CalendarDetailMode.fromRaw(prefs[Keys.CALENDAR_DETAIL_MODE]),
             fontScale = (prefs[Keys.FONT_SCALE] ?: 1.0f).coerceIn(0.85f, 1.35f),
-            highContrastEnabled = prefs[Keys.HIGH_CONTRAST_ENABLED] ?: false
+            highContrastEnabled = prefs[Keys.HIGH_CONTRAST_ENABLED] ?: false,
+            studentGrade = prefs[Keys.STUDENT_GRADE]?.takeIf { it.isNotBlank() } ?: "3° Secundaria",
+            studentSection = prefs[Keys.STUDENT_SECTION]?.takeIf { it.isNotBlank() } ?: "A",
+            welcomeSetupCompleted = prefs[Keys.WELCOME_SETUP_COMPLETED] ?: false,
+            pizarraSelectedSubjects = parseSelectedPizarraSubjects(prefs[Keys.PIZARRA_SUBJECTS]),
+            pizarraMasteryMap = mapOf(
+                PizarraSubject.MATEMATICA to SubjectMasteryLevel.fromRaw(prefs[Keys.PIZARRA_MASTERY_MATH]),
+                PizarraSubject.BIOLOGIA to SubjectMasteryLevel.fromRaw(prefs[Keys.PIZARRA_MASTERY_BIOLOGY]),
+                PizarraSubject.QUIMICA to SubjectMasteryLevel.fromRaw(prefs[Keys.PIZARRA_MASTERY_CHEMISTRY]),
+                PizarraSubject.FISICA to SubjectMasteryLevel.fromRaw(prefs[Keys.PIZARRA_MASTERY_PHYSICS])
+            )
         )
+    }
+
+    private fun parseSelectedPizarraSubjects(raw: String?): Set<PizarraSubject> {
+        if (raw.isNullOrBlank()) return PizarraSubject.entries.toSet()
+        val parsed = raw.split(",")
+            .mapNotNull { token -> PizarraSubject.entries.firstOrNull { it.name == token.trim() } }
+            .toSet()
+        return parsed.ifEmpty { PizarraSubject.entries.toSet() }
     }
 
     suspend fun currentPreferences(): AppPreferences = preferences.first()
@@ -537,6 +718,38 @@ class PreferencesRepository(private val context: Context) {
         }
     }
 
+    suspend fun setGlassmorphismPreset(preset: GlassmorphismPreset) {
+        context.noviqPreferencesDataStore.edit {
+            it[Keys.GLASS_PRESET] = preset.name
+            it[Keys.BACKGROUND_STYLE] = BackgroundStyle.GLASS_NOCHE.name
+        }
+    }
+
+    suspend fun setMathBackdropStyle(style: MathBackdropStyle) {
+        context.noviqPreferencesDataStore.edit {
+            it[Keys.MATH_BACKDROP_STYLE] = style.name
+            it[Keys.BACKGROUND_STYLE] = BackgroundStyle.MATHEMATICS.name
+        }
+    }
+
+    suspend fun setScienceBackdropStyle(style: ScienceBackdropStyle) {
+        context.noviqPreferencesDataStore.edit {
+            it[Keys.SCIENCE_BACKDROP_STYLE] = style.name
+            it[Keys.BACKGROUND_STYLE] = BackgroundStyle.SCIENCE.name
+        }
+    }
+
+    suspend fun setLanguageBackdropStyle(style: LanguageBackdropStyle) {
+        context.noviqPreferencesDataStore.edit {
+            it[Keys.LANGUAGE_BACKDROP_STYLE] = style.name
+            it[Keys.BACKGROUND_STYLE] = BackgroundStyle.LANGUAGE.name
+        }
+    }
+
+    suspend fun setCustomImageGlassEnabled(enabled: Boolean) {
+        context.noviqPreferencesDataStore.edit { it[Keys.CUSTOM_IMAGE_GLASS_ENABLED] = enabled }
+    }
+
     suspend fun setLiquidGlassEnabled(enabled: Boolean) {
         context.noviqPreferencesDataStore.edit { it[Keys.LIQUID_GLASS_ENABLED] = enabled }
     }
@@ -545,6 +758,10 @@ class PreferencesRepository(private val context: Context) {
         context.noviqPreferencesDataStore.edit {
             it[Keys.LIQUID_GLASS_BLUR] = intensity.coerceIn(0.15f, 1f)
         }
+    }
+
+    suspend fun setAnimatedTextEnabled(enabled: Boolean) {
+        context.noviqPreferencesDataStore.edit { it[Keys.ANIMATED_TEXT_ENABLED] = enabled }
     }
 
     suspend fun setMotionLevel(level: MotionLevel) {
@@ -568,6 +785,10 @@ class PreferencesRepository(private val context: Context) {
 
     suspend fun setShowSourcesAndLinks(enabled: Boolean) {
         context.noviqPreferencesDataStore.edit { it[Keys.SHOW_SOURCES_AND_LINKS] = enabled }
+    }
+
+    suspend fun setAutoSvgEnabled(enabled: Boolean) {
+        context.noviqPreferencesDataStore.edit { it[Keys.AUTO_SVG_ENABLED] = enabled }
     }
 
     suspend fun setResponseRippleSoundEnabled(enabled: Boolean) {
@@ -732,6 +953,40 @@ class PreferencesRepository(private val context: Context) {
         }
     }
 
+    suspend fun setStudentGradeAndSection(grade: String, section: String) {
+        val safeGrade = grade.trim().ifBlank { "3° Secundaria" }
+        val safeSection = section.trim().take(12).ifBlank { "A" }
+        context.noviqPreferencesDataStore.edit {
+            it[Keys.STUDENT_GRADE] = safeGrade
+            it[Keys.STUDENT_SECTION] = safeSection
+        }
+    }
+
+    suspend fun setWelcomeSetupCompleted(completed: Boolean) {
+        context.noviqPreferencesDataStore.edit {
+            it[Keys.WELCOME_SETUP_COMPLETED] = completed
+        }
+    }
+
+    suspend fun setPizarraSelectedSubjects(subjects: Set<PizarraSubject>) {
+        val valid = subjects.ifEmpty { setOf(PizarraSubject.MATEMATICA) }
+        context.noviqPreferencesDataStore.edit {
+            it[Keys.PIZARRA_SUBJECTS] = valid.joinToString(",") { s -> s.name }
+        }
+    }
+
+    suspend fun setSubjectMastery(subject: PizarraSubject, level: SubjectMasteryLevel) {
+        val key = when (subject) {
+            PizarraSubject.MATEMATICA -> Keys.PIZARRA_MASTERY_MATH
+            PizarraSubject.BIOLOGIA -> Keys.PIZARRA_MASTERY_BIOLOGY
+            PizarraSubject.QUIMICA -> Keys.PIZARRA_MASTERY_CHEMISTRY
+            PizarraSubject.FISICA -> Keys.PIZARRA_MASTERY_PHYSICS
+        }
+        context.noviqPreferencesDataStore.edit {
+            it[key] = level.name
+        }
+    }
+
     private fun normalizeGithubRepoInput(raw: String): String {
         val trimmed = raw.trim()
             .removePrefix("https://github.com/")
@@ -772,13 +1027,20 @@ class PreferencesRepository(private val context: Context) {
             put("iconStyle", p.iconStyle.name)
             put("backgroundStyle", p.backgroundStyle.name)
             put("wallpaperPreset", p.wallpaperPreset.name)
+            put("glassmorphismPreset", p.glassmorphismPreset.name)
+            put("mathBackdropStyle", p.mathBackdropStyle.name)
+            put("scienceBackdropStyle", p.scienceBackdropStyle.name)
+            put("languageBackdropStyle", p.languageBackdropStyle.name)
+            put("customImageGlassEnabled", p.customImageGlassEnabled)
             put("liquidGlassEnabled", p.liquidGlassEnabled)
             put("liquidGlassBlur", p.liquidGlassBlur.toDouble())
+            put("animatedTextEnabled", p.animatedTextEnabled)
             put("motionLevel", p.motionLevel.name)
             put("animationSpeed", p.animationSpeed.name)
             put("assistantEngineMode", p.assistantEngineMode.name)
             put("studyLanguage", p.studyLanguage.name)
             put("showSourcesAndLinks", p.showSourcesAndLinks)
+            put("autoSvgEnabled", p.autoSvgEnabled)
             put("responseRippleSoundEnabled", p.responseRippleSoundEnabled)
             put("hapticFeedbackEnabled", p.hapticFeedbackEnabled)
             put("fontStyleId", p.fontStyleId)
@@ -796,6 +1058,13 @@ class PreferencesRepository(private val context: Context) {
             put("githubRepo", p.githubRepo)
             put("fontScale", p.fontScale.toDouble())
             put("highContrastEnabled", p.highContrastEnabled)
+            put("studentGrade", p.studentGrade)
+            put("studentSection", p.studentSection)
+            put("pizarraSubjects", p.pizarraSelectedSubjects.joinToString(",") { it.name })
+            put("pizarraMasteryMath", p.masteryFor(PizarraSubject.MATEMATICA).name)
+            put("pizarraMasteryBiology", p.masteryFor(PizarraSubject.BIOLOGIA).name)
+            put("pizarraMasteryPhysics", p.masteryFor(PizarraSubject.FISICA).name)
+            put("pizarraMasteryChemistry", p.masteryFor(PizarraSubject.QUIMICA).name)
         }
     }
 
@@ -810,8 +1079,14 @@ class PreferencesRepository(private val context: Context) {
                 prefs[Keys.BACKGROUND_STYLE] = if (style == BackgroundStyle.CUSTOM_IMAGE) BackgroundStyle.PRELOADED_GALLERY.name else style.name
             }
             obj.optString("wallpaperPreset").takeIf { it.isNotBlank() }?.let { prefs[Keys.WALLPAPER_PRESET] = WallpaperPreset.fromRaw(it).name }
-            if (obj.has("liquidGlassEnabled")) prefs[Keys.LIQUID_GLASS_ENABLED] = obj.optBoolean("liquidGlassEnabled", true)
+            obj.optString("glassmorphismPreset").takeIf { it.isNotBlank() }?.let { prefs[Keys.GLASS_PRESET] = GlassmorphismPreset.fromRaw(it).name }
+            obj.optString("mathBackdropStyle").takeIf { it.isNotBlank() }?.let { prefs[Keys.MATH_BACKDROP_STYLE] = MathBackdropStyle.fromRaw(it).name }
+            obj.optString("scienceBackdropStyle").takeIf { it.isNotBlank() }?.let { prefs[Keys.SCIENCE_BACKDROP_STYLE] = ScienceBackdropStyle.fromRaw(it).name }
+            obj.optString("languageBackdropStyle").takeIf { it.isNotBlank() }?.let { prefs[Keys.LANGUAGE_BACKDROP_STYLE] = LanguageBackdropStyle.fromRaw(it).name }
+            if (obj.has("customImageGlassEnabled")) prefs[Keys.CUSTOM_IMAGE_GLASS_ENABLED] = obj.optBoolean("customImageGlassEnabled", true)
+            if (obj.has("liquidGlassEnabled")) prefs[Keys.LIQUID_GLASS_ENABLED] = obj.optBoolean("liquidGlassEnabled", false)
             if (obj.has("liquidGlassBlur")) prefs[Keys.LIQUID_GLASS_BLUR] = obj.optDouble("liquidGlassBlur", 0.65).toFloat().coerceIn(0.15f, 1f)
+            if (obj.has("animatedTextEnabled")) prefs[Keys.ANIMATED_TEXT_ENABLED] = obj.optBoolean("animatedTextEnabled", true)
             obj.optString("motionLevel").takeIf { it.isNotBlank() }?.let {
                 val lvl = MotionLevel.fromRaw(it)
                 prefs[Keys.MOTION_LEVEL] = lvl.name
@@ -821,6 +1096,7 @@ class PreferencesRepository(private val context: Context) {
             obj.optString("assistantEngineMode").takeIf { it.isNotBlank() }?.let { prefs[Keys.ASSISTANT_ENGINE_MODE] = AssistantEngineMode.fromRaw(it).name }
             obj.optString("studyLanguage").takeIf { it.isNotBlank() }?.let { prefs[Keys.STUDY_LANGUAGE] = StudyLanguage.fromRaw(it).name }
             if (obj.has("showSourcesAndLinks")) prefs[Keys.SHOW_SOURCES_AND_LINKS] = obj.optBoolean("showSourcesAndLinks", true)
+            if (obj.has("autoSvgEnabled")) prefs[Keys.AUTO_SVG_ENABLED] = obj.optBoolean("autoSvgEnabled", true)
             if (obj.has("responseRippleSoundEnabled")) prefs[Keys.RESPONSE_RIPPLE_SOUND] = obj.optBoolean("responseRippleSoundEnabled", false)
             if (obj.has("hapticFeedbackEnabled")) prefs[Keys.HAPTIC_FEEDBACK_ENABLED] = obj.optBoolean("hapticFeedbackEnabled", true)
             obj.optString("fontStyleId").takeIf { it.isNotBlank() && it != "CUSTOM_FILE" }?.let { prefs[Keys.FONT_STYLE_ID] = it }
@@ -842,6 +1118,12 @@ class PreferencesRepository(private val context: Context) {
             obj.optString("githubRepo").takeIf { it.isNotBlank() }?.let { prefs[Keys.GITHUB_REPO] = it }
             if (obj.has("fontScale")) prefs[Keys.FONT_SCALE] = obj.optDouble("fontScale", 1.0).toFloat().coerceIn(0.85f, 1.35f)
             if (obj.has("highContrastEnabled")) prefs[Keys.HIGH_CONTRAST_ENABLED] = obj.optBoolean("highContrastEnabled", false)
+            obj.optString("studentGrade").takeIf { it.isNotBlank() }?.let { prefs[Keys.STUDENT_GRADE] = it }
+            obj.optString("studentSection").takeIf { it.isNotBlank() }?.let { prefs[Keys.STUDENT_SECTION] = it }
+            obj.optString("pizarraSubjects").takeIf { it.isNotBlank() }?.let { prefs[Keys.PIZARRA_SUBJECTS] = it }
+            obj.optString("pizarraMasteryMath").takeIf { it.isNotBlank() }?.let { prefs[Keys.PIZARRA_MASTERY_MATH] = SubjectMasteryLevel.fromRaw(it).name }
+            obj.optString("pizarraMasteryPhysics").takeIf { it.isNotBlank() }?.let { prefs[Keys.PIZARRA_MASTERY_PHYSICS] = SubjectMasteryLevel.fromRaw(it).name }
+            obj.optString("pizarraMasteryChemistry").takeIf { it.isNotBlank() }?.let { prefs[Keys.PIZARRA_MASTERY_CHEMISTRY] = SubjectMasteryLevel.fromRaw(it).name }
         }
     }
 

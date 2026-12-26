@@ -18,7 +18,6 @@ import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.HealthAndSafety
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Shield
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -35,6 +34,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.core.content.edit
+import com.example.ui.components.NoviqAnimatedDialog
+import com.example.ui.components.rememberRetainedValue
 
 data class RecordedCrashReport(
     val summary: String,
@@ -61,7 +62,7 @@ object NoviqCrashGuard {
                 .take(8)
                 .joinToString("\n") { "at ${it.className.substringAfterLast('.')}.${it.methodName}(${it.fileName}:${it.lineNumber})" }
             val detail = buildString {
-                append("Noviq v17.6.4 Onyx\n")
+                append("Noviq v17.6.5\n")
                 append(summary)
                 if (traceSnippet.isNotBlank()) {
                     append("\n")
@@ -104,14 +105,16 @@ object NoviqCrashGuard {
 
 @Composable
 fun NoviqStartupRecoveryDialog(
-    report: RecordedCrashReport,
+    report: RecordedCrashReport?,
     onContinueSafeGuest: () -> Unit,
     onRetry: () -> Unit,
     onDismiss: () -> Unit
 ) {
     val context = LocalContext.current
+    val retainedReport = rememberRetainedValue(report)
 
-    AlertDialog(
+    NoviqAnimatedDialog(
+        visible = report != null,
         onDismissRequest = onDismiss,
         modifier = Modifier.testTag("noviq_startup_recovery_dialog"),
         icon = {
@@ -129,43 +132,46 @@ fun NoviqStartupRecoveryDialog(
             )
         },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text(
-                    text = "Detectamos un cierre inesperado en la sesión anterior. Puedes abrir Noviq en Modo invitado seguro sin perder tu acceso al tutor.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-                Surface(
-                    shape = RoundedCornerShape(14.dp),
-                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.65f),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
+            val activeReport = retainedReport
+            if (activeReport != null) {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text(
-                        text = report.summary,
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.onSurface,
-                        maxLines = 4,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.padding(10.dp)
+                        text = "Detectamos un cierre inesperado en la sesión anterior. Puedes abrir Noviq en Modo invitado seguro sin perder tu acceso al tutor.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
-                }
-                TextButton(
-                    onClick = {
-                        runCatching {
-                            val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
-                            clipboard?.setPrimaryClip(ClipData.newPlainText("Detalle de error Noviq", report.detail))
-                            Toast.makeText(context, "Detalle copiado al portapapeles", Toast.LENGTH_SHORT).show()
-                        }
-                    },
-                    modifier = Modifier.testTag("recovery_copy_detail_button")
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.ContentCopy,
-                        contentDescription = null,
-                        modifier = Modifier.size(16.dp)
-                    )
-                    Spacer(Modifier.width(6.dp))
-                    Text("Copiar detalle")
+                    Surface(
+                        shape = RoundedCornerShape(14.dp),
+                        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.65f),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text(
+                            text = activeReport.summary,
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            maxLines = 4,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.padding(10.dp)
+                        )
+                    }
+                    TextButton(
+                        onClick = {
+                            runCatching {
+                                val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                                clipboard?.setPrimaryClip(ClipData.newPlainText("Detalle de error Noviq", activeReport.detail))
+                                Toast.makeText(context, "Detalle copiado al portapapeles", Toast.LENGTH_SHORT).show()
+                            }
+                        },
+                        modifier = Modifier.testTag("recovery_copy_detail_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.ContentCopy,
+                            contentDescription = null,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Spacer(Modifier.width(6.dp))
+                        Text("Copiar detalle")
+                    }
                 }
             }
         },

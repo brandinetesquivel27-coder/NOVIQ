@@ -102,7 +102,7 @@ fun MathWhiteboardPane(
     studentGradeLevel: String,
     onPromptChanged: (String) -> Unit
 ) {
-    var grade by remember { mutableStateOf(GradeLevel.fromRaw(studentGradeLevel)) }
+    val grade = remember(studentGradeLevel) { GradeLevel.fromRaw(studentGradeLevel) }
     var branch by remember { mutableStateOf(MathBranch.ALGEBRA) }
     val subtopics = remember(branch, grade) { subtopicsFor(branch, grade) }
     var activeSubtopic by remember(branch, grade) { mutableStateOf(subtopics.first()) }
@@ -116,6 +116,7 @@ fun MathWhiteboardPane(
     var algA by remember { mutableFloatStateOf(1f) }
     var algB by remember { mutableFloatStateOf(-2f) }
     var algC by remember { mutableFloatStateOf(-3f) }
+    var algD by remember { mutableFloatStateOf(2f) }
 
     // Geometria state
     var geomShape by remember { mutableIntStateOf(0) } // 0: Triangulo, 1: Piramide, 2: Cilindro
@@ -148,8 +149,27 @@ fun MathWhiteboardPane(
                 }
             }
             MathBranch.ALGEBRA -> {
-                algA = if (grade.levelNumber <= 2 || activeSubtopic.contains("lineal", ignoreCase = true)) 0f else 1f
-                if (algA == 0f && algB == 0f) algB = 2f
+                when {
+                    activeSubtopic.contains("Sistema", ignoreCase = true) || activeSubtopic.contains("2×2", ignoreCase = true) -> {
+                        algA = 1f; algB = 1f; algC = -1f; algD = 3f
+                    }
+                    activeSubtopic.contains("Productos notables", ignoreCase = true) -> {
+                        algA = 4f; algB = 2.5f
+                    }
+                    activeSubtopic.contains("Inecuaci", ignoreCase = true) -> {
+                        algA = 0f; algB = 1f; algC = -1f
+                    }
+                    activeSubtopic.contains("Factoriz", ignoreCase = true) -> {
+                        algA = 1f; algB = -2f; algC = -3f
+                    }
+                    grade.levelNumber <= 2 || activeSubtopic.contains("lineal", ignoreCase = true) -> {
+                        algA = 0f
+                        if (algB == 0f) algB = 2f
+                    }
+                    else -> {
+                        if (algA == 0f) algA = 1f
+                    }
+                }
             }
             else -> Unit
         }
@@ -161,10 +181,7 @@ fun MathWhiteboardPane(
     val gridColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
 
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        GradeLevelSelectorBar(
-            selectedGrade = grade,
-            onGradeChange = { grade = it }
-        )
+        GradeReadOnlyBadge(grade = grade)
 
         WhiteboardChipSelector(
             items = MathBranch.entries,
@@ -264,78 +281,202 @@ fun MathWhiteboardPane(
             }
 
             MathBranch.ALGEBRA -> {
-                val isLinear = abs(algA) < 0.1f
+                val isSystem = activeSubtopic.contains("Sistema", ignoreCase = true) || activeSubtopic.contains("2×2", ignoreCase = true)
+                val isInequality = activeSubtopic.contains("Inecuaci", ignoreCase = true)
+                val isNotableProduct = activeSubtopic.contains("Productos notables", ignoreCase = true)
+                val isFactoring = activeSubtopic.contains("Factoriz", ignoreCase = true)
+                val isLinear = !isSystem && !isNotableProduct && (isInequality || abs(algA) < 0.1f)
                 val disc = algB * algB - 4f * algA * algC
-                val summary = if (isLinear) {
-                    val m = if (abs(algB) < 0.2f) 1f else algB
-                    val root = -algC / m
-                    "y = ${String.format(Locale.US, "%.1f", m)}x ${if (algC >= 0) "+" else ""} ${String.format(Locale.US, "%.1f", algC)} | Raíz x = ${String.format(Locale.US, "%.2f", root)}"
-                } else {
-                    val vx = -algB / (2f * algA)
-                    val vy = algA * vx * vx + algB * vx + algC
-                    "y = ${String.format(Locale.US, "%.1f", algA)}x² ${if (algB >= 0) "+" else ""} ${String.format(Locale.US, "%.1f", algB)}x ${if (algC >= 0) "+" else ""} ${String.format(Locale.US, "%.1f", algC)} | V(${String.format(Locale.US, "%.1f", vx)}, ${String.format(Locale.US, "%.1f", vy)}) | Δ=${String.format(Locale.US, "%.1f", disc)}"
-                }
-                LaunchedEffect(grade, branch, activeSubtopic, algA, algB, algC) {
-                    onPromptChanged("En Matemática (${grade.fullLabel} · Álgebra · $activeSubtopic), explícame paso a paso: $summary.")
-                }
 
-                WhiteboardCard {
-                    Text("$activeSubtopic (${grade.shortLabel})", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
-                    FormulaBadge(summary)
-                    Canvas(modifier = Modifier.fillMaxWidth().height(210.dp)) {
-                        val w = size.width
-                        val h = size.height
-                        val cx = w * 0.5f
-                        val cy = h * 0.55f
-                        val scale = minOf(w, h) / 14f
-                        for (g in -6..6) {
-                            val gx = cx + g * scale
-                            val gy = cy - g * scale
-                            drawLine(gridColor, Offset(gx, 0f), Offset(gx, h), 1.dp.toPx())
-                            if (gy in 0f..h) drawLine(gridColor, Offset(0f, gy), Offset(w, gy), 1.dp.toPx())
+                when {
+                    isSystem -> {
+                        val m1 = if (abs(algA) < 0.1f) 1f else algA
+                        val b1 = algB
+                        val m2 = if (abs(algC) < 0.1f) -1f else algC
+                        val b2 = algD
+                        val parallel = abs(m1 - m2) < 0.05f
+                        val ix = if (parallel) Float.NaN else (b2 - b1) / (m1 - m2)
+                        val iy = if (parallel) Float.NaN else m1 * ix + b1
+                        val summary = if (parallel) {
+                            "Rectas paralelas (sin intersección) · m₁=${String.format(Locale.US, "%.1f", m1)}, m₂=${String.format(Locale.US, "%.1f", m2)}"
+                        } else {
+                            "L₁: y=${String.format(Locale.US, "%.1f", m1)}x+${String.format(Locale.US, "%.1f", b1)} | L₂: y=${String.format(Locale.US, "%.1f", m2)}x+${String.format(Locale.US, "%.1f", b2)} → P(${String.format(Locale.US, "%.2f", ix)}, ${String.format(Locale.US, "%.2f", iy)})"
                         }
-                        drawLine(onSurface.copy(alpha = 0.7f), Offset(0f, cy), Offset(w, cy), 1.8.dp.toPx())
-                        drawLine(onSurface.copy(alpha = 0.7f), Offset(cx, 0f), Offset(cx, h), 1.8.dp.toPx())
-
-                        val path = Path()
-                        var started = false
-                        for (pxStep in 0..100) {
-                            val x = -6.5f + (pxStep / 100f) * 13f
-                            val y = if (isLinear) {
-                                val m = if (abs(algB) < 0.2f) 1f else algB
-                                m * x + algC
-                            } else {
-                                algA * x * x + algB * x + algC
-                            }
-                            val px = cx + x * scale
-                            val py = cy - y * scale
-                            if (py in -30f..(h + 30f)) {
-                                if (!started) {
-                                    path.moveTo(px, py)
-                                    started = true
-                                } else {
-                                    path.lineTo(px, py)
+                        LaunchedEffect(grade, branch, activeSubtopic, m1, b1, m2, b2) {
+                            onPromptChanged("En Matemática (${grade.fullLabel} · Álgebra · $activeSubtopic), resuelve paso a paso este sistema 2×2: $summary.")
+                        }
+                        WhiteboardCard {
+                            Text("$activeSubtopic (${grade.shortLabel})", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                            FormulaBadge(summary)
+                            Canvas(modifier = Modifier.fillMaxWidth().height(210.dp)) {
+                                val w = size.width; val h = size.height
+                                val cx = w * 0.5f; val cy = h * 0.55f
+                                val scale = minOf(w, h) / 14f
+                                for (g in -6..6) {
+                                    val gx = cx + g * scale; val gy = cy - g * scale
+                                    drawLine(gridColor, Offset(gx, 0f), Offset(gx, h), 1.dp.toPx())
+                                    if (gy in 0f..h) drawLine(gridColor, Offset(0f, gy), Offset(w, gy), 1.dp.toPx())
                                 }
-                            } else {
-                                started = false
+                                drawLine(onSurface.copy(alpha = 0.7f), Offset(0f, cy), Offset(w, cy), 1.8.dp.toPx())
+                                drawLine(onSurface.copy(alpha = 0.7f), Offset(cx, 0f), Offset(cx, h), 1.8.dp.toPx())
+                                val xL = -6.5f; val xR = 6.5f
+                                drawLine(primary, Offset(cx + xL * scale, cy - (m1 * xL + b1) * scale), Offset(cx + xR * scale, cy - (m1 * xR + b1) * scale), 3.dp.toPx(), StrokeCap.Round)
+                                drawLine(secondary, Offset(cx + xL * scale, cy - (m2 * xL + b2) * scale), Offset(cx + xR * scale, cy - (m2 * xR + b2) * scale), 3.dp.toPx(), StrokeCap.Round)
+                                if (!parallel) {
+                                    val p = Offset(cx + ix * scale, cy - iy * scale)
+                                    drawCircle(Color(0xFF10B981).copy(alpha = 0.28f), 14.dp.toPx(), p)
+                                    drawCircle(Color(0xFF10B981), 6.5.dp.toPx(), p)
+                                    drawCircle(Color.White, 2.5.dp.toPx(), p)
+                                }
                             }
-                        }
-                        drawPath(path, primary, style = Stroke(width = 3.dp.toPx(), cap = StrokeCap.Round))
-                        if (!isLinear) {
-                            val vx = -algB / (2f * algA)
-                            val vy = algA * vx * vx + algB * vx + algC
-                            drawCircle(secondary, 6.dp.toPx(), Offset(cx + vx * scale, cy - vy * scale))
-                            if (disc >= 0f) {
-                                val r1 = (-algB - sqrt(disc)) / (2f * algA)
-                                val r2 = (-algB + sqrt(disc)) / (2f * algA)
-                                drawCircle(Color(0xFF10B981), 5.dp.toPx(), Offset(cx + r1 * scale, cy))
-                                drawCircle(Color(0xFF10B981), 5.dp.toPx(), Offset(cx + r2 * scale, cy))
+                            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Column(Modifier.weight(1f)) {
+                                    WhiteboardSlider("Pendiente m₁", String.format(Locale.US, "%.1f", m1), algA, -3f..3f) { algA = (it * 2).roundToInt() / 2f }
+                                    WhiteboardSlider("Corte b₁", String.format(Locale.US, "%.1f", b1), algB, -4f..4f) { algB = (it * 2).roundToInt() / 2f }
+                                }
+                                Column(Modifier.weight(1f)) {
+                                    WhiteboardSlider("Pendiente m₂", String.format(Locale.US, "%.1f", m2), algC, -3f..3f) { algC = (it * 2).roundToInt() / 2f }
+                                    WhiteboardSlider("Corte b₂", String.format(Locale.US, "%.1f", b2), algD, -4f..4f) { algD = (it * 2).roundToInt() / 2f }
+                                }
                             }
                         }
                     }
-                    WhiteboardSlider("Coeficiente a (0 = lineal)", String.format(Locale.US, "%.1f", algA), algA, -2f..2f) { algA = (it * 2).roundToInt() / 2f }
-                    WhiteboardSlider("Coeficiente b (pendiente / lineal)", String.format(Locale.US, "%.1f", algB), algB, -5f..5f) { algB = (it * 2).roundToInt() / 2f }
-                    WhiteboardSlider("Término independiente c", String.format(Locale.US, "%.1f", algC), algC, -5f..5f) { algC = (it * 2).roundToInt() / 2f }
+                    isNotableProduct -> {
+                        val sideA = algA.coerceIn(1.5f, 5f)
+                        val sideB = algB.coerceIn(1f, 3.5f)
+                        val total = sideA + sideB
+                        val summary = "(a+b)² = a² + 2ab + b² → (${String.format(Locale.US, "%.1f", sideA)}+${String.format(Locale.US, "%.1f", sideB)})² = ${String.format(Locale.US, "%.2f", sideA * sideA)} + ${String.format(Locale.US, "%.2f", 2 * sideA * sideB)} + ${String.format(Locale.US, "%.2f", sideB * sideB)} = ${String.format(Locale.US, "%.2f", total * total)}"
+                        LaunchedEffect(grade, branch, activeSubtopic, sideA, sideB) {
+                            onPromptChanged("En Matemática (${grade.fullLabel} · Álgebra · $activeSubtopic), explícame geométricamente: $summary.")
+                        }
+                        WhiteboardCard {
+                            Text("$activeSubtopic (${grade.shortLabel})", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                            FormulaBadge(summary)
+                            Canvas(modifier = Modifier.fillMaxWidth().height(210.dp)) {
+                                val boxSize = minOf(size.width * 0.72f, size.height * 0.84f)
+                                val left = (size.width - boxSize) / 2f
+                                val top = (size.height - boxSize) / 2f
+                                val aPx = boxSize * (sideA / total)
+                                val bPx = boxSize - aPx
+                                // a²
+                                drawRect(primary.copy(alpha = 0.34f), Offset(left, top), Size(aPx, aPx))
+                                drawRect(primary, Offset(left, top), Size(aPx, aPx), style = Stroke(2.dp.toPx()))
+                                // ab (top-right)
+                                drawRect(secondary.copy(alpha = 0.28f), Offset(left + aPx, top), Size(bPx, aPx))
+                                drawRect(secondary, Offset(left + aPx, top), Size(bPx, aPx), style = Stroke(2.dp.toPx()))
+                                // ab (bottom-left)
+                                drawRect(secondary.copy(alpha = 0.28f), Offset(left, top + aPx), Size(aPx, bPx))
+                                drawRect(secondary, Offset(left, top + aPx), Size(aPx, bPx), style = Stroke(2.dp.toPx()))
+                                // b²
+                                drawRect(Color(0xFF10B981).copy(alpha = 0.36f), Offset(left + aPx, top + aPx), Size(bPx, bPx))
+                                drawRect(Color(0xFF10B981), Offset(left + aPx, top + aPx), Size(bPx, bPx), style = Stroke(2.dp.toPx()))
+                            }
+                            Text(
+                                text = "Azul: a² · Acento: ab + ab = 2ab · Verde: b²",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            WhiteboardSlider("Lado a", String.format(Locale.US, "%.1f", sideA), sideA, 1.5f..5f) { algA = (it * 2).roundToInt() / 2f }
+                            WhiteboardSlider("Lado b", String.format(Locale.US, "%.1f", sideB), sideB, 1f..3.5f) { algB = (it * 2).roundToInt() / 2f }
+                        }
+                    }
+                    else -> {
+                        val summary = if (isLinear) {
+                            val m = if (abs(algB) < 0.2f) 1f else algB
+                            val root = -algC / m
+                            val op = if (isInequality) "≥" else "="
+                            "y $op ${String.format(Locale.US, "%.1f", m)}x ${if (algC >= 0) "+" else ""} ${String.format(Locale.US, "%.1f", algC)} | Corte x = ${String.format(Locale.US, "%.2f", root)}"
+                        } else if (isFactoring && disc >= 0f) {
+                            val r1 = (-algB - sqrt(disc)) / (2f * algA)
+                            val r2 = (-algB + sqrt(disc)) / (2f * algA)
+                            "y = ${String.format(Locale.US, "%.1f", algA)}(x ${if (r1 >= 0) "-" else "+"} ${String.format(Locale.US, "%.1f", abs(r1))})(x ${if (r2 >= 0) "-" else "+"} ${String.format(Locale.US, "%.1f", abs(r2))}) | Δ=${String.format(Locale.US, "%.1f", disc)}"
+                        } else {
+                            val vx = -algB / (2f * algA)
+                            val vy = algA * vx * vx + algB * vx + algC
+                            "y = ${String.format(Locale.US, "%.1f", algA)}x² ${if (algB >= 0) "+" else ""} ${String.format(Locale.US, "%.1f", algB)}x ${if (algC >= 0) "+" else ""} ${String.format(Locale.US, "%.1f", algC)} | V(${String.format(Locale.US, "%.1f", vx)}, ${String.format(Locale.US, "%.1f", vy)}) | Δ=${String.format(Locale.US, "%.1f", disc)}"
+                        }
+                        LaunchedEffect(grade, branch, activeSubtopic, algA, algB, algC) {
+                            onPromptChanged("En Matemática (${grade.fullLabel} · Álgebra · $activeSubtopic), explícame paso a paso: $summary.")
+                        }
+
+                        WhiteboardCard {
+                            Text("$activeSubtopic (${grade.shortLabel})", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                            FormulaBadge(summary)
+                            Canvas(modifier = Modifier.fillMaxWidth().height(210.dp)) {
+                                val w = size.width
+                                val h = size.height
+                                val cx = w * 0.5f
+                                val cy = h * 0.55f
+                                val scale = minOf(w, h) / 14f
+                                for (g in -6..6) {
+                                    val gx = cx + g * scale
+                                    val gy = cy - g * scale
+                                    drawLine(gridColor, Offset(gx, 0f), Offset(gx, h), 1.dp.toPx())
+                                    if (gy in 0f..h) drawLine(gridColor, Offset(0f, gy), Offset(w, gy), 1.dp.toPx())
+                                }
+                                drawLine(onSurface.copy(alpha = 0.7f), Offset(0f, cy), Offset(w, cy), 1.8.dp.toPx())
+                                drawLine(onSurface.copy(alpha = 0.7f), Offset(cx, 0f), Offset(cx, h), 1.8.dp.toPx())
+
+                                if (isInequality) {
+                                    val m = if (abs(algB) < 0.2f) 1f else algB
+                                    val xL = -6.5f; val xR = 6.5f
+                                    val region = Path().apply {
+                                        moveTo(cx + xL * scale, 0f)
+                                        lineTo(cx + xR * scale, 0f)
+                                        lineTo(cx + xR * scale, cy - (m * xR + algC) * scale)
+                                        lineTo(cx + xL * scale, cy - (m * xL + algC) * scale)
+                                        close()
+                                    }
+                                    drawPath(region, primary.copy(alpha = 0.20f), style = Fill)
+                                }
+
+                                val path = Path()
+                                var started = false
+                                for (pxStep in 0..100) {
+                                    val x = -6.5f + (pxStep / 100f) * 13f
+                                    val y = if (isLinear) {
+                                        val m = if (abs(algB) < 0.2f) 1f else algB
+                                        m * x + algC
+                                    } else {
+                                        algA * x * x + algB * x + algC
+                                    }
+                                    val px = cx + x * scale
+                                    val py = cy - y * scale
+                                    if (py in -30f..(h + 30f)) {
+                                        if (!started) {
+                                            path.moveTo(px, py)
+                                            started = true
+                                        } else {
+                                            path.lineTo(px, py)
+                                        }
+                                    } else {
+                                        started = false
+                                    }
+                                }
+                                drawPath(path, primary, style = Stroke(width = 3.dp.toPx(), cap = StrokeCap.Round))
+                                if (!isLinear) {
+                                    val vx = -algB / (2f * algA)
+                                    val vy = algA * vx * vx + algB * vx + algC
+                                    drawCircle(secondary, 6.dp.toPx(), Offset(cx + vx * scale, cy - vy * scale))
+                                    if (disc >= 0f) {
+                                        val r1 = (-algB - sqrt(disc)) / (2f * algA)
+                                        val r2 = (-algB + sqrt(disc)) / (2f * algA)
+                                        drawCircle(Color(0xFF10B981), if (isFactoring) 7.5.dp.toPx() else 5.dp.toPx(), Offset(cx + r1 * scale, cy))
+                                        drawCircle(Color(0xFF10B981), if (isFactoring) 7.5.dp.toPx() else 5.dp.toPx(), Offset(cx + r2 * scale, cy))
+                                    }
+                                } else {
+                                    val m = if (abs(algB) < 0.2f) 1f else algB
+                                    val root = -algC / m
+                                    drawCircle(Color(0xFF10B981), 5.5.dp.toPx(), Offset(cx + root * scale, cy))
+                                }
+                            }
+                            if (!isInequality) {
+                                WhiteboardSlider("Coeficiente a (0 = lineal)", String.format(Locale.US, "%.1f", algA), algA, -2f..2f) { algA = (it * 2).roundToInt() / 2f }
+                            }
+                            WhiteboardSlider("Coeficiente b (pendiente / lineal)", String.format(Locale.US, "%.1f", algB), algB, -5f..5f) { algB = (it * 2).roundToInt() / 2f }
+                            WhiteboardSlider("Término independiente c", String.format(Locale.US, "%.1f", algC), algC, -5f..5f) { algC = (it * 2).roundToInt() / 2f }
+                        }
+                    }
                 }
             }
 

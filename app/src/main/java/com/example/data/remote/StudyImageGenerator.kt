@@ -155,19 +155,24 @@ class StudyImageGenerator {
 
     private fun isAttestationError(e: Exception): Boolean {
         val msg = e.message.orEmpty().lowercase()
-        return msg.contains("app check") || msg.contains("403")
+        return msg.contains("app check") ||
+            msg.contains("appcheck") ||
+            msg.contains("attestation") ||
+            msg.contains("token is invalid")
     }
 
     private fun humanizeImageError(e: Exception): String {
-        val raw = e.localizedMessage ?: e.message.orEmpty()
+        val raw = (e.localizedMessage ?: e.message.orEmpty()).trim()
         val lower = raw.lowercase()
         return when {
-            lower.contains("billing") || lower.contains("blaze") ->
-                "La generación de imágenes requiere facturación activa en Firebase para completar esta solicitud."
+            lower.contains("billing") || lower.contains("blaze") || lower.contains("pay-as-you-go") ->
+                "La generación de imágenes requiere el plan Blaze (facturación activa) en Firebase para completar esta solicitud."
             lower.contains("quota") || lower.contains("429") ->
                 "El generador de esquemas está ocupado en este momento. Intenta en unos segundos."
-            lower.contains("app check") || lower.contains("403") ->
-                "Falta verificación de App Check para generar esquemas en este dispositivo."
+            isAttestationError(e) ->
+                "App Check rechazó la verificación para generar esquemas en este dispositivo."
+            lower.contains("403") || lower.contains("forbidden") || lower.contains("permission") ->
+                "Acceso denegado (403) al modelo de imagen. Suele requerir plan Blaze o permisos del modelo en Firebase."
             raw.isNotBlank() -> raw
             else -> "No se pudo completar la creación del esquema. Intenta nuevamente."
         }

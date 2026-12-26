@@ -15,6 +15,7 @@ data class NoviqRingtoneTrack(
     @RawRes val rawResId: Int,
     @DrawableRes val coverResId: Int? = null,
     val isStarTrack: Boolean = false,
+    val isFeatured: Boolean = false,
     val durationHintLabel: String,
     val waveColors: List<Color>,
     val coverSeed: Int
@@ -33,6 +34,7 @@ object NoviqRingtonesCatalog {
             rawResId = R.raw.tone_over_the_horizon,
             coverResId = R.drawable.cover_over_the_horizon,
             isStarTrack = true,
+            isFeatured = true,
             durationHintLabel = "3:44",
             waveColors = listOf(
                 Color(0xFFFF2E93),
@@ -41,6 +43,66 @@ object NoviqRingtonesCatalog {
                 Color(0xFF7C3AED)
             ),
             coverSeed = 1
+        ),
+        NoviqRingtoneTrack(
+            id = "orange_spyair",
+            title = "Orange",
+            author = "SPYAIR",
+            subtitle = "Tono destacado · Energía luminosa de atardecer",
+            fileName = "Orange - SPYAIR.mp3",
+            mimeType = "audio/mpeg",
+            rawResId = R.raw.tone_orange,
+            coverResId = R.drawable.cover_orange,
+            isStarTrack = false,
+            isFeatured = true,
+            durationHintLabel = "2:30",
+            waveColors = listOf(
+                Color(0xFFF97316),
+                Color(0xFFFACC15),
+                Color(0xFFFB7185),
+                Color(0xFFEA580C)
+            ),
+            coverSeed = 2
+        ),
+        NoviqRingtoneTrack(
+            id = "luz_roja_bxkq",
+            title = "Luz Roja",
+            author = "bxkq",
+            subtitle = "Tono destacado · Melodía cálida de estudio",
+            fileName = "Luz Roja - bxkq.mp3",
+            mimeType = "audio/mpeg",
+            rawResId = R.raw.tone_luz_roja,
+            coverResId = R.drawable.cover_luz_roja,
+            isStarTrack = false,
+            isFeatured = true,
+            durationHintLabel = "2:28",
+            waveColors = listOf(
+                Color(0xFFEC4899),
+                Color(0xFF8B5CF6),
+                Color(0xFF38BDF8),
+                Color(0xFFF43F5E)
+            ),
+            coverSeed = 3
+        ),
+        NoviqRingtoneTrack(
+            id = "beyond_the_sea_clear_sky",
+            title = "Beyond the Sea is Freedom",
+            author = "Clear Sky",
+            subtitle = "Tono destacado · Horizonte abierto sobre las nubes",
+            fileName = "Beyond the Sea is Freedom - Clear Sky.mp3",
+            mimeType = "audio/mpeg",
+            rawResId = R.raw.tone_beyond_the_sea,
+            coverResId = R.drawable.cover_beyond_the_sea,
+            isStarTrack = false,
+            isFeatured = true,
+            durationHintLabel = "4:38",
+            waveColors = listOf(
+                Color(0xFF38BDF8),
+                Color(0xFF34D399),
+                Color(0xFF60A5FA),
+                Color(0xFF818CF8)
+            ),
+            coverSeed = 4
         ),
         NoviqRingtoneTrack(
             id = "onyx_aurora",
@@ -52,6 +114,7 @@ object NoviqRingtonesCatalog {
             rawResId = R.raw.tone_onyx_aurora,
             coverResId = null,
             isStarTrack = false,
+            isFeatured = false,
             durationHintLabel = "0:06",
             waveColors = listOf(
                 Color(0xFF38BDF8),
@@ -59,159 +122,27 @@ object NoviqRingtonesCatalog {
                 Color(0xFFC084FC),
                 Color(0xFF2DD4BF)
             ),
-            coverSeed = 2
-        ),
-        NoviqRingtoneTrack(
-            id = "pulso_cuantico",
-            title = "Pulso Cuántico",
-            author = "Noviq Studio",
-            subtitle = "Secuencia dinámica de enfoque STEM",
-            fileName = "Pulso Cuantico.wav",
-            mimeType = "audio/wav",
-            rawResId = R.raw.tone_pulso_cuantico,
-            coverResId = null,
-            isStarTrack = false,
-            durationHintLabel = "0:05",
-            waveColors = listOf(
-                Color(0xFF06B6D4),
-                Color(0xFF3B82F6),
-                Color(0xFF22D3EE),
-                Color(0xFF6366F1)
-            ),
-            coverSeed = 3
-        ),
-        NoviqRingtoneTrack(
-            id = "estudio_cristal",
-            title = "Estudio Cristal",
-            author = "Noviq Studio",
-            subtitle = "Campanas limpias con brillo vítreo M3",
-            fileName = "Estudio Cristal.wav",
-            mimeType = "audio/wav",
-            rawResId = R.raw.tone_estudio_cristal,
-            coverResId = null,
-            isStarTrack = false,
-            durationHintLabel = "0:05",
-            waveColors = listOf(
-                Color(0xFFA855F7),
-                Color(0xFFF472B6),
-                Color(0xFF67E8F9),
-                Color(0xFFE879F9)
-            ),
-            coverSeed = 4
-        ),
-        NoviqRingtoneTrack(
-            id = "brisa_andina",
-            title = "Brisa Andina",
-            author = "Noviq Studio",
-            subtitle = "Notas serenas sobre colchón armónico cálido",
-            fileName = "Brisa Andina.wav",
-            mimeType = "audio/wav",
-            rawResId = R.raw.tone_brisa_andina,
-            coverResId = null,
-            isStarTrack = false,
-            durationHintLabel = "0:06",
-            waveColors = listOf(
-                Color(0xFF10B981),
-                Color(0xFF34D399),
-                Color(0xFF38BDF8),
-                Color(0xFFA7F3D0)
-            ),
             coverSeed = 5
         ),
         NoviqRingtoneTrack(
-            id = "eco_orbital",
-            title = "Eco Orbital",
-            author = "Noviq Studio",
-            subtitle = "Sintetizador cósmico para alertas de repaso",
-            fileName = "Eco Orbital.wav",
-            mimeType = "audio/wav",
-            rawResId = R.raw.tone_eco_orbital,
+            id = "pixel_next_adventure",
+            title = "Pixel · The Next Adventure",
+            author = "Google Pixel Inspired",
+            subtitle = "Marimba alegre y acordes cristalinos estilo Pixel",
+            fileName = "Pixel The Next Adventure.mp3",
+            mimeType = "audio/mpeg",
+            rawResId = R.raw.tone_pixel_adventure,
             coverResId = null,
             isStarTrack = false,
-            durationHintLabel = "0:05",
+            isFeatured = false,
+            durationHintLabel = "0:25",
             waveColors = listOf(
-                Color(0xFF6366F1),
-                Color(0xFF38BDF8),
-                Color(0xFFD946EF),
-                Color(0xFF1E40AF)
+                Color(0xFF4285F4),
+                Color(0xFF34A853),
+                Color(0xFFFBBC05),
+                Color(0xFFEA4335)
             ),
             coverSeed = 6
-        ),
-        NoviqRingtoneTrack(
-            id = "sintetizador_ambar",
-            title = "Sintetizador Ámbar",
-            author = "Noviq Studio",
-            subtitle = "Timbre cálido con pulso de marimba eléctrica",
-            fileName = "Sintetizador Ambar.wav",
-            mimeType = "audio/wav",
-            rawResId = R.raw.tone_sintetizador_ambar,
-            coverResId = null,
-            isStarTrack = false,
-            durationHintLabel = "0:05",
-            waveColors = listOf(
-                Color(0xFFF59E0B),
-                Color(0xFFF97316),
-                Color(0xFFFDE047),
-                Color(0xFFEF4444)
-            ),
-            coverSeed = 7
-        ),
-        NoviqRingtoneTrack(
-            id = "campana_pitagoras",
-            title = "Campana Pitágoras",
-            author = "Noviq Studio",
-            subtitle = "Intervalos armónicos inspirados en proporciones",
-            fileName = "Campana Pitagoras.wav",
-            mimeType = "audio/wav",
-            rawResId = R.raw.tone_campana_pitagoras,
-            coverResId = null,
-            isStarTrack = false,
-            durationHintLabel = "0:05",
-            waveColors = listOf(
-                Color(0xFF14B8A6),
-                Color(0xFFFBBF24),
-                Color(0xFF0EA5E9),
-                Color(0xFF5EEAD4)
-            ),
-            coverSeed = 8
-        ),
-        NoviqRingtoneTrack(
-            id = "horizonte_lofi",
-            title = "Horizonte Lo-Fi",
-            author = "Noviq Studio",
-            subtitle = "Tono suave y relajante para lectura nocturna",
-            fileName = "Horizonte Lo-Fi.wav",
-            mimeType = "audio/wav",
-            rawResId = R.raw.tone_horizonte_lofi,
-            coverResId = null,
-            isStarTrack = false,
-            durationHintLabel = "0:05",
-            waveColors = listOf(
-                Color(0xFFEC4899),
-                Color(0xFFF97316),
-                Color(0xFF8B5CF6),
-                Color(0xFFFDA4AF)
-            ),
-            coverSeed = 9
-        ),
-        NoviqRingtoneTrack(
-            id = "impulso_estelar",
-            title = "Impulso Estelar",
-            author = "Noviq Studio",
-            subtitle = "Arpegio ascendente de logro desbloqueado",
-            fileName = "Impulso Estelar.wav",
-            mimeType = "audio/wav",
-            rawResId = R.raw.tone_impulso_estelar,
-            coverResId = null,
-            isStarTrack = false,
-            durationHintLabel = "0:05",
-            waveColors = listOf(
-                Color(0xFF22C55E),
-                Color(0xFF06B6D4),
-                Color(0xFFA855F7),
-                Color(0xFF86EFAC)
-            ),
-            coverSeed = 10
         )
     )
 }

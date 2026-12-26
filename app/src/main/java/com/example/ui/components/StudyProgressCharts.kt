@@ -56,8 +56,9 @@ import kotlin.math.roundToInt
 @Composable
 fun subjectColorFor(subject: SubjectArea): Color = when (subject) {
     SubjectArea.MATEMATICA -> Color(0xFF3B82F6)
-    SubjectArea.CIENCIA_TECNOLOGIA -> Color(0xFF10B981)
-    SubjectArea.FISICA -> Color(0xFF8B5CF6)
+    SubjectArea.BIOLOGIA -> Color(0xFF10B981)
+    SubjectArea.QUIMICA -> Color(0xFFA855F7)
+    SubjectArea.FISICA -> Color(0xFF06B6D4)
     SubjectArea.COMUNICACION -> Color(0xFFF59E0B)
 }
 

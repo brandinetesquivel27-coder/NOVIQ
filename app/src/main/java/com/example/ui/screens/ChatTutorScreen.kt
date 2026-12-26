@@ -5,16 +5,22 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.graphics.ImageDecoder
+import android.graphics.Canvas as AndroidCanvas
+import android.graphics.Paint as AndroidPaint
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.provider.MediaStore
+import android.provider.OpenableColumns
 import android.speech.RecognitionListener
 import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
 import android.speech.tts.TextToSpeech
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
@@ -31,30 +37,39 @@ import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandHorizontally
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
+import androidx.compose.animation.shrinkHorizontally
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
@@ -73,12 +88,18 @@ import androidx.compose.material.icons.automirrored.rounded.VolumeUp
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.AddComment
 import androidx.compose.material.icons.rounded.AddPhotoAlternate
+import androidx.compose.material.icons.rounded.AttachFile
 import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.Biotech
+import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.BookmarkAdd
+import androidx.compose.material.icons.rounded.Calculate
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.DataUsage
+import androidx.compose.material.icons.rounded.Description
 import androidx.compose.material.icons.rounded.Draw
+import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Functions
 import androidx.compose.material.icons.rounded.Image
 import androidx.compose.material.icons.rounded.Lightbulb
@@ -93,17 +114,19 @@ import androidx.compose.material.icons.rounded.Psychology
 import androidx.compose.material.icons.rounded.RecordVoiceOver
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.School
+import androidx.compose.material.icons.rounded.Science
+import androidx.compose.material.icons.rounded.ScreenShare
 import androidx.compose.material.icons.rounded.Stop
 import androidx.compose.material.icons.rounded.Style
 import androidx.compose.material.icons.rounded.Summarize
 import androidx.compose.material.icons.rounded.Timer
 import androidx.compose.material.icons.rounded.TrackChanges
 import androidx.compose.material.icons.rounded.TravelExplore
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -121,26 +144,36 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.window.DialogProperties
 import kotlinx.coroutines.launch
 import androidx.compose.foundation.border
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInParent
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.AnnotatedString
@@ -152,9 +185,11 @@ import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import coil.compose.AsyncImage
 import com.example.R
 import com.example.core.audio.NoviqAudioFeedback
 import com.example.core.haptics.LocalNoviqHaptics
+import com.example.data.model.AcademicTrack
 import com.example.data.model.DailyUsage
 import com.example.data.model.MessageSender
 import com.example.data.model.PedagogicalMode
@@ -164,25 +199,97 @@ import com.example.data.model.UiState
 import com.example.data.remote.DynamicWelcomeContent
 import com.example.data.repository.AssistantEngineMode
 import com.example.data.repository.IconMonochromeStyle
+import com.example.data.repository.MotionLevel
 import com.example.data.repository.VisualVariant
 import com.example.data.repository.VoiceProfile
 import com.example.ui.components.BreathingNoviqLogo
 import com.example.ui.components.ExpressiveFloatingPillBar
+import com.example.ui.components.ExpressiveMotion
 import com.example.ui.components.HorizontalScrollFadeRow
 import com.example.ui.components.InteractiveSubjectBoardSheet
+import com.example.ui.components.LyricRevealText
+import com.example.ui.components.NoviqAnimatedDialog
+import com.example.ui.components.NoviqAnimatedOverlayDialog
+import com.example.ui.components.NoviqFluidLoader
 import com.example.ui.components.NoviqLogoBadge
+import com.example.ui.components.NoviqSheetDefaults
 import com.example.ui.components.ProgressiveBlurScrim
 import com.example.ui.components.QuotaLimitBanner
 import com.example.ui.components.QuotaStatusPill
 import com.example.ui.components.SoftReliefSurface
 import com.example.ui.components.StudyRichText
+import com.example.ui.components.SvgDiagramCard
+import com.example.ui.components.SvgGeneratingBanner
 import com.example.ui.components.UsageStatisticsSheet
 import com.example.ui.components.WaterDropRippleIndicator
+import com.example.ui.components.noviqTactileClickable
 import com.example.ui.components.progressiveEdgeMask
+import com.example.ui.components.rememberRetainedValue
+import com.example.ui.theme.LocalIsDarkTheme
+import com.example.ui.theme.LocalLiquidGlassConfig
 import com.example.ui.viewmodel.TutorViewModel
 import com.example.voice.HeyNoviqWakeState
 import java.io.File
 import java.util.Locale
+
+@androidx.compose.runtime.Stable
+private class ChatTutorScreenArgs(
+    val viewModel: TutorViewModel,
+    val visualVariant: VisualVariant,
+    val iconStyle: IconMonochromeStyle,
+    val voiceProfile: VoiceProfile,
+    val voiceSpeechRate: Float,
+    val voiceName: String,
+    val reduceMotion: Boolean,
+    val assistantEngineMode: AssistantEngineMode,
+    val responseRippleSoundEnabled: Boolean,
+    val studentDisplayName: String,
+    val studentPhotoUrl: String?,
+    val studentGradeLevel: String,
+    val onOpenDrawer: () -> Unit,
+    val onOpenVoiceMode: () -> Unit,
+    val onCreateDiagramFromChat: (String) -> Unit,
+    val onOpenReinforcement: () -> Unit,
+    val onOpenStudentTools: () -> Unit,
+    val onSummarizeMessage: (String) -> Unit,
+    val onSaveConceptToFlashcards: (String, SubjectArea) -> Unit,
+    val onSignInRequested: () -> Unit
+)
+
+@androidx.compose.runtime.Stable
+private class ChatTutorLocalState {
+    var inputText by mutableStateOf("")
+    var inputEnteredViaVoice by mutableStateOf(false)
+    var baseInputBeforeDictation by mutableStateOf("")
+    var showMediaSheet by mutableStateOf(false)
+    var showScreenShareSheet by mutableStateOf(false)
+    var screenShareNotesText by mutableStateOf("")
+    var pendingCameraUri by mutableStateOf<Uri?>(null)
+    var copiedNotice by mutableStateOf(false)
+    var isDictating by mutableStateOf(false)
+    var micAmplitude by mutableFloatStateOf(0f)
+    var selectedConceptTerm by mutableStateOf<String?>(null)
+    var showUsageSheet by mutableStateOf(false)
+    var showSubjectBoardSheet by mutableStateOf(false)
+    var showStudyToolsSheet by mutableStateOf(false)
+    var showStarterPreview by mutableStateOf(false)
+    var inlineEditingMessageId by mutableStateOf<String?>(null)
+    var inlineEditDraft by mutableStateOf("")
+    var pomodoroTotalSeconds by mutableIntStateOf(25 * 60)
+    var pomodoroRemainingSeconds by mutableIntStateOf(25 * 60)
+    var pomodoroRunning by mutableStateOf(false)
+}
+
+@androidx.compose.runtime.Stable
+private class ChatTutorMediaActions(
+    val onMicClick: () -> Unit,
+    val onPickPhoto: () -> Unit,
+    val onLaunchCamera: () -> Unit,
+    val onPickDocument: () -> Unit,
+    val onPickScreenshot: () -> Unit,
+    val onCaptureCurrentView: () -> Unit,
+    val onSpeakMessage: (String, String) -> Unit
+)
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -196,6 +303,9 @@ fun ChatTutorScreen(
     reduceMotion: Boolean,
     assistantEngineMode: AssistantEngineMode = AssistantEngineMode.FAST_LITE,
     responseRippleSoundEnabled: Boolean = false,
+    studentDisplayName: String = "Estudiante",
+    studentPhotoUrl: String? = null,
+    studentGradeLevel: String = "3° Secundaria",
     onOpenDrawer: () -> Unit,
     onOpenVoiceMode: () -> Unit,
     onCreateDiagramFromChat: (String) -> Unit = {},
@@ -206,75 +316,108 @@ fun ChatTutorScreen(
     onSignInRequested: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
-    val context = LocalContext.current
-    val clipboard = LocalClipboardManager.current
+    val args = ChatTutorScreenArgs(
+        viewModel = viewModel,
+        visualVariant = visualVariant,
+        iconStyle = iconStyle,
+        voiceProfile = voiceProfile,
+        voiceSpeechRate = voiceSpeechRate,
+        voiceName = voiceName,
+        reduceMotion = reduceMotion,
+        assistantEngineMode = assistantEngineMode,
+        responseRippleSoundEnabled = responseRippleSoundEnabled,
+        studentDisplayName = studentDisplayName,
+        studentPhotoUrl = studentPhotoUrl,
+        studentGradeLevel = studentGradeLevel,
+        onOpenDrawer = onOpenDrawer,
+        onOpenVoiceMode = onOpenVoiceMode,
+        onCreateDiagramFromChat = onCreateDiagramFromChat,
+        onOpenReinforcement = onOpenReinforcement,
+        onOpenStudentTools = onOpenStudentTools,
+        onSummarizeMessage = onSummarizeMessage,
+        onSaveConceptToFlashcards = onSaveConceptToFlashcards,
+        onSignInRequested = onSignInRequested
+    )
+    ChatTutorScreenImpl(args = args, modifier = modifier)
+}
+
+@Composable
+private fun ChatTutorScreenImpl(
+    args: ChatTutorScreenArgs,
+    modifier: Modifier = Modifier
+) {
+    val local = remember { ChatTutorLocalState() }
+    val media = rememberChatTutorMedia(args = args, local = local)
+    ChatTutorEffectsHost(args = args, local = local)
+    ChatTutorMainStage(
+        args = args,
+        local = local,
+        media = media,
+        modifier = modifier
+    )
+    ChatTutorModalsStage(
+        args = args,
+        local = local,
+        media = media
+    )
+}
+
+@Composable
+private fun ChatTutorEffectsHost(
+    args: ChatTutorScreenArgs,
+    local: ChatTutorLocalState
+) {
     val haptics = LocalNoviqHaptics.current
-    val uiScope = rememberCoroutineScope()
+    val libraryNotice by args.viewModel.libraryNotice.collectAsStateWithLifecycle()
+    val streamingReply by args.viewModel.streamingReply.collectAsStateWithLifecycle()
 
-    val selectedSubject by viewModel.selectedSubject.collectAsStateWithLifecycle()
-    val selectedMode by viewModel.selectedPedagogicalMode.collectAsStateWithLifecycle()
-    val deepReasoningEnabled by viewModel.deepReasoningEnabled.collectAsStateWithLifecycle()
-    val messagesState by viewModel.messagesState.collectAsStateWithLifecycle()
-    val pendingUserMessage by viewModel.pendingUserMessage.collectAsStateWithLifecycle()
-    val streamingReply by viewModel.streamingReply.collectAsStateWithLifecycle()
-    val isSending by viewModel.isSending.collectAsStateWithLifecycle()
-    val attachedImage by viewModel.attachedImage.collectAsStateWithLifecycle()
-    val todayUsage by viewModel.todayUsage.collectAsStateWithLifecycle()
-    val bannerError by viewModel.bannerError.collectAsStateWithLifecycle()
-    val canRetryLastMessage by viewModel.canRetryLastMessage.collectAsStateWithLifecycle()
-    val limitNotice by viewModel.limitReachedNotice.collectAsStateWithLifecycle()
-    val guestDeepReasoningNotice by viewModel.guestDeepReasoningNotice.collectAsStateWithLifecycle()
-    val libraryNotice by viewModel.libraryNotice.collectAsStateWithLifecycle()
-    val dynamicWelcome by viewModel.dynamicWelcome.collectAsStateWithLifecycle()
-    val userProfile by viewModel.userProfile.collectAsStateWithLifecycle()
-
-    var inputText by remember { mutableStateOf("") }
-    var baseInputBeforeDictation by remember { mutableStateOf("") }
-    var showMediaSheet by remember { mutableStateOf(false) }
-    var pendingCameraUri by remember { mutableStateOf<Uri?>(null) }
-    var copiedNotice by remember { mutableStateOf(false) }
-    var isDictating by remember { mutableStateOf(false) }
-    var micAmplitude by remember { mutableFloatStateOf(0f) }
-    var selectedConceptTerm by remember { mutableStateOf<String?>(null) }
-    var showUsageSheet by remember { mutableStateOf(false) }
-    var showSubjectBoardSheet by remember { mutableStateOf(false) }
-    var showStudyToolsSheet by remember { mutableStateOf(false) }
-    var pomodoroTotalSeconds by remember { mutableIntStateOf(25 * 60) }
-    var pomodoroRemainingSeconds by remember { mutableIntStateOf(25 * 60) }
-    var pomodoroRunning by remember { mutableStateOf(false) }
-
-    LaunchedEffect(pomodoroRunning) {
-        while (pomodoroRunning && pomodoroRemainingSeconds > 0) {
+    LaunchedEffect(local.pomodoroRunning) {
+        while (local.pomodoroRunning && local.pomodoroRemainingSeconds > 0) {
             delay(1_000L)
-            pomodoroRemainingSeconds -= 1
-            if (pomodoroRemainingSeconds <= 0) {
-                pomodoroRunning = false
+            local.pomodoroRemainingSeconds -= 1
+            if (local.pomodoroRemainingSeconds <= 0) {
+                local.pomodoroRunning = false
                 haptics.confirm()
                 NoviqAudioFeedback.playGentleWaterDropChime()
             }
         }
     }
 
-    LaunchedEffect(copiedNotice) {
-        if (copiedNotice) {
-            kotlinx.coroutines.delay(2000)
-            copiedNotice = false
+    LaunchedEffect(local.copiedNotice) {
+        if (local.copiedNotice) {
+            delay(2000)
+            local.copiedNotice = false
         }
     }
 
     LaunchedEffect(libraryNotice) {
         if (libraryNotice != null) {
-            kotlinx.coroutines.delay(2200)
-            viewModel.clearLibraryNotice()
+            delay(2200)
+            args.viewModel.clearLibraryNotice()
         }
     }
 
     val hasStreamingText = !streamingReply.isNullOrBlank()
-    LaunchedEffect(hasStreamingText, responseRippleSoundEnabled) {
-        if (hasStreamingText && responseRippleSoundEnabled) {
+    LaunchedEffect(hasStreamingText, args.responseRippleSoundEnabled) {
+        if (hasStreamingText && args.responseRippleSoundEnabled) {
             NoviqAudioFeedback.playGentleWaterDropChime()
         }
     }
+
+    LaunchedEffect(local.isDictating) {
+        HeyNoviqWakeState.setInAppMicBusy(local.isDictating)
+    }
+}
+
+@Composable
+private fun rememberChatTutorMedia(
+    args: ChatTutorScreenArgs,
+    local: ChatTutorLocalState
+): ChatTutorMediaActions {
+    val context = LocalContext.current
+    val hostView = LocalView.current
+    val uiScope = rememberCoroutineScope()
+    val voiceAutoReadEvent by args.viewModel.voiceAutoReadEvent.collectAsStateWithLifecycle()
 
     var ttsReady by remember { mutableStateOf(false) }
     val tts = remember(context) {
@@ -304,15 +447,15 @@ fun ChatTutorScreen(
         instance
     }
 
-    LaunchedEffect(ttsReady, voiceProfile, voiceSpeechRate, voiceName) {
+    LaunchedEffect(ttsReady, args.voiceProfile, args.voiceSpeechRate, args.voiceName) {
         if (ttsReady && tts != null) {
             delay(150L)
             runCatching {
-                tts.setSpeechRate(voiceSpeechRate)
-                tts.setPitch(voiceProfile.pitch)
+                tts.setSpeechRate(args.voiceSpeechRate)
+                tts.setPitch(args.voiceProfile.pitch)
                 val voices = runCatching { tts.voices }.getOrNull().orEmpty()
-                val selectedVoice = if (voiceName.isNotBlank()) {
-                    voices.firstOrNull { it.name == voiceName }
+                val selectedVoice = if (args.voiceName.isNotBlank()) {
+                    voices.firstOrNull { it.name == args.voiceName }
                 } else {
                     voices.filter { it.locale?.language?.equals("es", ignoreCase = true) == true }
                         .sortedWith(
@@ -328,6 +471,21 @@ fun ChatTutorScreen(
         }
     }
 
+    LaunchedEffect(voiceAutoReadEvent, ttsReady) {
+        val event = voiceAutoReadEvent ?: return@LaunchedEffect
+        if (ttsReady && tts != null) {
+            runCatching {
+                tts.speak(
+                    event.text.replace("*", ""),
+                    TextToSpeech.QUEUE_FLUSH,
+                    null,
+                    "voice_auto_${event.id}"
+                )
+            }
+            args.viewModel.consumeVoiceAutoReadEvent()
+        }
+    }
+
     val speechRecognizer = remember(context) {
         runCatching {
             if (SpeechRecognizer.isRecognitionAvailable(context)) {
@@ -336,10 +494,6 @@ fun ChatTutorScreen(
                 null
             }
         }.getOrNull()
-    }
-
-    LaunchedEffect(isDictating) {
-        HeyNoviqWakeState.setInAppMicBusy(isDictating)
     }
 
     DisposableEffect(tts, speechRecognizer) {
@@ -353,31 +507,31 @@ fun ChatTutorScreen(
 
     fun beginDictation() {
         val recognizer = speechRecognizer ?: return
-        baseInputBeforeDictation = inputText.trim()
+        local.baseInputBeforeDictation = local.inputText.trim()
         recognizer.setRecognitionListener(object : RecognitionListener {
             override fun onReadyForSpeech(params: Bundle?) {
-                isDictating = true
-                micAmplitude = 0.2f
+                local.isDictating = true
+                local.micAmplitude = 0.2f
                 uiScope.launch { NoviqAudioFeedback.playDictationCue(starting = true) }
             }
 
             override fun onBeginningOfSpeech() {}
 
             override fun onRmsChanged(rmsdB: Float) {
-                micAmplitude = ((rmsdB + 2f) / 12f).coerceIn(0.08f, 1f)
+                local.micAmplitude = ((rmsdB + 2f) / 12f).coerceIn(0.08f, 1f)
             }
 
             override fun onBufferReceived(buffer: ByteArray?) {}
 
             override fun onEndOfSpeech() {
-                isDictating = false
-                micAmplitude = 0f
+                local.isDictating = false
+                local.micAmplitude = 0f
                 uiScope.launch { NoviqAudioFeedback.playDictationCue(starting = false) }
             }
 
             override fun onError(error: Int) {
-                isDictating = false
-                micAmplitude = 0f
+                local.isDictating = false
+                local.micAmplitude = 0f
             }
 
             override fun onPartialResults(partialResults: Bundle?) {
@@ -387,27 +541,29 @@ fun ChatTutorScreen(
                     ?.trim()
                     .orEmpty()
                 if (partial.isNotBlank()) {
-                    inputText = if (baseInputBeforeDictation.isBlank()) {
+                    local.inputEnteredViaVoice = true
+                    local.inputText = if (local.baseInputBeforeDictation.isBlank()) {
                         partial
                     } else {
-                        "$baseInputBeforeDictation $partial"
+                        "${local.baseInputBeforeDictation} $partial"
                     }
                 }
             }
 
             override fun onResults(results: Bundle?) {
-                isDictating = false
-                micAmplitude = 0f
+                local.isDictating = false
+                local.micAmplitude = 0f
                 val spoken = results
                     ?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
                     ?.firstOrNull()
                     ?.trim()
                     .orEmpty()
                 if (spoken.isNotBlank()) {
-                    inputText = if (baseInputBeforeDictation.isBlank()) {
+                    local.inputEnteredViaVoice = true
+                    local.inputText = if (local.baseInputBeforeDictation.isBlank()) {
                         spoken
                     } else {
-                        "$baseInputBeforeDictation $spoken"
+                        "${local.baseInputBeforeDictation} $spoken"
                     }
                 }
             }
@@ -435,51 +591,315 @@ fun ChatTutorScreen(
     val micPermissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission()
     ) { granted ->
-        if (granted) {
-            beginDictation()
-        }
+        if (granted) beginDictation()
     }
 
     val photoPickerLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.PickVisualMedia()
     ) { uri: Uri? ->
         if (uri != null) {
-            decodeUriToBitmap(context, uri)?.let { viewModel.attachImage(it) }
+            decodeUriToBitmap(context, uri)?.let { args.viewModel.attachImage(it, "Foto adjunta") }
+        }
+    }
+
+    val screenShotPickerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.PickVisualMedia()
+    ) { uri: Uri? ->
+        if (uri != null) {
+            decodeUriToBitmap(context, uri)?.let {
+                args.viewModel.attachImage(it, "Pantalla compartida (captura)")
+            }
+        }
+    }
+
+    val documentPickerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri: Uri? ->
+        if (uri != null) {
+            val displayName = resolveChatDocumentDisplayName(context, uri)
+            val mimeType = context.contentResolver.getType(uri).orEmpty()
+            if (mimeType.startsWith("image/")) {
+                decodeUriToBitmap(context, uri)?.let { args.viewModel.attachImage(it, "Archivo: $displayName") }
+            } else {
+                val snippet = readChatDocumentSnippet(context, uri)
+                args.viewModel.attachDocumentContext(
+                    label = displayName,
+                    summary = snippet.ifBlank { "Archivo compartido ($displayName, tipo $mimeType)." }
+                )
+            }
         }
     }
 
     val takePictureLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.TakePicture()
     ) { success ->
-        val uri = pendingCameraUri
+        val uri = local.pendingCameraUri
         if (success && uri != null) {
-            decodeUriToBitmap(context, uri)?.let { viewModel.attachImage(it) }
+            decodeUriToBitmap(context, uri)?.let { args.viewModel.attachImage(it, "Foto de cámara") }
         }
-        pendingCameraUri = null
+        local.pendingCameraUri = null
     }
 
     fun launchCameraCapture() {
-        val cameraDir = File(context.cacheDir, "camera").apply { mkdirs() }
-        val photoFile = File(cameraDir, "noviq_capture_${System.currentTimeMillis()}.jpg")
-        val uri = FileProvider.getUriForFile(
-            context,
-            "${context.packageName}.fileprovider",
-            photoFile
-        )
-        pendingCameraUri = uri
-        takePictureLauncher.launch(uri)
+        runCatching {
+            val cameraDir = File(context.cacheDir, "camera").apply { mkdirs() }
+            val photoFile = File(cameraDir, "noviq_capture_${System.currentTimeMillis()}.jpg")
+            val uri = FileProvider.getUriForFile(
+                context,
+                "${context.packageName}.fileprovider",
+                photoFile
+            )
+            local.pendingCameraUri = uri
+            takePictureLauncher.launch(uri)
+        }.onFailure {
+            local.pendingCameraUri = null
+        }
     }
 
     val cameraPermissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission()
     ) { granted ->
-        if (granted) {
-            launchCameraCapture()
-        }
+        if (granted) launchCameraCapture()
     }
 
-    val listState = rememberLazyListState()
+    return remember(tts, speechRecognizer, context, hostView, args.viewModel) {
+        ChatTutorMediaActions(
+            onMicClick = {
+                if (speechRecognizer == null) {
+                    args.onOpenVoiceMode()
+                } else if (local.isDictating) {
+                    speechRecognizer.stopListening()
+                    local.isDictating = false
+                    local.micAmplitude = 0f
+                    uiScope.launch { NoviqAudioFeedback.playDictationCue(starting = false) }
+                } else {
+                    val granted = ContextCompat.checkSelfPermission(
+                        context,
+                        Manifest.permission.RECORD_AUDIO
+                    ) == PackageManager.PERMISSION_GRANTED
+                    if (granted) beginDictation() else micPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+                }
+            },
+            onPickPhoto = {
+                photoPickerLauncher.launch(
+                    PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                )
+            },
+            onLaunchCamera = {
+                val granted = ContextCompat.checkSelfPermission(
+                    context,
+                    Manifest.permission.CAMERA
+                ) == PackageManager.PERMISSION_GRANTED
+                if (granted) launchCameraCapture() else cameraPermissionLauncher.launch(Manifest.permission.CAMERA)
+            },
+            onPickDocument = {
+                documentPickerLauncher.launch(arrayOf("application/pdf", "text/*", "image/*"))
+            },
+            onPickScreenshot = {
+                screenShotPickerLauncher.launch(
+                    PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                )
+            },
+            onCaptureCurrentView = {
+                val captured = runCatching {
+                    val w = hostView.width.coerceAtLeast(1)
+                    val h = hostView.height.coerceAtLeast(1)
+                    val raw = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+                    val c = AndroidCanvas(raw)
+                    hostView.draw(c)
+                    val scale = (1080f / maxOf(w, h)).coerceAtMost(1f)
+                    if (scale < 1f) {
+                        Bitmap.createScaledBitmap(raw, (w * scale).toInt().coerceAtLeast(1), (h * scale).toInt().coerceAtLeast(1), true)
+                    } else {
+                        raw
+                    }
+                }.getOrNull()
+                if (captured != null) {
+                    args.viewModel.attachImage(captured, "Pantalla compartida de la app")
+                }
+            },
+            onSpeakMessage = { id, content ->
+                if (tts != null) {
+                    runCatching {
+                        tts.speak(
+                            content.replace("*", ""),
+                            TextToSpeech.QUEUE_FLUSH,
+                            null,
+                            "chat_msg_$id"
+                        )
+                    }
+                }
+            }
+        )
+    }
+}
+
+@Composable
+private fun ChatTutorMainStage(
+    args: ChatTutorScreenArgs,
+    local: ChatTutorLocalState,
+    media: ChatTutorMediaActions,
+    modifier: Modifier = Modifier
+) {
+    val messagesState by args.viewModel.messagesState.collectAsStateWithLifecycle()
+    val pendingUserMessage by args.viewModel.pendingUserMessage.collectAsStateWithLifecycle()
+    val streamingReply by args.viewModel.streamingReply.collectAsStateWithLifecycle()
+    val isSending by args.viewModel.isSending.collectAsStateWithLifecycle()
     val messages = (messagesState as? UiState.Success)?.data.orEmpty()
+    val hasConversationContent = messages.isNotEmpty() || pendingUserMessage != null || streamingReply != null || isSending
+    val edgeScrimAlpha by animateFloatAsState(
+        targetValue = if (hasConversationContent) 1f else 0f,
+        animationSpec = if (args.reduceMotion) tween(0) else tween(320),
+        label = "chat_edge_scrim_alpha"
+    )
+
+    Box(
+        modifier = modifier.fillMaxSize(),
+        contentAlignment = Alignment.TopCenter
+    ) {
+        ProgressiveBlurScrim(
+            isTop = true,
+            height = 104.dp,
+            alphaMultiplier = edgeScrimAlpha,
+            modifier = Modifier.align(Alignment.TopCenter)
+        )
+        ProgressiveBlurScrim(
+            isTop = false,
+            height = 72.dp,
+            alphaMultiplier = edgeScrimAlpha * 0.85f,
+            modifier = Modifier.align(Alignment.BottomCenter)
+        )
+
+        Column(
+            modifier = Modifier
+                .widthIn(max = 760.dp)
+                .fillMaxSize()
+                .padding(horizontal = 16.dp)
+        ) {
+            ChatTutorThreadHost(
+                args = args,
+                local = local,
+                media = media,
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth()
+            )
+            ChatTutorBottomDock(
+                args = args,
+                local = local,
+                media = media
+            )
+        }
+    }
+}
+
+@Composable
+private fun ChatTutorThreadHost(
+    args: ChatTutorScreenArgs,
+    local: ChatTutorLocalState,
+    media: ChatTutorMediaActions,
+    modifier: Modifier = Modifier
+) {
+    Box(modifier = modifier) {
+        Column(modifier = Modifier.fillMaxSize()) {
+            ChatTutorNoticesHost(args = args, local = local)
+            ChatTutorConversationHost(
+                args = args,
+                local = local,
+                media = media,
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth()
+            )
+        }
+        ChatTutorFloatingHeaderHost(
+            args = args,
+            local = local,
+            modifier = Modifier.align(Alignment.TopCenter)
+        )
+    }
+}
+
+@Composable
+private fun ChatTutorFloatingHeaderHost(
+    args: ChatTutorScreenArgs,
+    local: ChatTutorLocalState,
+    modifier: Modifier = Modifier
+) {
+    val selectedSubject by args.viewModel.selectedSubject.collectAsStateWithLifecycle()
+    val deepReasoningEnabled by args.viewModel.deepReasoningEnabled.collectAsStateWithLifecycle()
+    val isSending by args.viewModel.isSending.collectAsStateWithLifecycle()
+    val todayUsage by args.viewModel.todayUsage.collectAsStateWithLifecycle()
+    ChatTutorHeaderBar(
+        visualVariant = args.visualVariant,
+        iconStyle = args.iconStyle,
+        selectedSubject = selectedSubject,
+        assistantEngineMode = args.assistantEngineMode,
+        deepReasoningEnabled = deepReasoningEnabled,
+        isGuestMode = args.viewModel.isGuestMode,
+        isSending = isSending,
+        todayUsage = todayUsage,
+        reduceMotion = args.reduceMotion,
+        onOpenDrawer = args.onOpenDrawer,
+        onOpenUsageSheet = { local.showUsageSheet = true },
+        onNewSession = { args.viewModel.startNewSession() },
+        modifier = modifier
+    )
+}
+
+@Composable
+private fun ChatTutorNoticesHost(
+    args: ChatTutorScreenArgs,
+    local: ChatTutorLocalState
+) {
+    val deepReasoningEnabled by args.viewModel.deepReasoningEnabled.collectAsStateWithLifecycle()
+    val todayUsage by args.viewModel.todayUsage.collectAsStateWithLifecycle()
+    val limitNotice by args.viewModel.limitReachedNotice.collectAsStateWithLifecycle()
+    val bannerError by args.viewModel.bannerError.collectAsStateWithLifecycle()
+    val canRetryLastMessage by args.viewModel.canRetryLastMessage.collectAsStateWithLifecycle()
+    val libraryNotice by args.viewModel.libraryNotice.collectAsStateWithLifecycle()
+    ChatTutorNotices(
+        assistantEngineMode = args.assistantEngineMode,
+        deepReasoningEnabled = deepReasoningEnabled,
+        todayUsage = todayUsage,
+        limitNotice = limitNotice,
+        bannerError = bannerError,
+        canRetryLastMessage = canRetryLastMessage,
+        copiedNotice = local.copiedNotice,
+        libraryNotice = libraryNotice,
+        onRetryLastMessage = { args.viewModel.retryLastMessage() },
+        onDismissError = { args.viewModel.dismissError() },
+        modifier = Modifier.fillMaxWidth()
+    )
+}
+
+@Composable
+private fun ChatTutorConversationHost(
+    args: ChatTutorScreenArgs,
+    local: ChatTutorLocalState,
+    media: ChatTutorMediaActions,
+    modifier: Modifier = Modifier
+) {
+    val clipboard = LocalClipboardManager.current
+    val listState = rememberLazyListState()
+    val selectedSubject by args.viewModel.selectedSubject.collectAsStateWithLifecycle()
+    val selectedMode by args.viewModel.selectedPedagogicalMode.collectAsStateWithLifecycle()
+    val messagesState by args.viewModel.messagesState.collectAsStateWithLifecycle()
+    val pendingUserMessage by args.viewModel.pendingUserMessage.collectAsStateWithLifecycle()
+    val streamingReply by args.viewModel.streamingReply.collectAsStateWithLifecycle()
+    val generatingSvgMessageIds by args.viewModel.generatingSvgMessageIds.collectAsStateWithLifecycle()
+    val newlyGeneratedSvgIds by args.viewModel.newlyGeneratedSvgIds.collectAsStateWithLifecycle()
+    val isSending by args.viewModel.isSending.collectAsStateWithLifecycle()
+    val dynamicWelcome by args.viewModel.dynamicWelcome.collectAsStateWithLifecycle()
+    val userProfile by args.viewModel.userProfile.collectAsStateWithLifecycle()
+
+    val messages = (messagesState as? UiState.Success)?.data.orEmpty()
+    val resolvedStudentName = (userProfile?.displayName?.takeIf { it.isNotBlank() } ?: args.studentDisplayName)
+        .trim()
+        .ifBlank { "Estudiante" }
+    val resolvedStudentGrade = (userProfile?.gradeLevel?.takeIf { it.isNotBlank() } ?: args.studentGradeLevel)
+        .trim()
+        .ifBlank { "3° Secundaria" }
 
     LaunchedEffect(messages.size, pendingUserMessage, streamingReply) {
         val totalItems = messages.size +
@@ -490,1564 +910,594 @@ fun ChatTutorScreen(
         }
     }
 
+    ChatTutorConversationArea(
+        listState = listState,
+        messages = messages,
+        pendingUserMessage = pendingUserMessage,
+        streamingReply = streamingReply,
+        isSending = isSending,
+        dynamicWelcome = dynamicWelcome,
+        selectedSubject = selectedSubject,
+        selectedMode = selectedMode,
+        resolvedStudentName = resolvedStudentName,
+        studentPhotoUrl = args.studentPhotoUrl,
+        resolvedStudentGrade = resolvedStudentGrade,
+        visualVariant = args.visualVariant,
+        iconStyle = args.iconStyle,
+        reduceMotion = args.reduceMotion,
+        inlineEditingMessageId = local.inlineEditingMessageId,
+        inlineEditDraft = local.inlineEditDraft,
+        generatingSvgMessageIds = generatingSvgMessageIds,
+        newlyGeneratedSvgIds = newlyGeneratedSvgIds,
+        onInlineDraftChange = { local.inlineEditDraft = it },
+        onStartInlineEdit = { id, content ->
+            local.inlineEditingMessageId = id
+            local.inlineEditDraft = content
+        },
+        onConfirmInlineEdit = { id ->
+            val updated = local.inlineEditDraft.trim()
+            if (updated.isNotBlank()) {
+                local.inlineEditingMessageId = null
+                args.viewModel.editUserMessage(id, updated)
+            }
+        },
+        onCancelInlineEdit = {
+            local.inlineEditingMessageId = null
+            local.inlineEditDraft = ""
+        },
+        onCopy = { content ->
+            clipboard.setText(AnnotatedString(content))
+            local.copiedNotice = true
+        },
+        onSpeak = media.onSpeakMessage,
+        onSaveToLibrary = { args.viewModel.saveMessageToLibrary(it) },
+        onConceptClicked = { local.selectedConceptTerm = it },
+        onCreateDiagram = args.onCreateDiagramFromChat,
+        onSummarize = args.onSummarizeMessage,
+        onRefreshWelcome = { args.viewModel.refreshDynamicWelcome() },
+        onSelectSubject = { args.viewModel.selectSubject(it) },
+        onTopicSelected = { args.viewModel.sendMessage(it) },
+        onOpenVoiceMode = args.onOpenVoiceMode,
+        onOpenSubjectBoard = { local.showSubjectBoardSheet = true },
+        onOpenReinforcement = args.onOpenReinforcement,
+        modifier = modifier
+    )
+}
+
+@Composable
+private fun ChatTutorBottomDock(
+    args: ChatTutorScreenArgs,
+    local: ChatTutorLocalState,
+    media: ChatTutorMediaActions
+) {
+    val haptics = LocalNoviqHaptics.current
+    val selectedSubject by args.viewModel.selectedSubject.collectAsStateWithLifecycle()
+    val selectedMode by args.viewModel.selectedPedagogicalMode.collectAsStateWithLifecycle()
+    val deepReasoningEnabled by args.viewModel.deepReasoningEnabled.collectAsStateWithLifecycle()
+    val isSending by args.viewModel.isSending.collectAsStateWithLifecycle()
+    val attachedImage by args.viewModel.attachedImage.collectAsStateWithLifecycle()
+    val attachedContextLabel by args.viewModel.attachedContextLabel.collectAsStateWithLifecycle()
+    val todayUsage by args.viewModel.todayUsage.collectAsStateWithLifecycle()
+
     fun triggerSend() {
         if (isSending || todayUsage.isTextLimitReached) return
-        if (inputText.isBlank() && attachedImage == null) return
+        if (local.inputText.isBlank() && attachedImage == null && attachedContextLabel.isNullOrBlank()) return
         haptics.confirm()
-        val textToSend = inputText
-        inputText = ""
-        viewModel.sendMessage(textToSend)
+        local.showStarterPreview = false
+        val textToSend = local.inputText
+        val wasVoice = local.inputEnteredViaVoice
+        local.inputText = ""
+        local.inputEnteredViaVoice = false
+        args.viewModel.sendMessage(textToSend, wasVoiceInput = wasVoice)
     }
 
-    Box(
-        modifier = modifier.fillMaxSize(),
-        contentAlignment = Alignment.TopCenter
-    ) {
-        Column(
-            modifier = Modifier
-                .widthIn(max = 760.dp)
-                .fillMaxSize()
-                .padding(horizontal = 16.dp)
-        ) {
-            // Notices + Main Conversation Thread framed by top/bottom progressive blur
-            Box(
-                modifier = Modifier
-                    .weight(1f)
-                    .fillMaxWidth()
-            ) {
-                Column(modifier = Modifier.fillMaxSize()) {
-                    // Reserve space beneath floating M3 Expressive header while letting thread scroll smoothly under blur
-                    val activeQuotaMode = DailyUsage.modeFromEngine(assistantEngineMode.name, deepReasoningEnabled)
-                    AnimatedVisibility(
-                        visible = limitNotice != null || !todayUsage.isModeAvailable(activeQuotaMode),
-                        enter = fadeIn() + expandVertically(),
-                        exit = fadeOut() + shrinkVertically(),
-                        modifier = Modifier.padding(top = 74.dp)
-                    ) {
-                        Column {
-                            Spacer(modifier = Modifier.height(4.dp))
-                            QuotaLimitBanner(
-                                message = limitNotice ?: todayUsage.friendlyLimitMessageFor(activeQuotaMode)
-                            )
-                        }
-                    }
-
-                    AnimatedVisibility(
-                        visible = bannerError != null,
-                        enter = fadeIn() + expandVertically(),
-                        exit = fadeOut() + shrinkVertically(),
-                        modifier = Modifier.padding(
-                            top = if (limitNotice != null || !todayUsage.isModeAvailable(activeQuotaMode)) 4.dp else 74.dp
-                        )
-                    ) {
-                        Column {
-                            Spacer(modifier = Modifier.height(4.dp))
-                            Surface(
-                                shape = RoundedCornerShape(16.dp),
-                                color = MaterialTheme.colorScheme.errorContainer,
-                                modifier = Modifier.fillMaxWidth()
-                            ) {
-                                Row(
-                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                ) {
-                                    Text(
-                                        text = bannerError.orEmpty(),
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onErrorContainer,
-                                        modifier = Modifier.weight(1f)
-                                    )
-                                    if (canRetryLastMessage) {
-                                        TextButton(onClick = { viewModel.retryLastMessage() }) {
-                                            Text(
-                                                text = "Reintentar",
-                                                fontWeight = FontWeight.Bold,
-                                                color = MaterialTheme.colorScheme.onErrorContainer
-                                            )
-                                        }
-                                    }
-                                    IconButton(onClick = { viewModel.dismissError() }) {
-                                        Icon(
-                                            imageVector = Icons.Rounded.Close,
-                                            contentDescription = "Cerrar aviso",
-                                            tint = MaterialTheme.colorScheme.onErrorContainer
-                                        )
-                                    }
-                                }
-                            }
-                        }
-                    }
-
-                    AnimatedVisibility(
-                        visible = copiedNotice || libraryNotice != null,
-                        enter = fadeIn() + expandVertically(),
-                        exit = fadeOut() + shrinkVertically(),
-                        modifier = Modifier
-                            .align(Alignment.CenterHorizontally)
-                            .padding(top = 74.dp)
-                    ) {
-                        Surface(
-                            shape = RoundedCornerShape(50),
-                            color = MaterialTheme.colorScheme.secondaryContainer,
-                            modifier = Modifier.padding(top = 6.dp)
-                        ) {
-                            Text(
-                                text = libraryNotice ?: "Explicación copiada al portapapeles",
-                                style = MaterialTheme.typography.labelSmall,
-                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp)
-                            )
-                        }
-                    }
-
-                    // Main Conversation Thread or Dynamic Generative Neon Welcome
-                    Box(
-                        modifier = Modifier
-                            .weight(1f)
-                            .fillMaxWidth()
-                    ) {
-                val showEmpty = messages.isEmpty() && pendingUserMessage == null && streamingReply == null && !isSending
-                AnimatedContent(
-                    targetState = showEmpty,
-                    transitionSpec = {
-                        if (reduceMotion) {
-                            fadeIn(tween(0)) togetherWith fadeOut(tween(0))
-                        } else {
-                            fadeIn(tween(260)) togetherWith fadeOut(tween(180))
-                        }
-                    },
-                    label = "chat_empty_transition"
-                ) { empty ->
-                    if (empty) {
-                        StudyWelcomeZone(
-                            dynamicWelcome = dynamicWelcome,
-                            selectedSubject = selectedSubject,
-                            visualVariant = visualVariant,
-                            iconStyle = iconStyle,
-                            reduceMotion = reduceMotion,
-                            onRefreshWelcome = { viewModel.refreshDynamicWelcome() },
-                            onSelectSubject = { viewModel.selectSubject(it) },
-                            onTopicSelected = { topic -> viewModel.sendMessage(topic) },
-                            onCreateDiagram = {
-                                val seedTopic = dynamicWelcome.suggestions.firstOrNull()
-                                    ?: selectedSubject.sampleTopics.firstOrNull()
-                                    ?: selectedSubject.displayName
-                                onCreateDiagramFromChat("Esquema educativo claro para secundaria sobre: $seedTopic")
-                            },
-                            onOpenVoiceMode = onOpenVoiceMode,
-                            onOpenSubjectBoard = { showSubjectBoardSheet = true },
-                            onOpenReinforcement = onOpenReinforcement
-                        )
-                    } else {
-                        LazyColumn(
-                            state = listState,
-                            contentPadding = PaddingValues(top = 82.dp, bottom = 22.dp),
-                            verticalArrangement = Arrangement.spacedBy(12.dp),
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .progressiveEdgeMask(topFadeDp = 36.dp, bottomFadeDp = 24.dp)
-                                .testTag("chat_messages_list")
-                        ) {
-                            items(messages, key = { it.id.ifBlank { it.hashCode().toString() } }) { message ->
-                                Box(modifier = if (reduceMotion) Modifier else Modifier.animateItem()) {
-                                    MessageBubble(
-                                        message = message,
-                                        onCopy = {
-                                            clipboard.setText(AnnotatedString(message.content))
-                                            copiedNotice = true
-                                        },
-                                        onSpeak = {
-                                            if (ttsReady && tts != null) {
-                                                runCatching {
-                                                    tts.speak(
-                                                        message.content.replace("*", ""),
-                                                        TextToSpeech.QUEUE_FLUSH,
-                                                        null,
-                                                        "chat_msg_${message.id}"
-                                                    )
-                                                }
-                                            }
-                                        },
-                                        onSaveToLibrary = {
-                                            viewModel.saveMessageToLibrary(message)
-                                        },
-                                        onConceptClicked = { term ->
-                                            selectedConceptTerm = term
-                                        },
-                                        onCreateDiagram = {
-                                            val compactTopic = message.content
-                                                .lineSequence()
-                                                .firstOrNull { it.isNotBlank() }
-                                                ?.replace("*", "")
-                                                ?.replace("#", "")
-                                                ?.trim()
-                                                ?.take(120)
-                                                ?: selectedSubject.displayName
-                                            onCreateDiagramFromChat(
-                                                "Esquema visual educativo (${selectedSubject.displayName}): $compactTopic"
-                                            )
-                                        },
-                                        onSummarize = {
-                                            onSummarizeMessage(message.content)
-                                        }
-                                    )
-                                }
-                            }
-
-                            pendingUserMessage?.let { optimisticPrompt ->
-                                item(key = "pending_user_bubble") {
-                                    Box(modifier = if (reduceMotion) Modifier else Modifier.animateItem()) {
-                                        MessageBubble(
-                                            message = StudyMessage(
-                                                id = "pending_user",
-                                                sender = MessageSender.USER.name,
-                                                content = optimisticPrompt,
-                                                pedagogicalMode = selectedMode.name
-                                            ),
-                                            onCopy = {},
-                                            onSpeak = {},
-                                            onSaveToLibrary = {},
-                                            onConceptClicked = {},
-                                            onCreateDiagram = {},
-                                            onSummarize = {}
-                                        )
-                                    }
-                                }
-                            }
-
-                            if (streamingReply != null || isSending) {
-                                item(key = "streaming_bubble") {
-                                    Box(modifier = if (reduceMotion) Modifier else Modifier.animateItem()) {
-                                        StreamingTutorBubble(
-                                            text = streamingReply ?: "Pensando para guiarte paso a paso…",
-                                            reduceMotion = reduceMotion,
-                                            onConceptClicked = { selectedConceptTerm = it }
-                                        )
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-                }
-                }
-
-                // Floating M3 Expressive Pill Header
-                ExpressiveFloatingPillBar(
-                    modifier = Modifier
-                        .align(Alignment.TopCenter)
-                        .fillMaxWidth()
-                        .padding(top = 8.dp, start = 2.dp, end = 2.dp)
-                ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 6.dp, vertical = 4.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween
-                    ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(4.dp)
-                        ) {
-                            IconButton(
-                                onClick = {
-                                    haptics.tap()
-                                    onOpenDrawer()
-                                },
-                                modifier = Modifier
-                                    .minimumInteractiveComponentSize()
-                                    .testTag("open_drawer_button")
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.Menu,
-                                    contentDescription = "Abrir menú lateral e historial",
-                                    tint = MaterialTheme.colorScheme.onSurface
-                                )
-                            }
-                            NoviqLogoBadge(
-                                variant = visualVariant,
-                                iconStyle = iconStyle,
-                                isSelected = isSending,
-                                reduceMotion = reduceMotion,
-                                size = 34.dp,
-                                cornerRadius = 10.dp
-                            )
-                            Column(modifier = Modifier.padding(start = 6.dp)) {
-                                Text(
-                                    text = "Noviq",
-                                    style = MaterialTheme.typography.titleMedium,
-                                    fontWeight = FontWeight.ExtraBold,
-                                    color = MaterialTheme.colorScheme.onSurface
-                                )
-                                val engineBadge = when {
-                                    !viewModel.isGuestMode && (deepReasoningEnabled || assistantEngineMode == AssistantEngineMode.DEEP_ARGON) ->
-                                        "3.8 Flash + Decision"
-                                    else -> "3.5 Flash Lite"
-                                }
-                                Text(
-                                    text = "${selectedSubject.shortName} · $engineBadge",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.primary
-                                )
-                            }
-                        }
-
-                        val activeQuotaMode = DailyUsage.modeFromEngine(assistantEngineMode.name, deepReasoningEnabled)
-                        val usedPct = todayUsage.displayedUsedPercent()
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(2.dp)
-                        ) {
-                            QuotaStatusPill(
-                                label = "Uso",
-                                usedPercent = usedPct,
-                                isWarning = usedPct >= 85 || !todayUsage.isModeAvailable(activeQuotaMode),
-                                onClick = { showUsageSheet = true }
-                            )
-                            IconButton(
-                                onClick = {
-                                    haptics.tap()
-                                    viewModel.startNewSession()
-                                },
-                                modifier = Modifier
-                                    .minimumInteractiveComponentSize()
-                                    .testTag("new_session_button")
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.AddComment,
-                                    contentDescription = "Nuevo chat",
-                                    tint = MaterialTheme.colorScheme.onSurface
-                                )
-                            }
-                        }
-                    }
-                }
-            }
-
-            // Discrete Pedagogical Quick Access Chips
-            val modeChipsScroll = rememberScrollState()
-            HorizontalScrollFadeRow(
-                scrollState = modeChipsScroll,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(bottom = 6.dp)
-            ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .horizontalScroll(modeChipsScroll),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    FilterChip(
-                        selected = showSubjectBoardSheet,
-                        onClick = {
-                            haptics.tap()
-                            showSubjectBoardSheet = true
-                        },
-                        leadingIcon = {
-                            Icon(
-                                imageVector = Icons.Rounded.Draw,
-                                contentDescription = null,
-                                modifier = Modifier.size(16.dp)
-                            )
-                        },
-                        label = {
-                            Text("Pizarra", style = MaterialTheme.typography.labelMedium, maxLines = 1, softWrap = false)
-                        },
-                        modifier = Modifier.testTag("open_subject_board_chip")
-                    )
-                    FilterChip(
-                        selected = false,
-                        onClick = {
-                            haptics.tap()
-                            onOpenReinforcement()
-                        },
-                        leadingIcon = {
-                            Icon(
-                                imageVector = Icons.Rounded.TrackChanges,
-                                contentDescription = null,
-                                modifier = Modifier.size(16.dp)
-                            )
-                        },
-                        label = {
-                            Text("Refuerzo", style = MaterialTheme.typography.labelMedium, maxLines = 1, softWrap = false)
-                        },
-                        modifier = Modifier.testTag("open_reinforcement_chip")
-                    )
-                    val pomodoroLabel = if (pomodoroRunning || pomodoroRemainingSeconds < pomodoroTotalSeconds) {
-                        val mins = pomodoroRemainingSeconds / 60
-                        val secs = pomodoroRemainingSeconds % 60
-                        String.format(Locale.forLanguageTag("es-419"), "%02d:%02d", mins, secs)
-                    } else {
-                        "Enfoque"
-                    }
-                    FilterChip(
-                        selected = showStudyToolsSheet || pomodoroRunning,
-                        onClick = {
-                            haptics.tap()
-                            showStudyToolsSheet = true
-                        },
-                        leadingIcon = {
-                            Icon(
-                                imageVector = Icons.Rounded.Timer,
-                                contentDescription = null,
-                                modifier = Modifier.size(16.dp)
-                            )
-                        },
-                        label = {
-                            Text(pomodoroLabel, style = MaterialTheme.typography.labelMedium, maxLines = 1, softWrap = false)
-                        },
-                        modifier = Modifier.testTag("open_study_tools_chip")
-                    )
-                    FilterChip(
-                        selected = false,
-                        onClick = {
-                            haptics.tap()
-                            onOpenStudentTools()
-                        },
-                        leadingIcon = {
-                            Icon(
-                                imageVector = Icons.Rounded.Style,
-                                contentDescription = null,
-                                modifier = Modifier.size(16.dp)
-                            )
-                        },
-                        label = {
-                            Text("Resúmenes y Fichas", style = MaterialTheme.typography.labelMedium, maxLines = 1, softWrap = false)
-                        },
-                        modifier = Modifier.testTag("open_student_tools_page_chip")
-                    )
-                    listOf(
-                        PedagogicalMode.STEP_BY_STEP,
-                        PedagogicalMode.GUIDED_LEARNING,
-                        PedagogicalMode.HINT,
-                        PedagogicalMode.REASONING_CHECK
-                    ).forEach { mode ->
-                        val icon = when (mode) {
-                            PedagogicalMode.STEP_BY_STEP -> Icons.Rounded.School
-                            PedagogicalMode.GUIDED_LEARNING -> Icons.AutoMirrored.Rounded.MenuBook
-                            PedagogicalMode.HINT -> Icons.Rounded.Lightbulb
-                            else -> Icons.Rounded.Psychology
-                        }
-                        val isSelected = selectedMode == mode
-                        val chipScale by animateFloatAsState(
-                            targetValue = if (isSelected && !reduceMotion) 1.04f else 1f,
-                            animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy),
-                            label = "mode_chip_scale"
-                        )
-                        FilterChip(
-                            selected = isSelected,
-                            onClick = {
-                                haptics.tap()
-                                viewModel.selectPedagogicalMode(mode)
-                            },
-                            leadingIcon = {
-                                Icon(
-                                    imageVector = icon,
-                                    contentDescription = null,
-                                    modifier = Modifier.size(16.dp)
-                                )
-                            },
-                            label = {
-                                Text(mode.label, style = MaterialTheme.typography.labelMedium, maxLines = 1, softWrap = false)
-                            },
-                            modifier = Modifier
-                                .scale(chipScale)
-                                .testTag("mode_chip_${mode.name.lowercase()}")
-                        )
-                    }
-                    FilterChip(
-                        selected = !viewModel.isGuestMode && deepReasoningEnabled,
-                        onClick = {
-                            haptics.tap()
-                            viewModel.toggleDeepReasoning()
-                        },
-                        leadingIcon = {
-                            Icon(
-                                imageVector = if (viewModel.isGuestMode) Icons.Rounded.Lock else Icons.Rounded.TravelExplore,
-                                contentDescription = if (viewModel.isGuestMode) "Bloqueado en modo invitado" else null,
-                                modifier = Modifier.size(16.dp)
-                            )
-                        },
-                        label = {
-                            Text(
-                                text = if (viewModel.isGuestMode) "Profundo · Cuenta" else "Deep Research",
-                                style = MaterialTheme.typography.labelMedium,
-                                maxLines = 1,
-                                softWrap = false
-                            )
-                        },
-                        modifier = Modifier.testTag("deep_reasoning_chip")
-                    )
-                }
-            }
-
-            // Attached Image Preview
-            AnimatedVisibility(
-                visible = attachedImage != null,
-                enter = fadeIn() + expandVertically(),
-                exit = fadeOut() + shrinkVertically()
-            ) {
-                attachedImage?.let { bmp ->
-                    SoftReliefSurface(
-                        shape = RoundedCornerShape(16.dp),
-                        elevation = 2.dp,
-                        showTexture = false,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(bottom = 8.dp)
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(10.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(10.dp)
-                        ) {
-                            Image(
-                                bitmap = bmp.asImageBitmap(),
-                                contentDescription = "Imagen de ejercicio adjunta",
-                                contentScale = ContentScale.Crop,
-                                modifier = Modifier
-                                    .size(52.dp)
-                                    .clip(RoundedCornerShape(10.dp))
-                            )
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = "Ejercicio adjunto listo",
-                                    style = MaterialTheme.typography.labelLarge,
-                                    fontWeight = FontWeight.Bold
-                                )
-                                Text(
-                                    text = "Noviq analizará tu foto paso a paso",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
-                            IconButton(onClick = { viewModel.clearAttachment() }) {
-                                Icon(
-                                    imageVector = Icons.Rounded.Close,
-                                    contentDescription = "Quitar imagen adjunta"
-                                )
-                            }
-                        }
-                    }
-                }
-            }
-
-            // Clean 3D Composer: Tools (+), Camera, Animated Mic & Animated Send
-            val canSend = !isSending && !todayUsage.isTextLimitReached && (inputText.isNotBlank() || attachedImage != null)
-            val sendButtonState = when {
-                isSending -> SendButtonVisualState.SENDING
-                canSend -> SendButtonVisualState.READY
-                else -> SendButtonVisualState.IDLE
-            }
-            val sendContainerColor by animateColorAsState(
-                targetValue = when (sendButtonState) {
-                    SendButtonVisualState.READY -> MaterialTheme.colorScheme.primary
-                    SendButtonVisualState.SENDING -> MaterialTheme.colorScheme.primaryContainer
-                    SendButtonVisualState.IDLE -> MaterialTheme.colorScheme.surfaceVariant
-                },
-                animationSpec = if (reduceMotion) tween(0) else tween(220),
-                label = "send_container_color"
-            )
-            val sendScale by animateFloatAsState(
-                targetValue = if (sendButtonState == SendButtonVisualState.READY && !reduceMotion) 1.06f else 1f,
-                animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy),
-                label = "send_scale"
-            )
-
-            val glowPhase = if (reduceMotion) {
-                0.35f
-            } else {
-                val glowTransition = rememberInfiniteTransition(label = "composer_glow")
-                val anim by glowTransition.animateFloat(
-                    initialValue = 0f,
-                    targetValue = 1f,
-                    animationSpec = infiniteRepeatable(
-                        animation = tween(3200, easing = androidx.compose.animation.core.LinearEasing),
-                        repeatMode = RepeatMode.Restart
-                    ),
-                    label = "composer_glow_sweep"
-                )
-                anim
-            }
-            val glowColors = listOf(
-                MaterialTheme.colorScheme.primary,
-                Color(0xFF38BDF8),
-                MaterialTheme.colorScheme.tertiary,
-                Color(0xFFA855F7),
-                MaterialTheme.colorScheme.primary
-            )
-            val isComposerActive = inputText.isNotBlank() || isDictating || attachedImage != null
-
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(bottom = 10.dp)
-                    .drawBehind {
-                        val shift = glowPhase * size.width
-                        val haloBrush = Brush.linearGradient(
-                            colors = glowColors,
-                            start = Offset(-size.width * 0.5f + shift, 0f),
-                            end = Offset(size.width * 1.2f + shift, size.height)
-                        )
-                        val r = 28.dp.toPx()
-                        drawRoundRect(
-                            brush = haloBrush,
-                            cornerRadius = CornerRadius(r, r),
-                            alpha = if (isComposerActive) 0.24f else 0.12f,
-                            style = Stroke(width = if (isComposerActive) 8.dp.toPx() else 5.dp.toPx())
-                        )
-                    }
-                    .border(
-                        width = if (isComposerActive) 1.7.dp else 1.15.dp,
-                        brush = Brush.linearGradient(
-                            colors = glowColors.map { it.copy(alpha = if (isComposerActive) 0.92f else 0.58f) },
-                            start = Offset(-200f + glowPhase * 600f, 0f),
-                            end = Offset(500f + glowPhase * 600f, 180f)
-                        ),
-                        shape = RoundedCornerShape(28.dp)
-                    )
-            ) {
-                SoftReliefSurface(
-                    shape = RoundedCornerShape(28.dp),
-                    elevation = 0.dp,
-                    showTexture = false,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .animateContentSize()
-                ) {
-                Row(
-                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 6.dp),
-                    verticalAlignment = Alignment.Bottom,
-                    horizontalArrangement = Arrangement.spacedBy(2.dp)
-                ) {
-                    IconButton(
-                        onClick = {
-                            haptics.tap()
-                            showMediaSheet = true
-                        },
-                        enabled = !isSending && !todayUsage.isTextLimitReached,
-                        modifier = Modifier
-                            .minimumInteractiveComponentSize()
-                            .testTag("attach_image_button")
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Add,
-                            contentDescription = "Herramientas, cámara o adjuntar ejercicio",
-                            tint = MaterialTheme.colorScheme.onSurface
-                        )
-                    }
-
-                    AnimatedDictateMicButton(
-                        isDictating = isDictating,
-                        amplitude = micAmplitude,
-                        reduceMotion = reduceMotion,
-                        enabled = !isSending && !todayUsage.isTextLimitReached,
-                        onClick = {
-                            haptics.tap()
-                            if (speechRecognizer == null) {
-                                onOpenVoiceMode()
-                            } else if (isDictating) {
-                                speechRecognizer.stopListening()
-                                isDictating = false
-                                micAmplitude = 0f
-                                uiScope.launch { NoviqAudioFeedback.playDictationCue(starting = false) }
-                            } else {
-                                val granted = ContextCompat.checkSelfPermission(
-                                    context,
-                                    Manifest.permission.RECORD_AUDIO
-                                ) == PackageManager.PERMISSION_GRANTED
-                                if (granted) {
-                                    beginDictation()
-                                } else {
-                                    micPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
-                                }
-                            }
-                        }
-                    )
-
-                    OutlinedTextField(
-                        value = inputText,
-                        onValueChange = { inputText = it },
-                        placeholder = {
-                            Text(
-                                text = when {
-                                    todayUsage.isTextLimitReached -> "Límite diario completado"
-                                    isDictating -> "Escuchando tu voz…"
-                                    else -> stringResource(R.string.chat_input_hint)
-                                },
-                                style = MaterialTheme.typography.bodyMedium,
-                                maxLines = 2,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        },
-                        enabled = !todayUsage.isTextLimitReached,
-                        maxLines = 4,
-                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
-                        keyboardActions = KeyboardActions(onSend = { triggerSend() }),
-                        colors = OutlinedTextFieldDefaults.colors(
-                            focusedBorderColor = Color.Transparent,
-                            unfocusedBorderColor = Color.Transparent,
-                            disabledBorderColor = Color.Transparent
-                        ),
-                        modifier = Modifier
-                            .weight(1f)
-                            .testTag("chat_input_field")
-                    )
-
-                    Surface(
-                        shape = CircleShape,
-                        color = sendContainerColor,
-                        modifier = Modifier
-                            .padding(end = 2.dp, bottom = 2.dp)
-                            .scale(sendScale)
-                            .size(48.dp)
-                    ) {
-                        IconButton(
-                            onClick = { triggerSend() },
-                            enabled = canSend,
-                            modifier = Modifier.testTag("send_message_button")
-                        ) {
-                            AnimatedContent(
-                                targetState = sendButtonState,
-                                transitionSpec = {
-                                    if (reduceMotion) {
-                                        fadeIn(tween(0)) togetherWith fadeOut(tween(0))
-                                    } else {
-                                        (fadeIn(tween(180)) + scaleIn(initialScale = 0.72f)) togetherWith
-                                            (fadeOut(tween(140)) + scaleOut(targetScale = 0.72f))
-                                    }
-                                },
-                                label = "send_icon_morph"
-                            ) { state ->
-                                when (state) {
-                                    SendButtonVisualState.SENDING -> CircularProgressIndicator(
-                                        modifier = Modifier.size(20.dp),
-                                        strokeWidth = 2.2.dp,
-                                        color = MaterialTheme.colorScheme.onPrimaryContainer
-                                    )
-
-                                    SendButtonVisualState.READY -> Icon(
-                                        imageVector = Icons.AutoMirrored.Rounded.Send,
-                                        contentDescription = "Enviar consulta a Noviq",
-                                        tint = MaterialTheme.colorScheme.onPrimary
-                                    )
-
-                                    SendButtonVisualState.IDLE -> Icon(
-                                        imageVector = Icons.Rounded.AutoAwesome,
-                                        contentDescription = "Escribe para enviar",
-                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        modifier = Modifier.size(20.dp)
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-            }
+    ChatTutorStarterPreview(
+        visible = local.showStarterPreview && !isSending && !todayUsage.isTextLimitReached && local.inputText.isBlank(),
+        selectedSubject = selectedSubject,
+        reduceMotion = args.reduceMotion,
+        onDismiss = { local.showStarterPreview = false },
+        onPickPrompt = { prompt ->
+            local.showStarterPreview = false
+            local.inputText = ""
+            local.inputEnteredViaVoice = false
+            args.viewModel.sendMessage(prompt, wasVoiceInput = false)
         }
-    }
+    )
 
-    if (showMediaSheet) {
-        ModalBottomSheet(onDismissRequest = { showMediaSheet = false }) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 20.dp, vertical = 12.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                // Top quick tiles inspired by reference sheet (Fotos, Cámara, Voz)
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    Surface(
-                        shape = RoundedCornerShape(18.dp),
-                        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.72f),
-                        contentColor = MaterialTheme.colorScheme.onSurface,
-                        modifier = Modifier
-                            .weight(1f)
-                            .clickable {
-                                haptics.tap()
-                                showMediaSheet = false
-                                photoPickerLauncher.launch(
-                                    PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
-                                )
-                            }
-                    ) {
-                        Column(
-                            modifier = Modifier.padding(vertical = 16.dp, horizontal = 8.dp),
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.spacedBy(6.dp)
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.PhotoLibrary,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.onSurface
-                            )
-                            Text(
-                                text = "Fotos",
-                                style = MaterialTheme.typography.labelLarge,
-                                fontWeight = FontWeight.SemiBold,
-                                color = MaterialTheme.colorScheme.onSurface
-                            )
-                        }
-                    }
-                    Surface(
-                        shape = RoundedCornerShape(18.dp),
-                        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.72f),
-                        contentColor = MaterialTheme.colorScheme.onSurface,
-                        modifier = Modifier
-                            .weight(1f)
-                            .clickable {
-                                haptics.tap()
-                                showMediaSheet = false
-                                val granted = ContextCompat.checkSelfPermission(
-                                    context,
-                                    Manifest.permission.CAMERA
-                                ) == PackageManager.PERMISSION_GRANTED
-                                if (granted) {
-                                    launchCameraCapture()
-                                } else {
-                                    cameraPermissionLauncher.launch(Manifest.permission.CAMERA)
-                                }
-                            }
-                    ) {
-                        Column(
-                            modifier = Modifier.padding(vertical = 16.dp, horizontal = 8.dp),
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.spacedBy(6.dp)
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.PhotoCamera,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.onSurface
-                            )
-                            Text(
-                                text = "Cámara",
-                                style = MaterialTheme.typography.labelLarge,
-                                fontWeight = FontWeight.SemiBold,
-                                color = MaterialTheme.colorScheme.onSurface
-                            )
-                        }
-                    }
-                    Surface(
-                        shape = RoundedCornerShape(18.dp),
-                        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.72f),
-                        contentColor = MaterialTheme.colorScheme.onSurface,
-                        modifier = Modifier
-                            .weight(1f)
-                            .clickable {
-                                haptics.tap()
-                                showMediaSheet = false
-                                onOpenVoiceMode()
-                            }
-                    ) {
-                        Column(
-                            modifier = Modifier.padding(vertical = 16.dp, horizontal = 8.dp),
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.spacedBy(6.dp)
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.RecordVoiceOver,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.onSurface
-                            )
-                            Text(
-                                text = "Voz",
-                                style = MaterialTheme.typography.labelLarge,
-                                fontWeight = FontWeight.SemiBold,
-                                color = MaterialTheme.colorScheme.onSurface
-                            )
-                        }
-                    }
+    ChatTutorQuickAccessBar(
+        selectedMode = selectedMode,
+        deepReasoningEnabled = deepReasoningEnabled,
+        isGuestMode = args.viewModel.isGuestMode,
+        showSubjectBoardSheet = local.showSubjectBoardSheet,
+        showStudyToolsSheet = local.showStudyToolsSheet,
+        pomodoroRunning = local.pomodoroRunning,
+        pomodoroRemainingSeconds = local.pomodoroRemainingSeconds,
+        pomodoroTotalSeconds = local.pomodoroTotalSeconds,
+        reduceMotion = args.reduceMotion,
+        onOpenSubjectBoard = { local.showSubjectBoardSheet = true },
+        onOpenReinforcement = args.onOpenReinforcement,
+        onOpenStudyTools = { local.showStudyToolsSheet = true },
+        onOpenStudentTools = args.onOpenStudentTools,
+        onSelectMode = { args.viewModel.selectPedagogicalMode(it) },
+        onToggleDeepReasoning = { args.viewModel.toggleDeepReasoning() }
+    )
+
+    ChatTutorComposerSection(
+        inputText = local.inputText,
+        attachedImage = attachedImage,
+        attachedContextLabel = attachedContextLabel,
+        isSending = isSending,
+        isTextLimitReached = todayUsage.isTextLimitReached,
+        isDictating = local.isDictating,
+        micAmplitude = local.micAmplitude,
+        showStarterPreview = local.showStarterPreview,
+        reduceMotion = args.reduceMotion,
+        onClearAttachment = { args.viewModel.clearAttachment() },
+        onInputChange = { newValue ->
+            local.inputText = newValue
+            if (newValue.isNotEmpty()) local.showStarterPreview = false
+            if (newValue.isBlank() || !local.isDictating) local.inputEnteredViaVoice = false
+        },
+        onOpenMediaSheet = { local.showMediaSheet = true },
+        onMicClick = media.onMicClick,
+        onTriggerSend = { triggerSend() },
+        onToggleStarterPreview = { local.showStarterPreview = !local.showStarterPreview }
+    )
+}
+
+@Composable
+private fun ChatTutorModalsStage(
+    args: ChatTutorScreenArgs,
+    local: ChatTutorLocalState,
+    media: ChatTutorMediaActions
+) {
+    val selectedSubject by args.viewModel.selectedSubject.collectAsStateWithLifecycle()
+    val selectedMode by args.viewModel.selectedPedagogicalMode.collectAsStateWithLifecycle()
+    val deepReasoningEnabled by args.viewModel.deepReasoningEnabled.collectAsStateWithLifecycle()
+    val dynamicWelcome by args.viewModel.dynamicWelcome.collectAsStateWithLifecycle()
+    val todayUsage by args.viewModel.todayUsage.collectAsStateWithLifecycle()
+    val userProfile by args.viewModel.userProfile.collectAsStateWithLifecycle()
+    val guestDeepReasoningNotice by args.viewModel.guestDeepReasoningNotice.collectAsStateWithLifecycle()
+
+    if (local.showMediaSheet) {
+        ChatTutorMediaToolsSheet(
+            selectedSubject = selectedSubject,
+            selectedMode = selectedMode,
+            isGuestMode = args.viewModel.isGuestMode,
+            deepReasoningEnabled = deepReasoningEnabled,
+            onDismiss = { local.showMediaSheet = false },
+            onPickPhoto = media.onPickPhoto,
+            onLaunchCamera = media.onLaunchCamera,
+            onOpenVoiceMode = args.onOpenVoiceMode,
+            onPickDocument = media.onPickDocument,
+            onOpenScreenShare = { local.showScreenShareSheet = true },
+            onOpenSubjectBoard = { local.showSubjectBoardSheet = true },
+            onCreateDiagram = {
+                val seed = local.inputText.ifBlank {
+                    dynamicWelcome.suggestions.firstOrNull() ?: selectedSubject.displayName
                 }
-
-                // Clean tool rows matching reference bottom sheet
-                Surface(
-                    shape = RoundedCornerShape(16.dp),
-                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
-                    contentColor = MaterialTheme.colorScheme.onSurface,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clickable {
-                            haptics.tap()
-                            showMediaSheet = false
-                            showSubjectBoardSheet = true
-                        }
-                        .testTag("sheet_subject_board_button")
-                ) {
-                    Row(
-                        modifier = Modifier.padding(14.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(12.dp)
-                    ) {
-                        Icon(Icons.Rounded.Draw, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text("Pizarra interactiva (${selectedSubject.shortName})", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
-                            Text("Gráficas, pirámides 3D, célula, vectores y organizadores visuales", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        }
-                    }
-                }
-
-                Surface(
-                    shape = RoundedCornerShape(16.dp),
-                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
-                    contentColor = MaterialTheme.colorScheme.onSurface,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clickable {
-                            haptics.tap()
-                            showMediaSheet = false
-                            val seed = inputText.ifBlank {
-                                dynamicWelcome.suggestions.firstOrNull() ?: selectedSubject.displayName
-                            }
-                            onCreateDiagramFromChat("Esquema educativo claro sobre: $seed")
-                        }
-                ) {
-                    Row(
-                        modifier = Modifier.padding(14.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(12.dp)
-                    ) {
-                        Icon(Icons.Rounded.Image, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text("Esquemas e imágenes", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
-                            Text("Buscar imágenes y esquemas en Google", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        }
-                    }
-                }
-
-                Surface(
-                    shape = RoundedCornerShape(16.dp),
-                    color = if (selectedMode == PedagogicalMode.GUIDED_LEARNING) {
-                        MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.78f)
-                    } else {
-                        MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f)
-                    },
-                    contentColor = if (selectedMode == PedagogicalMode.GUIDED_LEARNING) {
-                        MaterialTheme.colorScheme.onPrimaryContainer
-                    } else {
-                        MaterialTheme.colorScheme.onSurface
-                    },
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clickable {
-                            haptics.tap()
-                            viewModel.selectPedagogicalMode(PedagogicalMode.GUIDED_LEARNING)
-                            showMediaSheet = false
-                        }
-                        .testTag("sheet_guided_learning_button")
-                ) {
-                    Row(
-                        modifier = Modifier.padding(14.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(12.dp)
-                    ) {
-                        Icon(Icons.AutoMirrored.Rounded.MenuBook, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text("Aprendizaje guiado", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
-                            Text("Preguntas socráticas paso a paso para dominar el tema", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        }
-                    }
-                }
-
-                val deepActive = !viewModel.isGuestMode && deepReasoningEnabled
-                Surface(
-                    shape = RoundedCornerShape(16.dp),
-                    color = if (deepActive) {
-                        MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.78f)
-                    } else {
-                        MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f)
-                    },
-                    contentColor = if (deepActive) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clickable {
-                            haptics.tap()
-                            viewModel.toggleDeepReasoning()
-                            showMediaSheet = false
-                        }
-                        .testTag("sheet_deep_research_button")
-                ) {
-                    Row(
-                        modifier = Modifier.padding(14.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(12.dp)
-                    ) {
-                        Icon(
-                            imageVector = if (viewModel.isGuestMode) Icons.Rounded.Lock else Icons.Rounded.TravelExplore,
-                            contentDescription = if (viewModel.isGuestMode) "Bloqueado en modo invitado" else null,
-                            tint = MaterialTheme.colorScheme.primary
-                        )
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = if (viewModel.isGuestMode) "Deep Research (Solo con cuenta)" else "Deep Research",
-                                style = MaterialTheme.typography.titleSmall,
-                                fontWeight = FontWeight.Bold
-                            )
-                            Text(
-                                text = if (viewModel.isGuestMode) {
-                                    "Bloqueado en Modo Invitado · Inicia sesión con Google para usar Gemini 3.8 Flash + Gemini Decision"
-                                } else {
-                                    "Gemini 3.8 Flash + Gemini Decision · Investigación profunda con síntesis y fuentes"
-                                },
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                    }
-                }
-
-                Surface(
-                    shape = RoundedCornerShape(16.dp),
-                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
-                    contentColor = MaterialTheme.colorScheme.onSurface,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clickable {
-                            haptics.tap()
-                            showMediaSheet = false
-                            onOpenReinforcement()
-                        }
-                        .testTag("sheet_reinforcement_button")
-                ) {
-                    Row(
-                        modifier = Modifier.padding(14.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(12.dp)
-                    ) {
-                        Icon(Icons.Rounded.TrackChanges, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text("Refuerzo de materia", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
-                            Text("Ejercicios guiados con diagnóstico de errores", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        }
-                    }
-                }
-
-                Surface(
-                    shape = RoundedCornerShape(16.dp),
-                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
-                    contentColor = MaterialTheme.colorScheme.onSurface,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clickable {
-                            haptics.tap()
-                            showMediaSheet = false
-                            showStudyToolsSheet = true
-                        }
-                        .testTag("sheet_study_tools_button")
-                ) {
-                    Row(
-                        modifier = Modifier.padding(14.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(12.dp)
-                    ) {
-                        Icon(Icons.Rounded.Timer, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text("Pomodoro y formulario rápido", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
-                            Text("Temporizador de estudio y fórmulas clave de ${selectedSubject.shortName}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        }
-                    }
-                }
-
-                Surface(
-                    shape = RoundedCornerShape(16.dp),
-                    color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f),
-                    contentColor = MaterialTheme.colorScheme.onSurface,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clickable {
-                            haptics.tap()
-                            showMediaSheet = false
-                            onOpenStudentTools()
-                        }
-                        .testTag("sheet_full_study_tools_button")
-                ) {
-                    Row(
-                        modifier = Modifier.padding(14.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(12.dp)
-                    ) {
-                        Icon(Icons.Rounded.Style, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text("Herramientas de estudio", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
-                            Text("Resúmenes y esquemas, tareas con recordatorios y fichas", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        }
-                    }
-                }
-
-                Surface(
-                    shape = RoundedCornerShape(16.dp),
-                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
-                    contentColor = MaterialTheme.colorScheme.onSurface,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clickable {
-                            haptics.tap()
-                            showMediaSheet = false
-                            showUsageSheet = true
-                        }
-                ) {
-                    Row(
-                        modifier = Modifier.padding(14.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(12.dp)
-                    ) {
-                        Icon(Icons.Rounded.DataUsage, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text("Estadísticas de uso", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
-                            Text("Ciclo 6 h · Lite 1h 15m · Auto 1h 40m · Profundo 2h 45m", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        }
-                    }
-                }
-                Spacer(modifier = Modifier.height(14.dp))
-            }
-        }
-    }
-
-    if (showStudyToolsSheet) {
-        val studyToolsSheetState = androidx.compose.material3.rememberModalBottomSheetState(
-            skipPartiallyExpanded = true
+                args.onCreateDiagramFromChat("Esquema educativo claro sobre: $seed")
+            },
+            onSelectGuidedLearning = { args.viewModel.selectPedagogicalMode(PedagogicalMode.GUIDED_LEARNING) },
+            onToggleDeepReasoning = { args.viewModel.toggleDeepReasoning() },
+            onOpenReinforcement = args.onOpenReinforcement,
+            onOpenStudyTools = { local.showStudyToolsSheet = true },
+            onOpenStudentTools = args.onOpenStudentTools,
+            onOpenUsageSheet = { local.showUsageSheet = true }
         )
-        ModalBottomSheet(
-            onDismissRequest = { showStudyToolsSheet = false },
-            sheetState = studyToolsSheetState
-        ) {
-            val formattedClock = remember(pomodoroRemainingSeconds) {
-                val mins = pomodoroRemainingSeconds / 60
-                val secs = pomodoroRemainingSeconds % 60
-                String.format(Locale.forLanguageTag("es-419"), "%02d:%02d", mins, secs)
-            }
-            val quickFormulas = remember(selectedSubject) {
-                when (selectedSubject) {
-                    SubjectArea.MATEMATICA -> listOf(
-                        "Fórmula general cuadrática" to "x = (-b ± √(b² - 4ac)) / (2a)",
-                        "Teorema de Pitágoras" to "a² + b² = c² (en triángulo rectángulo)",
-                        "Pendiente entre dos puntos" to "m = (y₂ - y₁) / (x₂ - x₁)"
-                    )
-                    SubjectArea.FISICA -> listOf(
-                        "MRUV — Posición y aceleración" to "d = v₀·t + ½·a·t²  |  v_f = v₀ + a·t",
-                        "Segunda Ley de Newton" to "F = m · a  (en Newtons)",
-                        "Energía cinética y potencial" to "Ec = ½·m·v²  |  Ep = m·g·h"
-                    )
-                    SubjectArea.CIENCIA_TECNOLOGIA -> listOf(
-                        "Escala de pH" to "pH = -log₁₀[H⁺]  (<7 ácido, 7 neutro, >7 básico)",
-                        "Molaridad de disolución" to "M = n (moles de soluto) / V (litros)",
-                        "Ley de Ohm eléctrica" to "V = I · R  (Voltios = Amperios × Ohmios)"
-                    )
-                    SubjectArea.COMUNICACION -> listOf(
-                        "Estructura de ensayo argumentativo" to "Tesis clara + 2 o 3 argumentos con respaldo + conclusión",
-                        "Tildación general" to "Agudas (n, s, vocal), graves (no n/s/vocal), esdrújulas siempre",
-                        "Figuras literarias clave" to "Metáfora, símil (como), hipérbole, anáfora y personificación"
-                    )
-                }
-            }
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .verticalScroll(rememberScrollState())
-                    .padding(horizontal = 20.dp, vertical = 12.dp),
-                verticalArrangement = Arrangement.spacedBy(14.dp)
-            ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Timer,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.primary
-                    )
-                    Text(
-                        text = "Herramientas de estudio",
-                        style = MaterialTheme.typography.titleLarge,
-                        fontWeight = FontWeight.Bold
-                    )
-                }
-
-                SoftReliefSurface(
-                    shape = RoundedCornerShape(20.dp),
-                    elevation = 2.dp,
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(16.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(12.dp)
-                    ) {
-                        Text(
-                            text = "Temporizador Pomodoro",
-                            style = MaterialTheme.typography.titleSmall,
-                            fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.primary
-                        )
-                        Row(
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            modifier = Modifier.horizontalScroll(rememberScrollState())
-                        ) {
-                            listOf(
-                                "Enfoque 25m" to (25 * 60),
-                                "Repaso 15m" to (15 * 60),
-                                "Descanso 5m" to (5 * 60)
-                            ).forEach { (label, seconds) ->
-                                FilterChip(
-                                    selected = pomodoroTotalSeconds == seconds,
-                                    onClick = {
-                                        haptics.tap()
-                                        pomodoroRunning = false
-                                        pomodoroTotalSeconds = seconds
-                                        pomodoroRemainingSeconds = seconds
-                                    },
-                                    label = { Text(label, maxLines = 1, softWrap = false) }
-                                )
-                            }
-                        }
-                        Text(
-                            text = formattedClock,
-                            style = MaterialTheme.typography.displaySmall,
-                            fontWeight = FontWeight.ExtraBold,
-                            color = MaterialTheme.colorScheme.onSurface
-                        )
-                        Row(
-                            horizontalArrangement = Arrangement.spacedBy(10.dp),
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Button(
-                                onClick = {
-                                    haptics.tap()
-                                    if (pomodoroRemainingSeconds <= 0) {
-                                        pomodoroRemainingSeconds = pomodoroTotalSeconds
-                                    }
-                                    pomodoroRunning = !pomodoroRunning
-                                },
-                                shape = RoundedCornerShape(14.dp),
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .testTag("pomodoro_toggle_button")
-                            ) {
-                                Icon(
-                                    imageVector = if (pomodoroRunning) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
-                                    contentDescription = null,
-                                    modifier = Modifier.size(18.dp)
-                                )
-                                Spacer(Modifier.width(6.dp))
-                                Text(if (pomodoroRunning) "Pausar" else "Iniciar")
-                            }
-                            OutlinedButton(
-                                onClick = {
-                                    haptics.tap()
-                                    pomodoroRunning = false
-                                    pomodoroRemainingSeconds = pomodoroTotalSeconds
-                                },
-                                shape = RoundedCornerShape(14.dp),
-                                modifier = Modifier.testTag("pomodoro_reset_button")
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.Refresh,
-                                    contentDescription = "Reiniciar temporizador",
-                                    modifier = Modifier.size(18.dp)
-                                )
-                                Spacer(Modifier.width(6.dp))
-                                Text("Reiniciar")
-                            }
-                        }
-                    }
-                }
-
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Functions,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.primary
-                    )
-                    Text(
-                        text = "Formulario rápido (${selectedSubject.shortName})",
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Bold
-                    )
-                }
-
-                quickFormulas.forEachIndexed { index, (title, formula) ->
-                    Surface(
-                        shape = RoundedCornerShape(16.dp),
-                        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
-                        contentColor = MaterialTheme.colorScheme.onSurface,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clickable {
-                                haptics.tap()
-                                inputText = "Explícame paso a paso y dame un ejercicio con: $title ($formula)"
-                                showStudyToolsSheet = false
-                            }
-                            .testTag("quick_formula_card_$index")
-                    ) {
-                        Column(
-                            modifier = Modifier.padding(14.dp),
-                            verticalArrangement = Arrangement.spacedBy(4.dp)
-                        ) {
-                            Text(
-                                text = title,
-                                style = MaterialTheme.typography.labelLarge,
-                                fontWeight = FontWeight.Bold,
-                                color = MaterialTheme.colorScheme.primary
-                            )
-                            Text(
-                                text = formula,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurface
-                            )
-                        }
-                    }
-                }
-                Spacer(modifier = Modifier.height(16.dp))
-            }
-        }
     }
 
-    if (showSubjectBoardSheet) {
+    if (local.showStudyToolsSheet) {
+        ChatTutorStudyToolsSheet(
+            selectedSubject = selectedSubject,
+            pomodoroTotalSeconds = local.pomodoroTotalSeconds,
+            pomodoroRemainingSeconds = local.pomodoroRemainingSeconds,
+            pomodoroRunning = local.pomodoroRunning,
+            onDismiss = { local.showStudyToolsSheet = false },
+            onSelectDuration = { seconds ->
+                local.pomodoroRunning = false
+                local.pomodoroTotalSeconds = seconds
+                local.pomodoroRemainingSeconds = seconds
+            },
+            onToggleRunning = {
+                if (local.pomodoroRemainingSeconds <= 0) {
+                    local.pomodoroRemainingSeconds = local.pomodoroTotalSeconds
+                }
+                local.pomodoroRunning = !local.pomodoroRunning
+            },
+            onReset = {
+                local.pomodoroRunning = false
+                local.pomodoroRemainingSeconds = local.pomodoroTotalSeconds
+            },
+            onInsertFormulaPrompt = { prompt -> local.inputText = prompt }
+        )
+    }
+
+    if (local.showSubjectBoardSheet) {
         InteractiveSubjectBoardSheet(
             initialSubject = selectedSubject,
             studentGradeLevel = userProfile?.gradeLevel ?: "3° Secundaria",
-            reduceMotion = reduceMotion,
-            onDismiss = { showSubjectBoardSheet = false },
+            reduceMotion = args.reduceMotion,
+            onDismiss = { local.showSubjectBoardSheet = false },
             onExplainInChat = { subject, prompt ->
-                viewModel.selectSubject(subject)
-                viewModel.sendMessage(prompt)
+                args.viewModel.selectSubject(subject)
+                args.viewModel.sendMessage(prompt)
             }
         )
     }
 
-    selectedConceptTerm?.let { term ->
-        ModalBottomSheet(onDismissRequest = { selectedConceptTerm = null }) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 20.dp, vertical = 14.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.AutoAwesome,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.primary
-                    )
-                    Text(
-                        text = "Explorar concepto: $term",
-                        style = MaterialTheme.typography.titleLarge,
-                        fontWeight = FontWeight.Bold
-                    )
-                }
-                Text(
-                    text = "¿Cómo quieres profundizar en '$term' dentro de ${selectedSubject.displayName}?",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-                androidx.compose.material3.Button(
-                    onClick = {
-                        selectedConceptTerm = null
-                        viewModel.sendMessage(
-                            "Explícame de forma breve, clara y con un ejemplo sencillo qué es '$term' en ${selectedSubject.displayName}."
-                        )
-                    },
-                    shape = RoundedCornerShape(14.dp),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Icon(Icons.Rounded.School, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(Modifier.width(8.dp))
-                    Text("Explicar con Noviq")
-                }
-                androidx.compose.material3.OutlinedButton(
-                    onClick = {
-                        selectedConceptTerm = null
-                        onCreateDiagramFromChat(term)
-                    },
-                    shape = RoundedCornerShape(14.dp),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Icon(Icons.Rounded.Image, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(Modifier.width(8.dp))
-                    Text("Buscar esquema visual de '$term'")
-                }
-                androidx.compose.material3.OutlinedButton(
-                    onClick = {
-                        selectedConceptTerm = null
-                        onSaveConceptToFlashcards(term, selectedSubject)
-                    },
-                    shape = RoundedCornerShape(14.dp),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("save_concept_to_flashcards_button")
-                ) {
-                    Icon(Icons.Rounded.Style, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(Modifier.width(8.dp))
-                    Text("Guardar en Glosario / Fichas")
-                }
-                Spacer(modifier = Modifier.height(16.dp))
-            }
-        }
+    local.selectedConceptTerm?.let { term ->
+        ChatTutorConceptSheet(
+            term = term,
+            selectedSubject = selectedSubject,
+            onDismiss = { local.selectedConceptTerm = null },
+            onExplain = { prompt -> args.viewModel.sendMessage(prompt) },
+            onCreateDiagram = args.onCreateDiagramFromChat,
+            onSaveToFlashcards = args.onSaveConceptToFlashcards
+        )
     }
 
-    if (showUsageSheet) {
-        val activeQuotaMode = DailyUsage.modeFromEngine(assistantEngineMode.name, !viewModel.isGuestMode && deepReasoningEnabled)
+    if (local.showUsageSheet) {
+        val activeQuotaMode = DailyUsage.modeFromEngine(
+            args.assistantEngineMode.name,
+            !args.viewModel.isGuestMode && deepReasoningEnabled
+        )
         UsageStatisticsSheet(
             todayUsage = todayUsage,
             activeMode = activeQuotaMode,
-            reduceMotion = reduceMotion,
-            onDismiss = { showUsageSheet = false }
+            reduceMotion = args.reduceMotion,
+            onDismiss = { local.showUsageSheet = false }
         )
     }
 
-    guestDeepReasoningNotice?.let { notice ->
-        AlertDialog(
-            onDismissRequest = { viewModel.dismissGuestDeepReasoningNotice() },
-            icon = {
-                Icon(
-                    imageVector = Icons.Rounded.Lock,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.primary
-                )
-            },
-            title = {
-                Text(
-                    text = "Razonamiento Profundo bloqueado",
-                    fontWeight = FontWeight.Bold
-                )
-            },
-            text = {
-                Text(
-                    text = notice,
-                    style = MaterialTheme.typography.bodyMedium
-                )
-            },
-            confirmButton = {
-                Button(
-                    onClick = {
-                        viewModel.dismissGuestDeepReasoningNotice()
-                        onSignInRequested()
-                    },
-                    modifier = Modifier.testTag("guest_lock_sign_in_button")
-                ) {
-                    Text("Iniciar sesión con Google")
-                }
-            },
-            dismissButton = {
-                TextButton(
-                    onClick = { viewModel.dismissGuestDeepReasoningNotice() },
-                    modifier = Modifier.testTag("guest_lock_dismiss_button")
-                ) {
-                    Text("Seguir con 3.5 Flash Lite")
-                }
-            },
-            modifier = Modifier.testTag("guest_deep_reasoning_lock_dialog")
+    if (local.showScreenShareSheet) {
+        ChatTutorScreenShareSheet(
+            selectedSubject = selectedSubject,
+            notesText = local.screenShareNotesText,
+            onNotesChange = { local.screenShareNotesText = it },
+            onDismiss = { local.showScreenShareSheet = false },
+            onPickScreenshot = media.onPickScreenshot,
+            onCaptureCurrentView = media.onCaptureCurrentView,
+            onAttachRenderedNotes = { bmp ->
+                args.viewModel.attachImage(bmp, "Pantalla compartida")
+            }
         )
+    }
+
+    ChatTutorGuestLockDialog(
+        notice = guestDeepReasoningNotice,
+        reduceMotion = args.reduceMotion,
+        onDismiss = { args.viewModel.dismissGuestDeepReasoningNotice() },
+        onSignIn = {
+            args.viewModel.dismissGuestDeepReasoningNotice()
+            args.onSignInRequested()
+        }
+    )
+}
+
+@Composable
+private fun ChatTutorNotices(
+    assistantEngineMode: AssistantEngineMode,
+    deepReasoningEnabled: Boolean,
+    todayUsage: DailyUsage,
+    limitNotice: String?,
+    bannerError: String?,
+    canRetryLastMessage: Boolean,
+    copiedNotice: Boolean,
+    libraryNotice: String?,
+    onRetryLastMessage: () -> Unit,
+    onDismissError: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Column(modifier = modifier) {
+        val activeQuotaMode = DailyUsage.modeFromEngine(assistantEngineMode.name, deepReasoningEnabled)
+        AnimatedVisibility(
+            visible = limitNotice != null || !todayUsage.isModeAvailable(activeQuotaMode),
+            enter = fadeIn() + expandVertically(),
+            exit = fadeOut() + shrinkVertically(),
+            modifier = Modifier.padding(top = 74.dp)
+        ) {
+            Column {
+                Spacer(modifier = Modifier.height(4.dp))
+                QuotaLimitBanner(
+                    message = limitNotice ?: todayUsage.friendlyLimitMessageFor(activeQuotaMode)
+                )
+            }
+        }
+
+        AnimatedVisibility(
+            visible = bannerError != null,
+            enter = fadeIn() + expandVertically(),
+            exit = fadeOut() + shrinkVertically(),
+            modifier = Modifier.padding(
+                top = if (limitNotice != null || !todayUsage.isModeAvailable(activeQuotaMode)) 4.dp else 74.dp
+            )
+        ) {
+            Column {
+                Spacer(modifier = Modifier.height(4.dp))
+                Surface(
+                    shape = RoundedCornerShape(16.dp),
+                    color = MaterialTheme.colorScheme.errorContainer,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Text(
+                            text = bannerError.orEmpty(),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onErrorContainer,
+                            modifier = Modifier.weight(1f)
+                        )
+                        if (canRetryLastMessage) {
+                            TextButton(onClick = onRetryLastMessage) {
+                                Text(
+                                    text = "Reintentar",
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.onErrorContainer
+                                )
+                            }
+                        }
+                        IconButton(onClick = onDismissError) {
+                            Icon(
+                                imageVector = Icons.Rounded.Close,
+                                contentDescription = "Cerrar aviso",
+                                tint = MaterialTheme.colorScheme.onErrorContainer
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        AnimatedVisibility(
+            visible = copiedNotice || libraryNotice != null,
+            enter = fadeIn() + expandVertically(),
+            exit = fadeOut() + shrinkVertically(),
+            modifier = Modifier
+                .align(Alignment.CenterHorizontally)
+                .padding(top = 74.dp)
+        ) {
+            Surface(
+                shape = RoundedCornerShape(50),
+                color = MaterialTheme.colorScheme.secondaryContainer,
+                modifier = Modifier.padding(top = 6.dp)
+            ) {
+                Text(
+                    text = libraryNotice ?: "Explicación copiada al portapapeles",
+                    style = MaterialTheme.typography.labelSmall,
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp)
+                )
+            }
+        }
     }
 }
 
 @Composable
-private fun AnimatedDictateMicButton(
-    isDictating: Boolean,
-    amplitude: Float,
+private fun ChatTutorConversationArea(
+    listState: androidx.compose.foundation.lazy.LazyListState,
+    messages: List<StudyMessage>,
+    pendingUserMessage: String?,
+    streamingReply: String?,
+    isSending: Boolean,
+    dynamicWelcome: DynamicWelcomeContent,
+    selectedSubject: SubjectArea,
+    selectedMode: PedagogicalMode,
+    resolvedStudentName: String,
+    studentPhotoUrl: String?,
+    resolvedStudentGrade: String,
+    visualVariant: VisualVariant,
+    iconStyle: IconMonochromeStyle,
     reduceMotion: Boolean,
-    enabled: Boolean,
-    onClick: () -> Unit
+    inlineEditingMessageId: String?,
+    inlineEditDraft: String,
+    generatingSvgMessageIds: Set<String>,
+    newlyGeneratedSvgIds: Set<String>,
+    onInlineDraftChange: (String) -> Unit,
+    onStartInlineEdit: (String, String) -> Unit,
+    onConfirmInlineEdit: (String) -> Unit,
+    onCancelInlineEdit: () -> Unit,
+    onCopy: (String) -> Unit,
+    onSpeak: (String, String) -> Unit,
+    onSaveToLibrary: (StudyMessage) -> Unit,
+    onConceptClicked: (String) -> Unit,
+    onCreateDiagram: (String) -> Unit,
+    onSummarize: (String) -> Unit,
+    onRefreshWelcome: () -> Unit,
+    onSelectSubject: (SubjectArea) -> Unit,
+    onTopicSelected: (String) -> Unit,
+    onOpenVoiceMode: () -> Unit,
+    onOpenSubjectBoard: () -> Unit,
+    onOpenReinforcement: () -> Unit,
+    modifier: Modifier = Modifier
 ) {
-    val pulse = if (isDictating && !reduceMotion) {
-        val transition = rememberInfiniteTransition(label = "mic_dictation_pulse")
-        val value by transition.animateFloat(
-            initialValue = 0f,
-            targetValue = 1f,
-            animationSpec = infiniteRepeatable(
-                animation = tween(900, easing = FastOutSlowInEasing),
-                repeatMode = RepeatMode.Reverse
-            ),
-            label = "mic_pulse_progress"
-        )
-        value
-    } else {
-        0f
-    }
+    Box(modifier = modifier) {
+        val showEmpty = messages.isEmpty() && pendingUserMessage == null && streamingReply == null && !isSending
+        AnimatedContent(
+            targetState = showEmpty,
+            transitionSpec = {
+                if (reduceMotion) {
+                    fadeIn(tween(0)) togetherWith fadeOut(tween(0))
+                } else {
+                    fadeIn(tween(260)) togetherWith fadeOut(tween(180))
+                }
+            },
+            label = "chat_empty_transition"
+        ) { empty ->
+            if (empty) {
+                StudyWelcomeZone(
+                    dynamicWelcome = dynamicWelcome,
+                    selectedSubject = selectedSubject,
+                    studentGradeLevel = resolvedStudentGrade,
+                    visualVariant = visualVariant,
+                    iconStyle = iconStyle,
+                    reduceMotion = reduceMotion,
+                    onRefreshWelcome = onRefreshWelcome,
+                    onSelectSubject = onSelectSubject,
+                    onTopicSelected = onTopicSelected,
+                    onCreateDiagram = {
+                        val seedTopic = dynamicWelcome.suggestions.firstOrNull()
+                            ?: selectedSubject.sampleTopics.firstOrNull()
+                            ?: selectedSubject.displayName
+                        onCreateDiagram("Esquema educativo claro para secundaria sobre: $seedTopic")
+                    },
+                    onOpenVoiceMode = onOpenVoiceMode,
+                    onOpenSubjectBoard = onOpenSubjectBoard,
+                    onOpenReinforcement = onOpenReinforcement
+                )
+            } else {
+                LazyColumn(
+                    state = listState,
+                    contentPadding = PaddingValues(top = 86.dp, bottom = 36.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .progressiveEdgeMask(topFadeDp = 56.dp, bottomFadeDp = 44.dp)
+                        .testTag("chat_messages_list")
+                ) {
+                    items(messages, key = { it.id.ifBlank { it.hashCode().toString() } }) { message ->
+                        Box(modifier = if (reduceMotion) Modifier else Modifier.animateItem()) {
+                            MessageBubble(
+                                message = message,
+                                studentDisplayName = resolvedStudentName,
+                                studentPhotoUrl = studentPhotoUrl,
+                                studentGradeLevel = resolvedStudentGrade,
+                                isInlineEditing = inlineEditingMessageId == message.id,
+                                inlineDraftText = if (inlineEditingMessageId == message.id) inlineEditDraft else "",
+                                onInlineDraftChange = onInlineDraftChange,
+                                onConfirmInlineEdit = { onConfirmInlineEdit(message.id) },
+                                onCancelInlineEdit = onCancelInlineEdit,
+                                isGeneratingSvg = message.id in generatingSvgMessageIds,
+                                animateSvgReveal = message.id in newlyGeneratedSvgIds,
+                                reduceMotion = reduceMotion,
+                                onCopy = { onCopy(message.content) },
+                                onSpeak = { onSpeak(message.id, message.content) },
+                                onEdit = { onStartInlineEdit(message.id, message.content) },
+                                onSaveToLibrary = { onSaveToLibrary(message) },
+                                onConceptClicked = onConceptClicked,
+                                onCreateDiagram = {
+                                    val compactTopic = message.content
+                                        .lineSequence()
+                                        .firstOrNull { it.isNotBlank() }
+                                        ?.replace("*", "")
+                                        ?.replace("#", "")
+                                        ?.trim()
+                                        ?.take(120)
+                                        ?: selectedSubject.displayName
+                                    onCreateDiagram(
+                                        "Esquema visual educativo (${selectedSubject.displayName}): $compactTopic"
+                                    )
+                                },
+                                onSummarize = { onSummarize(message.content) }
+                            )
+                        }
+                    }
 
-    val micScale by animateFloatAsState(
-        targetValue = if (isDictating && !reduceMotion) (1.06f + amplitude * 0.14f) else 1f,
-        animationSpec = tween(140),
-        label = "mic_icon_scale"
-    )
-    val micBg by animateColorAsState(
-        targetValue = if (isDictating) {
-            MaterialTheme.colorScheme.errorContainer
-        } else {
-            Color.Transparent
+                    pendingUserMessage?.let { optimisticPrompt ->
+                        item(key = "pending_user_bubble") {
+                            CompactToExpandSendBubble(
+                                reduceMotion = reduceMotion,
+                                modifier = if (reduceMotion) Modifier else Modifier.animateItem()
+                            ) {
+                                MessageBubble(
+                                    message = StudyMessage(
+                                        id = "pending_user",
+                                        sender = MessageSender.USER.name,
+                                        content = optimisticPrompt,
+                                        pedagogicalMode = selectedMode.name
+                                    ),
+                                    studentDisplayName = resolvedStudentName,
+                                    studentPhotoUrl = studentPhotoUrl,
+                                    studentGradeLevel = resolvedStudentGrade,
+                                    reduceMotion = reduceMotion,
+                                    onCopy = {},
+                                    onSpeak = {},
+                                    onSaveToLibrary = {},
+                                    onConceptClicked = {},
+                                    onCreateDiagram = {},
+                                    onSummarize = {}
+                                )
+                            }
+                        }
+                    }
+
+                    if (streamingReply != null || isSending) {
+                        item(key = "streaming_bubble") {
+                            Box(modifier = if (reduceMotion) Modifier else Modifier.animateItem()) {
+                                StreamingTutorBubble(
+                                    text = streamingReply ?: "",
+                                    reduceMotion = reduceMotion,
+                                    onConceptClicked = onConceptClicked
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ChatTutorGuestLockDialog(
+    notice: String?,
+    reduceMotion: Boolean,
+    onDismiss: () -> Unit,
+    onSignIn: () -> Unit
+) {
+    val retainedGuestNotice = rememberRetainedValue(notice).orEmpty()
+    NoviqAnimatedDialog(
+        visible = notice != null,
+        onDismissRequest = onDismiss,
+        reduceMotion = reduceMotion,
+        icon = {
+            Icon(
+                imageVector = Icons.Rounded.Lock,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.primary
+            )
         },
-        animationSpec = tween(180),
-        label = "mic_bg_color"
-    )
-    val ringColor = MaterialTheme.colorScheme.error
-
-    Box(
-        contentAlignment = Alignment.Center,
-        modifier = Modifier.size(48.dp)
-    ) {
-        if (isDictating) {
-            Canvas(modifier = Modifier.fillMaxSize()) {
-                val r1 = (size.minDimension / 2f) * (0.72f + pulse * 0.18f + amplitude * 0.10f)
-                val r2 = (size.minDimension / 2f) * (0.86f + pulse * 0.12f)
-                drawCircle(
-                    color = ringColor.copy(alpha = 0.24f + amplitude * 0.20f),
-                    radius = r1
-                )
-                drawCircle(
-                    color = ringColor.copy(alpha = 0.48f - pulse * 0.25f),
-                    radius = r2,
-                    style = Stroke(width = 2.dp.toPx())
-                )
-            }
-        }
-
-        Surface(
-            shape = CircleShape,
-            color = micBg,
-            modifier = Modifier
-                .size(44.dp)
-                .scale(micScale)
-        ) {
-            IconButton(
-                onClick = onClick,
-                enabled = enabled,
-                modifier = Modifier
-                    .minimumInteractiveComponentSize()
-                    .testTag("dictate_input_button")
+        title = {
+            Text(
+                text = "Razonamiento Profundo bloqueado",
+                fontWeight = FontWeight.Bold
+            )
+        },
+        text = {
+            Text(
+                text = retainedGuestNotice,
+                style = MaterialTheme.typography.bodyMedium
+            )
+        },
+        confirmButton = {
+            Button(
+                onClick = onSignIn,
+                modifier = Modifier.testTag("guest_lock_sign_in_button")
             ) {
-                Icon(
-                    imageVector = if (isDictating) Icons.Rounded.Stop else Icons.Rounded.Mic,
-                    contentDescription = if (isDictating) "Detener dictado" else "Dictar duda por voz",
-                    tint = if (isDictating) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant
-                )
+                Text("Iniciar sesión con Google")
             }
-        }
-    }
+        },
+        dismissButton = {
+            TextButton(
+                onClick = onDismiss,
+                modifier = Modifier.testTag("guest_lock_dismiss_button")
+            ) {
+                Text("Seguir con modo Rápido")
+            }
+        },
+        modifier = Modifier.testTag("guest_deep_reasoning_lock_dialog")
+    )
 }
 
-private enum class SendButtonVisualState {
-    IDLE,
-    READY,
-    SENDING
-}
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun StudyWelcomeZone(
     dynamicWelcome: DynamicWelcomeContent,
     selectedSubject: SubjectArea,
+    studentGradeLevel: String = "3° Secundaria",
     visualVariant: VisualVariant,
     iconStyle: IconMonochromeStyle,
     reduceMotion: Boolean,
@@ -2060,26 +1510,6 @@ private fun StudyWelcomeZone(
     @Suppress("UNUSED_PARAMETER") onOpenReinforcement: () -> Unit = {}
 ) {
     val haptics = LocalNoviqHaptics.current
-    val welcomeSubjectScroll = rememberScrollState()
-    var isMarqueePaused by remember { mutableStateOf(false) }
-
-    LaunchedEffect(welcomeSubjectScroll.maxValue, reduceMotion, isMarqueePaused) {
-        if (reduceMotion || isMarqueePaused || welcomeSubjectScroll.maxValue <= 8) return@LaunchedEffect
-        var forward = true
-        while (true) {
-            if (welcomeSubjectScroll.isScrollInProgress) {
-                kotlinx.coroutines.delay(900L)
-                continue
-            }
-            kotlinx.coroutines.delay(1450L)
-            val target = if (forward) welcomeSubjectScroll.maxValue else 0
-            welcomeSubjectScroll.animateScrollTo(
-                value = target,
-                animationSpec = tween(durationMillis = 3600, easing = FastOutSlowInEasing)
-            )
-            forward = !forward
-        }
-    }
 
     var showWelcomeLogo by remember { mutableStateOf(reduceMotion) }
     var showWelcomeText by remember { mutableStateOf(reduceMotion) }
@@ -2102,9 +1532,9 @@ private fun StudyWelcomeZone(
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .progressiveEdgeMask(topFadeDp = 24.dp, bottomFadeDp = 16.dp)
+            .progressiveEdgeMask(topFadeDp = 30.dp, bottomFadeDp = 24.dp)
             .verticalScroll(rememberScrollState())
-            .padding(top = 74.dp, bottom = 14.dp),
+            .padding(top = 80.dp, bottom = 20.dp),
         verticalArrangement = Arrangement.Center,
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
@@ -2119,8 +1549,8 @@ private fun StudyWelcomeZone(
                 variant = visualVariant,
                 iconStyle = iconStyle,
                 reduceMotion = reduceMotion,
-                size = 74.dp,
-                cornerRadius = 22.dp
+                size = 76.dp,
+                cornerRadius = 26.dp
             )
         }
 
@@ -2150,21 +1580,23 @@ private fun StudyWelcomeZone(
                         .fillMaxWidth()
                         .padding(horizontal = 20.dp)
                 ) {
-                    Text(
+                    LyricRevealText(
                         text = welcome.greeting,
                         style = MaterialTheme.typography.headlineMedium,
                         fontWeight = FontWeight.ExtraBold,
                         color = MaterialTheme.colorScheme.onBackground,
-                        textAlign = TextAlign.Center
+                        textAlign = TextAlign.Center,
+                        delayMillis = 0
                     )
                     Spacer(modifier = Modifier.height(6.dp))
-                    Text(
+                    LyricRevealText(
                         text = welcome.subtitle,
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         textAlign = TextAlign.Center,
                         maxLines = 2,
-                        overflow = TextOverflow.Ellipsis
+                        overflow = TextOverflow.Ellipsis,
+                        delayMillis = 120
                     )
                 }
             }
@@ -2172,6 +1604,7 @@ private fun StudyWelcomeZone(
 
         Spacer(modifier = Modifier.height(22.dp))
 
+        // Expandable circular icon subject selector filtered by Peruvian curriculum grade
         AnimatedVisibility(
             visible = showWelcomeSubjects,
             enter = fadeIn(tween(320)) + slideInVertically(
@@ -2179,46 +1612,183 @@ private fun StudyWelcomeZone(
                 animationSpec = spring(dampingRatio = 0.80f, stiffness = Spring.StiffnessMediumLow)
             )
         ) {
-            HorizontalScrollFadeRow(
-                scrollState = welcomeSubjectScroll,
-                modifier = Modifier.fillMaxWidth()
+            val availableSubjects = remember(studentGradeLevel) {
+                SubjectArea.availableForGrade(studentGradeLevel)
+            }
+            val isDarkCard = LocalIsDarkTheme.current
+            val glassEnabled = LocalLiquidGlassConfig.current.enabled
+
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .widthIn(max = 520.dp)
+                    .padding(horizontal = 12.dp)
             ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .horizontalScroll(welcomeSubjectScroll)
-                        .padding(horizontal = 16.dp),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterHorizontally)
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterHorizontally),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                    modifier = Modifier.fillMaxWidth()
                 ) {
-                    SubjectArea.entries.forEach { subject ->
+                    availableSubjects.forEach { subject ->
                         val selected = selectedSubject == subject
-                        val pillScale by animateFloatAsState(
-                            targetValue = if (selected && !reduceMotion) 1.06f else 1f,
-                            animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy),
-                            label = "welcome_subject_scale"
+                        val icon = when (subject) {
+                            SubjectArea.MATEMATICA -> Icons.Rounded.Calculate
+                            SubjectArea.BIOLOGIA -> Icons.Rounded.Biotech
+                            SubjectArea.QUIMICA -> Icons.Rounded.Science
+                            SubjectArea.FISICA -> Icons.Rounded.Bolt
+                            SubjectArea.COMUNICACION -> Icons.AutoMirrored.Rounded.MenuBook
+                        }
+                        val cardColor by animateColorAsState(
+                            targetValue = when {
+                                glassEnabled && selected && isDarkCard -> Color(0xFF1D66E8).copy(alpha = 0.42f)
+                                glassEnabled && selected -> Color(0xFFD8E8FF).copy(alpha = 0.90f)
+                                glassEnabled && isDarkCard -> Color.White.copy(alpha = 0.12f)
+                                glassEnabled -> Color.White.copy(alpha = 0.68f)
+                                selected -> MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.94f)
+                                else -> MaterialTheme.colorScheme.surface
+                            },
+                            animationSpec = if (reduceMotion) tween(0) else tween(260),
+                            label = "subject_card_bg_${subject.name}"
                         )
-                        FilterChip(
-                            selected = selected,
-                            onClick = {
-                                haptics.tap()
-                                isMarqueePaused = true
-                                onSelectSubject(subject)
+                        val borderColor by animateColorAsState(
+                            targetValue = when {
+                                glassEnabled && selected && isDarkCard -> Color(0xFF7DD3FC).copy(alpha = 0.80f)
+                                glassEnabled && selected -> MaterialTheme.colorScheme.primary.copy(alpha = 0.78f)
+                                glassEnabled && isDarkCard -> Color.White.copy(alpha = 0.24f)
+                                glassEnabled -> Color.White.copy(alpha = 0.90f)
+                                selected -> MaterialTheme.colorScheme.primary.copy(alpha = 0.72f)
+                                else -> MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.70f)
                             },
-                            label = {
-                                Text(
-                                    text = subject.displayName,
-                                    style = MaterialTheme.typography.labelLarge,
-                                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                                    maxLines = 1,
-                                    softWrap = false
-                                )
+                            animationSpec = if (reduceMotion) tween(0) else tween(260),
+                            label = "subject_card_border_${subject.name}"
+                        )
+                        val iconBg by animateColorAsState(
+                            targetValue = when {
+                                glassEnabled && selected && isDarkCard -> Color(0xFF7DD3FC).copy(alpha = 0.92f)
+                                glassEnabled && selected -> MaterialTheme.colorScheme.primary
+                                glassEnabled && isDarkCard -> Color(0xFF1D66E8).copy(alpha = 0.34f)
+                                glassEnabled -> Color(0xFFDBEAFE).copy(alpha = 0.90f)
+                                selected -> MaterialTheme.colorScheme.primary
+                                else -> MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.65f)
                             },
+                            animationSpec = if (reduceMotion) tween(0) else tween(260),
+                            label = "subject_icon_bg_${subject.name}"
+                        )
+                        val iconTint by animateColorAsState(
+                            targetValue = when {
+                                glassEnabled && selected && isDarkCard -> Color(0xFF041028)
+                                glassEnabled && selected -> Color.White
+                                glassEnabled && isDarkCard -> Color(0xFF93E5FF)
+                                glassEnabled -> MaterialTheme.colorScheme.primary
+                                selected -> MaterialTheme.colorScheme.onPrimary
+                                else -> MaterialTheme.colorScheme.primary
+                            },
+                            animationSpec = if (reduceMotion) tween(0) else tween(260),
+                            label = "subject_icon_tint_${subject.name}"
+                        )
+                        val chipScale by animateFloatAsState(
+                            targetValue = if (selected && !reduceMotion) 1.04f else 1f,
+                            animationSpec = spring(dampingRatio = 0.74f, stiffness = 340f),
+                            label = "subject_chip_scale_${subject.name}"
+                        )
+
+                        Surface(
+                            shape = CircleShape,
+                            color = cardColor,
+                            border = BorderStroke(if (selected) 1.5.dp else 1.dp, borderColor),
+                            tonalElevation = if (glassEnabled) 0.dp else if (selected) 3.dp else 1.dp,
+                            shadowElevation = 0.dp,
                             modifier = Modifier
-                                .scale(pillScale)
+                                .height(50.dp)
+                                .graphicsLayer {
+                                    scaleX = chipScale
+                                    scaleY = chipScale
+                                }
+                                .animateContentSize(
+                                    animationSpec = if (reduceMotion) tween(0) else spring(
+                                        dampingRatio = 0.78f,
+                                        stiffness = 340f
+                                    )
+                                )
+                                .clip(CircleShape)
+                                .minimumInteractiveComponentSize()
+                                .noviqTactileClickable(
+                                    reduceMotion = reduceMotion,
+                                    pressedScale = 0.94f,
+                                    onClick = {
+                                        haptics.tap()
+                                        onSelectSubject(subject)
+                                    }
+                                )
                                 .testTag("subject_chip_${subject.name.lowercase()}")
-                        )
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .then(
+                                        if (selected) {
+                                            Modifier.padding(start = 6.dp, end = 16.dp)
+                                        } else {
+                                            Modifier.width(50.dp)
+                                        }
+                                    ),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.Center
+                            ) {
+                                Surface(
+                                    shape = CircleShape,
+                                    color = iconBg,
+                                    modifier = Modifier.size(38.dp)
+                                ) {
+                                    Box(contentAlignment = Alignment.Center) {
+                                        Icon(
+                                            imageVector = icon,
+                                            contentDescription = subject.displayName,
+                                            tint = iconTint,
+                                            modifier = Modifier.size(20.dp)
+                                        )
+                                    }
+                                }
+                                AnimatedVisibility(
+                                    visible = selected,
+                                    enter = if (reduceMotion) fadeIn(tween(0)) else (
+                                        fadeIn(tween(200)) + expandHorizontally(
+                                            animationSpec = spring(dampingRatio = 0.82f, stiffness = 340f)
+                                        )
+                                    ),
+                                    exit = if (reduceMotion) fadeOut(tween(0)) else (
+                                        fadeOut(tween(120)) + shrinkHorizontally(
+                                            animationSpec = tween(140)
+                                        )
+                                    )
+                                ) {
+                                    Text(
+                                        text = subject.shortName,
+                                        style = MaterialTheme.typography.labelLarge,
+                                        fontWeight = FontWeight.Bold,
+                                        color = when {
+                                            glassEnabled && isDarkCard -> Color.White
+                                            glassEnabled -> Color(0xFF0A162E)
+                                            else -> MaterialTheme.colorScheme.onPrimaryContainer
+                                        },
+                                        maxLines = 1,
+                                        softWrap = false,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.padding(start = 8.dp)
+                                    )
+                                }
+                            }
+                        }
                     }
                 }
+                Text(
+                    text = "${selectedSubject.displayName} · $studentGradeLevel",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.82f),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
             }
         }
     }
@@ -2227,14 +1797,30 @@ private fun StudyWelcomeZone(
 @Composable
 private fun MessageBubble(
     message: StudyMessage,
+    studentDisplayName: String = "Estudiante",
+    studentPhotoUrl: String? = null,
+    studentGradeLevel: String = "3° Secundaria",
+    isInlineEditing: Boolean = false,
+    inlineDraftText: String = "",
+    onInlineDraftChange: (String) -> Unit = {},
+    onConfirmInlineEdit: () -> Unit = {},
+    onCancelInlineEdit: () -> Unit = {},
+    isGeneratingSvg: Boolean = false,
+    animateSvgReveal: Boolean = false,
+    reduceMotion: Boolean = false,
     onCopy: () -> Unit,
     onSpeak: () -> Unit,
+    onEdit: () -> Unit = {},
     onSaveToLibrary: () -> Unit,
     onConceptClicked: (String) -> Unit,
     onCreateDiagram: () -> Unit,
     onSummarize: () -> Unit = {}
 ) {
     val isUser = MessageSender.fromRaw(message.sender) == MessageSender.USER
+    val isUni = AcademicTrack.isUniAdmission(studentGradeLevel)
+    val shortStudentName = studentDisplayName.trim().substringBefore(" ").ifBlank { "Estudiante" }
+    val gradeBadge = AcademicTrack.compactBadgeLabel(studentGradeLevel)
+
     Row(
         modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = if (isUser) Arrangement.End else Arrangement.Start
@@ -2255,29 +1841,135 @@ private fun MessageBubble(
             elevation = if (isUser) 1.dp else 3.dp,
             showTexture = !isUser,
             modifier = Modifier
-                .widthIn(max = 580.dp)
+                .then(
+                    if (isUser) {
+                        Modifier
+                            .widthIn(min = 104.dp, max = if (isInlineEditing) 340.dp else 296.dp)
+                            .testTag("user_bubble_${message.id}")
+                    } else {
+                        Modifier.widthIn(max = 580.dp)
+                    }
+                )
                 .animateContentSize()
         ) {
             Column(
-                modifier = Modifier.padding(14.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
+                modifier = Modifier.padding(horizontal = if (isUser) 12.dp else 14.dp, vertical = if (isUser) 10.dp else 14.dp),
+                verticalArrangement = Arrangement.spacedBy(if (isUser) 6.dp else 8.dp)
             ) {
                 Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
+                    modifier = if (isUser) Modifier else Modifier.fillMaxWidth(),
+                    horizontalArrangement = if (isUser) Arrangement.spacedBy(8.dp) else Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text(
-                        text = if (isUser) "Tú" else "Noviq · ${PedagogicalMode.fromRaw(message.pedagogicalMode).label}",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = if (isUser) {
-                            MaterialTheme.colorScheme.onPrimaryContainer
-                        } else {
-                            MaterialTheme.colorScheme.primary
-                        },
-                        fontWeight = FontWeight.Bold
-                    )
-                    if (!isUser) {
+                    if (isUser) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            modifier = Modifier.weight(1f, fill = false)
+                        ) {
+                            Surface(
+                                shape = CircleShape,
+                                color = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(22.dp)
+                            ) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    Text(
+                                        text = shortStudentName.take(1).uppercase(),
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontWeight = FontWeight.Bold,
+                                        color = MaterialTheme.colorScheme.onPrimary
+                                    )
+                                    if (!studentPhotoUrl.isNullOrBlank()) {
+                                        AsyncImage(
+                                            model = studentPhotoUrl,
+                                            contentDescription = "Foto de $shortStudentName",
+                                            contentScale = ContentScale.Crop,
+                                            modifier = Modifier
+                                                .fillMaxSize()
+                                                .clip(CircleShape)
+                                        )
+                                    }
+                                }
+                            }
+                            Text(
+                                text = shortStudentName,
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Surface(
+                                shape = RoundedCornerShape(50),
+                                color = MaterialTheme.colorScheme.surface.copy(alpha = 0.55f)
+                            ) {
+                                Text(
+                                    text = gradeBadge,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                    maxLines = 1,
+                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp)
+                                )
+                            }
+                        }
+                    } else {
+                        val tutorTitlePrefix = if (isUni) "Catedrático" else "Noviq"
+                        Text(
+                            text = "$tutorTitlePrefix · ${PedagogicalMode.fromRaw(message.pedagogicalMode).label}",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.primary,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+
+                    if (isUser && message.id != "pending_user" && !isInlineEditing) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(0.dp)
+                        ) {
+                            if (message.isEdited) {
+                                Surface(
+                                    shape = RoundedCornerShape(50),
+                                    color = MaterialTheme.colorScheme.surface.copy(alpha = 0.55f),
+                                    modifier = Modifier.padding(end = 2.dp)
+                                ) {
+                                    Text(
+                                        text = "Editado",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.85f),
+                                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
+                                    )
+                                }
+                            }
+                            IconButton(
+                                onClick = onCopy,
+                                modifier = Modifier
+                                    .minimumInteractiveComponentSize()
+                                    .testTag("copy_user_message_${message.id}")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.ContentCopy,
+                                    contentDescription = "Copiar mensaje",
+                                    modifier = Modifier.size(16.dp),
+                                    tint = MaterialTheme.colorScheme.onPrimaryContainer
+                                )
+                            }
+                            IconButton(
+                                onClick = onEdit,
+                                modifier = Modifier
+                                    .minimumInteractiveComponentSize()
+                                    .testTag("edit_user_message_${message.id}")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Edit,
+                                    contentDescription = "Editar mensaje",
+                                    modifier = Modifier.size(16.dp),
+                                    tint = MaterialTheme.colorScheme.onPrimaryContainer
+                                )
+                            }
+                        }
+                    } else if (!isUser) {
                         Row(horizontalArrangement = Arrangement.spacedBy(0.dp)) {
                             IconButton(
                                 onClick = onSaveToLibrary,
@@ -2330,12 +2022,77 @@ private fun MessageBubble(
                 }
 
                 if (isUser) {
-                    Text(
-                        text = message.content,
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onPrimaryContainer
-                    )
+                    if (isInlineEditing) {
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            OutlinedTextField(
+                                value = inlineDraftText,
+                                onValueChange = onInlineDraftChange,
+                                minLines = 1,
+                                maxLines = 6,
+                                shape = RoundedCornerShape(16.dp),
+                                colors = OutlinedTextFieldDefaults.colors(
+                                    focusedContainerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.86f),
+                                    unfocusedContainerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.72f)
+                                ),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("inline_edit_field_${message.id}")
+                            )
+                            Text(
+                                text = "Si solo corriges ortografía sin cambiar la pregunta, no consume cupo.",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.82f)
+                            )
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.End,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                TextButton(
+                                    onClick = onCancelInlineEdit,
+                                    modifier = Modifier
+                                        .minimumInteractiveComponentSize()
+                                        .testTag("cancel_inline_edit_${message.id}")
+                                ) {
+                                    Text("Cancelar", color = MaterialTheme.colorScheme.onPrimaryContainer)
+                                }
+                                Spacer(Modifier.width(4.dp))
+                                Button(
+                                    onClick = onConfirmInlineEdit,
+                                    enabled = inlineDraftText.isNotBlank(),
+                                    shape = RoundedCornerShape(50),
+                                    modifier = Modifier
+                                        .minimumInteractiveComponentSize()
+                                        .testTag("confirm_inline_edit_${message.id}")
+                                ) {
+                                    Text("Guardar")
+                                }
+                            }
+                        }
+                    } else {
+                        Text(
+                            text = message.content,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onPrimaryContainer
+                        )
+                    }
                 } else {
+                    if (message.visualGuideSvg.isNotBlank()) {
+                        SvgDiagramCard(
+                            svgMarkup = message.visualGuideSvg,
+                            caption = message.visualGuideCaption.ifBlank { "Esquema SVG educativo" },
+                            animateReveal = animateSvgReveal,
+                            reduceMotion = reduceMotion
+                        )
+                    } else if (isGeneratingSvg) {
+                        SvgGeneratingBanner(reduceMotion = reduceMotion)
+                    } else if (message.visualGuidePath.isNotBlank()) {
+                        VisualExplanationCard(
+                            imagePath = message.visualGuidePath,
+                            caption = message.visualGuideCaption.ifBlank { "Guía visual educativa" }
+                        )
+                    }
+
                     StudyRichText(
                         markdown = message.content,
                         textColor = MaterialTheme.colorScheme.onSurface,
@@ -2391,48 +2148,321 @@ private fun MessageBubble(
 }
 
 @Composable
+private fun VisualExplanationCard(
+    imagePath: String,
+    caption: String
+) {
+    val bitmap by produceState<Bitmap?>(initialValue = null, key1 = imagePath) {
+        value = withContext(Dispatchers.IO) {
+            runCatching { BitmapFactory.decodeFile(imagePath) }.getOrNull()
+        }
+    }
+    var showFullPreview by remember { mutableStateOf(false) }
+
+    bitmap?.let { bmp ->
+        Surface(
+            shape = RoundedCornerShape(18.dp),
+            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.25f)),
+            modifier = Modifier
+                .fillMaxWidth()
+                .clickable { showFullPreview = true }
+                .testTag("visual_guide_image_card")
+        ) {
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Image(
+                    bitmap = bmp.asImageBitmap(),
+                    contentDescription = caption,
+                    contentScale = ContentScale.FillWidth,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(max = 280.dp)
+                        .clip(RoundedCornerShape(topStart = 18.dp, topEnd = 18.dp))
+                )
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 12.dp, vertical = 6.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = caption,
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.primary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f)
+                    )
+                    Text(
+                        text = "Toca para ampliar",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+        }
+
+        NoviqAnimatedOverlayDialog(
+            visible = showFullPreview,
+            onDismissRequest = { showFullPreview = false }
+        ) { transitionState ->
+            val glassEnabled = LocalLiquidGlassConfig.current.enabled
+            val isDark = LocalIsDarkTheme.current
+            AnimatedVisibility(
+                visibleState = transitionState,
+                enter = fadeIn(tween(240, easing = ExpressiveMotion.EmphasizedDecelerate)) +
+                    scaleIn(initialScale = 0.90f, animationSpec = tween(260, easing = ExpressiveMotion.EmphasizedDecelerate)),
+                exit = fadeOut(tween(180, easing = ExpressiveMotion.EmphasizedAccelerate)) +
+                    scaleOut(targetScale = 0.92f, animationSpec = tween(180, easing = ExpressiveMotion.EmphasizedAccelerate)),
+                modifier = Modifier
+                    .statusBarsPadding()
+                    .navigationBarsPadding()
+                    .padding(20.dp)
+            ) {
+                SoftReliefSurface(
+                    shape = RoundedCornerShape(26.dp),
+                    containerColor = when {
+                        glassEnabled && isDark -> Color(0xFF0A1833).copy(alpha = 0.92f)
+                        glassEnabled -> Color(0xFFF5F9FF).copy(alpha = 0.96f)
+                        else -> MaterialTheme.colorScheme.surfaceContainerHigh
+                    }
+                ) {
+                    Column(modifier = Modifier.padding(14.dp)) {
+                        Image(
+                            bitmap = bmp.asImageBitmap(),
+                            contentDescription = caption,
+                            contentScale = ContentScale.Fit,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(max = 520.dp)
+                                .clip(RoundedCornerShape(18.dp))
+                        )
+                        Spacer(Modifier.height(10.dp))
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = caption,
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.weight(1f)
+                            )
+                            TextButton(onClick = { showFullPreview = false }) {
+                                Text("Cerrar")
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun CompactToExpandSendBubble(
+    reduceMotion: Boolean,
+    modifier: Modifier = Modifier,
+    content: @Composable () -> Unit
+) {
+    var expanded by remember(reduceMotion) { mutableStateOf(reduceMotion) }
+    LaunchedEffect(reduceMotion) {
+        if (!reduceMotion) expanded = true
+    }
+    if (reduceMotion) {
+        Box(modifier = modifier) { content() }
+    } else {
+        AnimatedVisibility(
+            visible = expanded,
+            enter = fadeIn(tween(190, easing = ExpressiveMotion.EmphasizedDecelerate)) +
+                scaleIn(
+                    initialScale = 0.68f,
+                    transformOrigin = TransformOrigin(0.95f, 0.92f),
+                    animationSpec = spring(dampingRatio = 0.72f, stiffness = 560f)
+                ) +
+                expandVertically(
+                    expandFrom = Alignment.Bottom,
+                    animationSpec = spring(dampingRatio = 0.80f, stiffness = 520f)
+                ),
+            modifier = modifier
+        ) {
+            content()
+        }
+    }
+}
+
+@Composable
 private fun StreamingTutorBubble(
     text: String,
     reduceMotion: Boolean,
     onConceptClicked: (String) -> Unit
 ) {
+    val hasStreamContent = text.isNotBlank() && text != "Pensando para guiarte paso a paso…"
+    val primary = MaterialTheme.colorScheme.primary
+    val tertiary = MaterialTheme.colorScheme.tertiary
+
+    val wavePhase = if (reduceMotion) {
+        0.5f
+    } else {
+        val inf = rememberInfiniteTransition(label = "stream_wave_dot")
+        val p by inf.animateFloat(
+            initialValue = 0f,
+            targetValue = 1f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(1050, easing = FastOutSlowInEasing),
+                repeatMode = RepeatMode.Reverse
+            ),
+            label = "wave_dot_phase"
+        )
+        p
+    }
+
+    // Morph sound-wave ripples into a focused luminous dot before expanding to full answer
     Row(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier
+            .fillMaxWidth()
+            .animateContentSize(
+                animationSpec = if (reduceMotion) {
+                    tween(0)
+                } else {
+                    spring(dampingRatio = 0.78f, stiffness = 360f)
+                }
+            ),
         horizontalArrangement = Arrangement.Start
     ) {
-        SoftReliefSurface(
-            shape = RoundedCornerShape(topStart = 22.dp, topEnd = 22.dp, bottomEnd = 22.dp, bottomStart = 6.dp),
-            elevation = 3.dp,
-            modifier = Modifier
-                .widthIn(max = 580.dp)
-                .animateContentSize()
-        ) {
-            Column(
-                modifier = Modifier.padding(14.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    WaterDropRippleIndicator(
-                        isActive = true,
-                        reduceMotion = reduceMotion,
-                        size = 32.dp
-                    )
-                    Text(
-                        text = "Noviq está razonando…",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.primary,
-                        fontWeight = FontWeight.SemiBold
-                    )
+        AnimatedContent(
+            targetState = hasStreamContent,
+            transitionSpec = {
+                if (reduceMotion) {
+                    fadeIn(tween(0)) togetherWith fadeOut(tween(0))
+                } else {
+                    (scaleIn(
+                        initialScale = 0.14f,
+                        transformOrigin = TransformOrigin(0.06f, 0.25f),
+                        animationSpec = spring(dampingRatio = 0.74f, stiffness = 340f)
+                    ) + fadeIn(tween(260, easing = ExpressiveMotion.EmphasizedDecelerate))) togetherWith
+                        (scaleOut(
+                            targetScale = 0.22f,
+                            transformOrigin = TransformOrigin(0.2f, 0.5f),
+                            animationSpec = tween(160)
+                        ) + fadeOut(tween(150)))
                 }
-                StudyRichText(
-                    markdown = text,
-                    textColor = MaterialTheme.colorScheme.onSurface,
-                    accentColor = MaterialTheme.colorScheme.primary,
-                    onConceptClicked = onConceptClicked
-                )
+            },
+            label = "stream_wave_to_expand"
+        ) { expanded ->
+            if (!expanded) {
+                SoftReliefSurface(
+                    shape = CircleShape,
+                    elevation = 2.dp,
+                    modifier = Modifier.padding(vertical = 2.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Box(
+                            modifier = Modifier.size(34.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            WaterDropRippleIndicator(
+                                isActive = true,
+                                reduceMotion = reduceMotion,
+                                size = 34.dp
+                            )
+                            // Central luminous dot that the waves converge into before expanding
+                            Canvas(modifier = Modifier.size(14.dp)) {
+                                val dotScale = if (reduceMotion) 1f else 0.72f + 0.52f * wavePhase
+                                drawCircle(
+                                    brush = Brush.radialGradient(
+                                        colors = listOf(
+                                            primary,
+                                            tertiary.copy(alpha = 0.65f),
+                                            Color.Transparent
+                                        )
+                                    ),
+                                    radius = size.minDimension * 0.5f * dotScale
+                                )
+                            }
+                        }
+                        // Soft rhythmic sound-wave bars shrinking gracefully toward the dot pulse
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(3.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            val heights = listOf(0.45f, 0.9f, 0.65f, 1.0f, 0.5f)
+                            heights.forEachIndexed { idx, base ->
+                                val phaseOffset = kotlin.math.sin(wavePhase * Math.PI + idx * 0.75).toFloat()
+                                val barH = (6f + (10f * base) * (0.45f + 0.55f * kotlin.math.abs(phaseOffset))).dp
+                                Box(
+                                    modifier = Modifier
+                                        .width(3.dp)
+                                        .height(barH)
+                                        .clip(CircleShape)
+                                        .background(
+                                            if (idx % 2 == 0) primary else tertiary.copy(alpha = 0.85f)
+                                        )
+                                )
+                            }
+                        }
+                        Text(
+                            text = "Pensando…",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.primary,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
+                }
+            } else {
+                SoftReliefSurface(
+                    shape = RoundedCornerShape(topStart = 8.dp, topEnd = 26.dp, bottomEnd = 26.dp, bottomStart = 26.dp),
+                    elevation = 3.dp,
+                    modifier = Modifier
+                        .widthIn(max = 580.dp)
+                        .animateContentSize(
+                            animationSpec = if (reduceMotion) {
+                                tween(0)
+                            } else {
+                                spring(dampingRatio = 0.82f, stiffness = 380f)
+                            }
+                        )
+                ) {
+                    Column(
+                        modifier = Modifier.padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Box(
+                                modifier = Modifier.size(22.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                WaterDropRippleIndicator(
+                                    isActive = true,
+                                    reduceMotion = reduceMotion,
+                                    size = 22.dp
+                                )
+                            }
+                            Text(
+                                text = "Noviq está escribiendo…",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.primary,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                        }
+                        StudyRichText(
+                            markdown = text,
+                            textColor = MaterialTheme.colorScheme.onSurface,
+                            accentColor = MaterialTheme.colorScheme.primary,
+                            onConceptClicked = onConceptClicked
+                        )
+                    }
+                }
             }
         }
     }
@@ -2453,3 +2483,30 @@ private fun decodeUriToBitmap(context: Context, uri: Uri): Bitmap? {
         null
     }
 }
+
+private fun resolveChatDocumentDisplayName(context: Context, uri: Uri): String {
+    return runCatching {
+        context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { cursor ->
+            if (cursor.moveToFirst()) {
+                val idx = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+                if (idx >= 0) cursor.getString(idx) else null
+            } else null
+        }
+    }.getOrNull()?.takeIf { it.isNotBlank() } ?: uri.lastPathSegment.orEmpty().ifBlank { "Archivo compartido" }
+}
+
+private fun readChatDocumentSnippet(context: Context, uri: Uri): String {
+    return runCatching {
+        context.contentResolver.openInputStream(uri)?.use { stream ->
+            val bytes = stream.readNBytes(2048)
+            val decoded = String(bytes, Charsets.UTF_8)
+            val printable = decoded.count { it.isLetterOrDigit() || it.isWhitespace() || it in ".,;:+-=()/*" }
+            if (decoded.isNotEmpty() && printable.toFloat() / decoded.length.toFloat() > 0.72f) {
+                decoded.trim().take(1200)
+            } else {
+                ""
+            }
+        }.orEmpty()
+    }.getOrDefault("")
+}
+

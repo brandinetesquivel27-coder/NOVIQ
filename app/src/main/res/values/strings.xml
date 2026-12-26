@@ -6,7 +6,7 @@
 
     <!-- Auth -->
     <string name="welcome_headline">Bienvenido a NOVIQ</string>
-    <string name="auth_title">Bienvenido a Noviq, tu tutor personal para apoyarte en tus estudios. Inicia sesión o crea una cuenta para comenzar</string>
+    <string name="auth_title">Tu tutor educativo personal de secundaria paso a paso. Inicia sesión o configura tu espacio para comenzar.</string>
     <string name="auth_subtitle">Tu cuenta de Google guarda tus conversaciones, biblioteca y mantiene independiente tu cupo diario.</string>
     <string name="sign_in_google">Iniciar sesión o crear cuenta con Google</string>
     <string name="enter_study_space">Acceder al espacio de estudio</string>
@@ -20,7 +20,8 @@
 
     <!-- Subjects -->
     <string name="subject_math">Matemática</string>
-    <string name="subject_science">Ciencia y Tecnología</string>
+    <string name="subject_biology">Biología</string>
+    <string name="subject_chemistry">Química</string>
     <string name="subject_physics">Física</string>
     <string name="subject_communication">Comunicación</string>
 

@@ -47,6 +47,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.core.haptics.LocalNoviqHaptics
 import com.example.data.model.SubjectArea
 import com.example.ui.components.ExpressiveFloatingPillBar
+import com.example.ui.components.ExpressiveMotion
 import com.example.ui.components.NoviqHighlightedTitle
 import com.example.ui.components.ProgressiveBlurScrim
 import com.example.ui.components.progressiveEdgeMask
@@ -112,7 +113,7 @@ fun StudentStudyToolsScreen(
             ExpressiveFloatingPillBar(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(top = 6.dp, bottom = 10.dp)
+                    .padding(top = 6.dp, bottom = 12.dp)
             ) {
                 Row(
                     modifier = Modifier
@@ -146,6 +147,7 @@ fun StudentStudyToolsScreen(
             SingleChoiceSegmentedButtonRow(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .padding(bottom = 2.dp)
                     .testTag("student_tools_segmented_bar")
             ) {
                 StudentToolsTab.entries.forEachIndexed { index, tab ->
@@ -175,7 +177,7 @@ fun StudentStudyToolsScreen(
                 visible = statusNotice != null,
                 enter = fadeIn() + expandVertically(),
                 exit = fadeOut() + shrinkVertically(),
-                modifier = Modifier.padding(top = 8.dp)
+                modifier = Modifier.padding(top = 10.dp)
             ) {
                 Surface(
                     shape = RoundedCornerShape(14.dp),
@@ -212,19 +214,16 @@ fun StudentStudyToolsScreen(
                 }
             }
 
-            Spacer(modifier = Modifier.height(10.dp))
+            Spacer(modifier = Modifier.height(12.dp))
 
             AnimatedContent(
                 targetState = selectedTab,
                 transitionSpec = {
-                    if (reduceMotion) {
-                        fadeIn(tween(0)) togetherWith fadeOut(tween(0))
-                    } else {
-                        (fadeIn(tween(240)) + scaleIn(
-                            initialScale = 0.98f,
-                            animationSpec = spring(stiffness = Spring.StiffnessMediumLow)
-                        )) togetherWith fadeOut(tween(150))
-                    }
+                    val forward = targetState.ordinal >= initialState.ordinal
+                    ExpressiveMotion.sharedAxisHorizontal<StudentToolsTab>(
+                        forward = forward,
+                        reduceMotion = reduceMotion
+                    )
                 },
                 label = "student_tools_tab_transition",
                 modifier = Modifier

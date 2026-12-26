@@ -358,3 +358,37 @@ fun paletteForVariant(variant: VisualVariant): VariantPalette = when (variant) {
     VisualVariant.MINIMAL_GRAPHITE -> MinimalGraphitePalette
     VisualVariant.SOFT_AURORA -> SoftAuroraPalette
 }
+
+data class VariantSwatchColors(
+    val background: Color,
+    val primary: Color,
+    val secondary: Color,
+    val tertiary: Color
+)
+
+fun swatchColorsForVariant(variant: VisualVariant): VariantSwatchColors {
+    val palette = paletteForVariant(variant)
+    val scheme = if (variant.prefersDark) palette.darkScheme else palette.lightScheme
+    return VariantSwatchColors(
+        background = scheme.background,
+        primary = scheme.primary,
+        secondary = scheme.secondary,
+        tertiary = scheme.tertiary
+    )
+}
+
+fun enforceUltraDarkScheme(scheme: ColorScheme): ColorScheme = scheme.copy(
+    background = Color.Black,
+    surface = Color(0xFF050608),
+    surfaceVariant = Color(0xFF0C0F14),
+    surfaceContainerLowest = Color.Black,
+    surfaceContainerLow = Color(0xFF040507),
+    surfaceContainer = Color(0xFF080A0E),
+    surfaceContainerHigh = Color(0xFF0D1017),
+    surfaceContainerHighest = Color(0xFF131722),
+    onBackground = Color.White,
+    onSurface = Color.White,
+    onSurfaceVariant = Color(0xFFD6DCE8),
+    outline = Color(0xFF28303E),
+    outlineVariant = Color(0xFF1A202B)
+)

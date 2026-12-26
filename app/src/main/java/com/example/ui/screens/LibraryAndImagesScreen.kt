@@ -38,13 +38,13 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.MenuBook
+import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.AutoStories
 import androidx.compose.material.icons.rounded.Bookmark
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Image
 import androidx.compose.material.icons.rounded.Menu
-import androidx.compose.material.icons.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.AssistChip
@@ -86,8 +86,11 @@ import com.example.data.model.LibraryItem
 import com.example.data.model.SubjectArea
 import com.example.data.model.UiState
 import com.example.ui.components.ExpressiveFloatingPillBar
+import com.example.ui.components.ExpressiveMotion
 import com.example.ui.components.HorizontalScrollFadeRow
 import com.example.ui.components.InteractiveSubjectBoardSheet
+import com.example.ui.components.NoviqFluidLoader
+import com.example.ui.components.NoviqShimmerBox
 import com.example.ui.components.NoviqHighlightedTitle
 import com.example.ui.components.ProgressiveBlurScrim
 import com.example.ui.components.SoftReliefSurface
@@ -127,10 +130,16 @@ private val curatedStudyResources = listOf(
         referenceCaption = "Trayectoria y aceleración"
     ),
     CuratedFormulaCard(
-        title = "Célula eucariota y método científico",
-        subject = SubjectArea.CIENCIA_TECNOLOGIA,
-        summary = "Núcleo, mitocondria (ATP) y ribosomas. Método: Observación -> Hipótesis -> Experimento -> Conclusión.",
-        referenceCaption = "Esquema celular y variables"
+        title = "Célula eucariota y genética",
+        subject = SubjectArea.BIOLOGIA,
+        summary = "Núcleo (ADN), mitocondria (ATP), cloroplasto (fotosíntesis). Cruce Aa × Aa → 1 AA : 2 Aa : 1 aa.",
+        referenceCaption = "Esquema celular y Punnett"
+    ),
+    CuratedFormulaCard(
+        title = "Molaridad, gases y pH",
+        subject = SubjectArea.QUIMICA,
+        summary = "n = m/M · M = n/V · C₁V₁ = C₂V₂ · PV = nRT (R = 0.0821) · pH = -log₁₀[H⁺].",
+        referenceCaption = "Disoluciones y estequiometría"
     ),
     CuratedFormulaCard(
         title = "Texto argumentativo y conectores",
@@ -246,12 +255,11 @@ fun LibraryAndImagesScreen(
             AnimatedContent(
                 targetState = initialSection,
                 transitionSpec = {
-                    if (reduceMotion) {
-                        fadeIn(tween(0)) togetherWith fadeOut(tween(0))
-                    } else {
-                        (fadeIn(tween(240)) + scaleIn(initialScale = 0.98f, animationSpec = spring(stiffness = Spring.StiffnessMediumLow))) togetherWith
-                            fadeOut(tween(150))
-                    }
+                    val forward = targetState.ordinal >= initialState.ordinal
+                    ExpressiveMotion.sharedAxisHorizontal<StudyHubSection>(
+                        forward = forward,
+                        reduceMotion = reduceMotion
+                    )
                 },
                 label = "study_hub_content",
                 modifier = Modifier
@@ -353,14 +361,17 @@ private fun LibrarySectionContent(
         when (libraryState) {
             UiState.Loading -> {
                 item(key = "lib_loading") {
-                    Box(
+                    Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(24.dp)
+                            .padding(vertical = 12.dp)
                             .animateItem(),
-                        contentAlignment = Alignment.Center
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
-                        CircularProgressIndicator()
+                        NoviqFluidLoader(label = "Cargando biblioteca…", reduceMotion = reduceMotion)
+                        NoviqShimmerBox(modifier = Modifier.fillMaxWidth().height(76.dp), reduceMotion = reduceMotion)
+                        NoviqShimmerBox(modifier = Modifier.fillMaxWidth().height(76.dp), reduceMotion = reduceMotion)
                     }
                 }
             }
@@ -564,7 +575,14 @@ private fun LibrarySectionContent(
         var noteTitle by remember { mutableStateOf("") }
         var noteBody by remember { mutableStateOf("") }
         var noteSubject by remember { mutableStateOf(SubjectArea.MATEMATICA) }
-        ModalBottomSheet(onDismissRequest = { showAddSheet = false }) {
+        ModalBottomSheet(
+            onDismissRequest = { showAddSheet = false },
+            shape = com.example.ui.components.NoviqSheetDefaults.shape,
+            containerColor = com.example.ui.components.NoviqSheetDefaults.containerColor(),
+            contentColor = com.example.ui.components.NoviqSheetDefaults.contentColor(),
+            scrimColor = com.example.ui.components.NoviqSheetDefaults.scrimColor(),
+            dragHandle = { com.example.ui.components.NoviqSheetDefaults.DragHandle() }
+        ) {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -708,7 +726,35 @@ private fun SubjectReferenceThumbnail(
                     drawCircle(color = secondary, radius = 3.dp.toPx(), center = Offset(w * 0.86f, h * 0.22f))
                 }
 
-                SubjectArea.CIENCIA_TECNOLOGIA -> {
+                SubjectArea.BIOLOGIA -> {
+                    // Double helix strands
+                    val strandA = Path()
+                    val strandB = Path()
+                    for (i in 0..24) {
+                        val u = i / 24f
+                        val py = h * (0.14f + u * 0.72f)
+                        val ox = sin(u * 2.6f * PI.toFloat() + pulse) * (w * 0.24f)
+                        if (i == 0) {
+                            strandA.moveTo(w * 0.5f + ox, py)
+                            strandB.moveTo(w * 0.5f - ox, py)
+                        } else {
+                            strandA.lineTo(w * 0.5f + ox, py)
+                            strandB.lineTo(w * 0.5f - ox, py)
+                        }
+                        if (i % 4 == 0) {
+                            drawLine(
+                                color = secondary.copy(alpha = 0.6f),
+                                start = Offset(w * 0.5f + ox, py),
+                                end = Offset(w * 0.5f - ox, py),
+                                strokeWidth = 1.3.dp.toPx()
+                            )
+                        }
+                    }
+                    drawPath(strandA, color = accent, style = Stroke(width = 2.dp.toPx(), cap = StrokeCap.Round))
+                    drawPath(strandB, color = secondary, style = Stroke(width = 2.dp.toPx(), cap = StrokeCap.Round))
+                }
+
+                SubjectArea.QUIMICA -> {
                     // Nucleus + electron rings
                     val c = Offset(w * 0.5f, h * 0.5f)
                     drawCircle(color = accent, radius = w * 0.14f, center = c)
@@ -875,7 +921,7 @@ private fun ImagesSectionContent(
                             shape = RoundedCornerShape(12.dp),
                             modifier = Modifier.weight(1f)
                         ) {
-                            Icon(Icons.Rounded.OpenInNew, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Icon(Icons.AutoMirrored.Rounded.OpenInNew, contentDescription = null, modifier = Modifier.size(16.dp))
                             Spacer(Modifier.width(4.dp))
                             Text("Búsqueda web", maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }

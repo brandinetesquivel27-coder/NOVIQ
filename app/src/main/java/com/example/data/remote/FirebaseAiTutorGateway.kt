@@ -3,14 +3,21 @@ package com.example.data.remote
 import android.graphics.Bitmap
 import android.util.Log
 import androidx.core.graphics.scale
+import com.example.data.model.AcademicTrack
 import com.example.data.model.AutoModelTier
 import com.example.data.model.FlashcardDraft
 import com.example.data.model.MessageSender
 import com.example.data.model.PedagogicalMode
+import com.example.data.model.PizarraSubject
+import com.example.data.model.ProcedureCheckResult
 import com.example.data.model.StudySummaryFormat
 import com.example.data.model.StudySummaryResult
 import com.example.data.model.SubjectArea
+import com.example.data.model.SubjectMasteryLevel
+import com.example.data.model.WhiteboardExercise
 import com.example.data.model.buildOfflineQuickSummary
+import com.example.data.repository.StudyLanguage
+import com.example.ui.components.SvgSanitizer
 import com.google.firebase.Firebase
 import com.google.firebase.FirebaseApp
 import com.google.firebase.ai.GenerativeModel
@@ -41,13 +48,14 @@ import kotlinx.coroutines.withTimeout
 import org.json.JSONObject
 
 private const val TAG = "FirebaseAiTutorGateway"
+private const val PRIMARY_HYDROGEN_MODEL_NAME = "gemini-4-hydrogen"
 private const val FAST_AUTO_MODEL_NAME = "gemini-3.5-flash-lite"
 private const val DEEP_FLASH_MODEL_NAME = "gemini-3.8-flash"
-private const val DEEP_DECISION_MODEL_NAME = "gemini-decision"
-private const val PRIMARY_TIMEOUT_MS = 25_000L
-private const val STREAM_TOTAL_TIMEOUT_MS = 58_000L
-private const val FALLBACK_TIMEOUT_MS = 35_000L
+private const val PRIMARY_TIMEOUT_MS = 12_000L
+private const val STREAM_TOTAL_TIMEOUT_MS = 40_000L
+private const val FALLBACK_TIMEOUT_MS = 24_000L
 private const val WELCOME_PRIMARY_TIMEOUT_MS = 14_000L
+private const val SVG_DIAGRAM_TIMEOUT_MS = 18_000L
 
 private val TRANSIENT_HTTP_REGEX = Regex("\\b(?:429|503|504)\\b")
 private val NON_TRANSIENT_HTTP_REGEX = Regex("\\b(?:400|401|403)\\b")
@@ -72,13 +80,13 @@ class FirebaseAiTutorGateway : TutorGateway {
         true
     }.getOrDefault(false)
 
-    private val deepFlashModel by lazy {
+    private val primaryHydrogenModel by lazy {
         Firebase.ai.generativeModel(
-            modelName = DEEP_FLASH_MODEL_NAME,
+            modelName = PRIMARY_HYDROGEN_MODEL_NAME,
             generationConfig = generationConfig {
                 temperature = 0.62f
                 topP = 0.92f
-                maxOutputTokens = 3072
+                maxOutputTokens = 2048
                 thinkingConfig = thinkingConfig {
                     thinkingLevel = ThinkingLevel.LOW
                 }
@@ -89,13 +97,13 @@ class FirebaseAiTutorGateway : TutorGateway {
         )
     }
 
-    private val deepDecisionModel by lazy {
+    private val deepFlashModel by lazy {
         Firebase.ai.generativeModel(
-            modelName = DEEP_DECISION_MODEL_NAME,
+            modelName = DEEP_FLASH_MODEL_NAME,
             generationConfig = generationConfig {
-                temperature = 0.56f
-                topP = 0.90f
-                maxOutputTokens = 3072
+                temperature = 0.60f
+                topP = 0.92f
+                maxOutputTokens = 2048
                 thinkingConfig = thinkingConfig {
                     thinkingLevel = ThinkingLevel.LOW
                 }
@@ -110,9 +118,9 @@ class FirebaseAiTutorGateway : TutorGateway {
         Firebase.ai.generativeModel(
             modelName = FAST_AUTO_MODEL_NAME,
             generationConfig = generationConfig {
-                temperature = 0.70f
+                temperature = 0.68f
                 topP = 0.92f
-                maxOutputTokens = 1792
+                maxOutputTokens = 1400
                 thinkingConfig = thinkingConfig {
                     thinkingLevel = ThinkingLevel.MINIMAL
                 }
@@ -273,6 +281,120 @@ class FirebaseAiTutorGateway : TutorGateway {
         )
     }
 
+    private val svgDiagramSchema by lazy {
+        Schema.obj(
+            properties = mapOf(
+                "needed" to Schema.boolean(description = "true SOLO si un esquema vectorial SVG simple y no realista ayuda claramente a comprender la consulta; false en saludos, definiciones puras o temas que requieren arte realista"),
+                "title" to Schema.string(description = "Título corto del esquema en español (máx 5 palabras), o vacío si needed=false"),
+                "complexity" to Schema.string(description = "'simple' para gráficos básicos (2%) o 'medium' para diagramas de varios pasos/vectores/circuitos (3%)"),
+                "svg" to Schema.string(description = "Código SVG limpio completo (<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 400 280\">...</svg>) o vacío si needed=false")
+            ),
+            optionalProperties = listOf("title", "complexity", "svg")
+        )
+    }
+
+    private val svgDiagramModel by lazy {
+        Firebase.ai.generativeModel(
+            modelName = FAST_AUTO_MODEL_NAME,
+            generationConfig = generationConfig {
+                temperature = 0.25f
+                topP = 0.85f
+                maxOutputTokens = 3072
+                responseMimeType = "application/json"
+                responseSchema = svgDiagramSchema
+                thinkingConfig = thinkingConfig {
+                    thinkingLevel = ThinkingLevel.MINIMAL
+                }
+            }
+        )
+    }
+
+    private val motivationSchema by lazy {
+        Schema.obj(
+            properties = mapOf(
+                "phrase" to Schema.string(description = "Frase motivacional breve y empática (máx 22 palabras), terminando con MÁXIMO 1 emoji acorde"),
+                "encouragementTip" to Schema.string(description = "Consejo práctico breve de estudio (máx 15 palabras)"),
+                "companionCue" to Schema.string(description = "Etiqueta corta de tono (máx 3 palabras)")
+            )
+        )
+    }
+
+    private val motivationModel by lazy {
+        Firebase.ai.generativeModel(
+            modelName = FAST_AUTO_MODEL_NAME,
+            generationConfig = generationConfig {
+                temperature = 0.90f
+                topP = 0.95f
+                maxOutputTokens = 1024
+                responseMimeType = "application/json"
+                responseSchema = motivationSchema
+                thinkingConfig = thinkingConfig {
+                    thinkingLevel = ThinkingLevel.MINIMAL
+                }
+            }
+        )
+    }
+
+    private val whiteboardExerciseSchema by lazy {
+        Schema.obj(
+            properties = mapOf(
+                "statement" to Schema.string(description = "Enunciado claro de un problema adaptado al grado y nivel de dominio"),
+                "guidedHint" to Schema.string(description = "Pista inicial sin dar la respuesta"),
+                "steps" to Schema.array(
+                    items = Schema.string(description = "Paso numerado del procedimiento de referencia"),
+                    description = "Lista ordenada de 2 a 5 pasos claros"
+                ),
+                "expectedAnswer" to Schema.string(description = "Resultado final exacto con unidades")
+            )
+        )
+    }
+
+    private val whiteboardExerciseModel by lazy {
+        Firebase.ai.generativeModel(
+            modelName = FAST_AUTO_MODEL_NAME,
+            generationConfig = generationConfig {
+                temperature = 0.72f
+                topP = 0.92f
+                maxOutputTokens = 2048
+                responseMimeType = "application/json"
+                responseSchema = whiteboardExerciseSchema
+                thinkingConfig = thinkingConfig {
+                    thinkingLevel = ThinkingLevel.MINIMAL
+                }
+            }
+        )
+    }
+
+    private val procedureCheckSchema by lazy {
+        Schema.obj(
+            properties = mapOf(
+                "isValid" to Schema.boolean(description = "true si el procedimiento y resultado son matemáticamente/científicamente válidos por cualquiera de los métodos correctos"),
+                "summary" to Schema.string(description = "Evaluación clara y alentadora del procedimiento del estudiante"),
+                "errorStepNumber" to Schema.integer(description = "Número de paso (1-based) donde ocurre el primer error; 0 si es válido"),
+                "errorLineExcerpt" to Schema.string(description = "Fragmento exacto de la línea/paso con error, o vacío si es válido"),
+                "correctionTip" to Schema.string(description = "Explicación puntual de cómo corregir ese paso"),
+                "validApproachRecognized" to Schema.string(description = "Nombre del método válido empleado por el estudiante (ej: Factorización, Fórmula general, Despeje directo)")
+            ),
+            optionalProperties = listOf("errorLineExcerpt", "validApproachRecognized")
+        )
+    }
+
+    private val procedureCheckModel by lazy {
+        Firebase.ai.generativeModel(
+            modelName = FAST_AUTO_MODEL_NAME,
+            generationConfig = generationConfig {
+                temperature = 0.35f
+                topP = 0.90f
+                maxOutputTokens = 2048
+                responseMimeType = "application/json"
+                responseSchema = procedureCheckSchema
+                thinkingConfig = thinkingConfig {
+                    thinkingLevel = ThinkingLevel.LOW
+                }
+            }
+        )
+    }
+
     private fun isTransientAiFailure(e: Exception): Boolean {
         if (e is RequestTimeoutException || e is AiQuotaExceededException) {
             return true
@@ -320,164 +442,174 @@ class FirebaseAiTutorGateway : TutorGateway {
         return withTimeout(fallbackTimeoutMs) { collect(fallback) }
     }
 
+    private suspend fun tryStreamChatModel(
+        engineName: String,
+        model: GenerativeModel,
+        history: List<Content>,
+        promptContent: Content,
+        firstTokenTimeoutMs: Long,
+        totalTimeoutMs: Long,
+        onAccumulated: suspend (String) -> Unit
+    ): Result<Boolean> {
+        val accumulated = StringBuilder()
+        return try {
+            val chat = model.startChat(history = history)
+            var receivedFirstChunk = false
+            withTimeout(totalTimeoutMs) {
+                coroutineScope {
+                    val firstChunkWatchdog = launch {
+                        delay(firstTokenTimeoutMs)
+                        if (!receivedFirstChunk) {
+                            this@coroutineScope.cancel(FirstTokenTimeoutException())
+                        }
+                    }
+                    try {
+                        chat.sendMessageStream(promptContent).collect { chunk ->
+                            val chunkText = chunk.text.orEmpty()
+                            if (chunkText.isNotEmpty()) {
+                                if (!receivedFirstChunk) {
+                                    receivedFirstChunk = true
+                                    firstChunkWatchdog.cancel()
+                                    Log.d(TAG, "First chunk received from $engineName")
+                                }
+                                accumulated.append(chunkText)
+                                onAccumulated(accumulated.toString())
+                            }
+                        }
+                    } finally {
+                        firstChunkWatchdog.cancel()
+                    }
+                }
+            }
+            Result.success(accumulated.isNotBlank())
+        } catch (e: CancellationException) {
+            if (e is TimeoutCancellationException || e is FirstTokenTimeoutException) {
+                currentCoroutineContext().ensureActive()
+                if (accumulated.isNotBlank()) {
+                    Result.success(true)
+                } else {
+                    Log.w(TAG, "Model ($engineName) timed out before completion")
+                    Result.failure(e)
+                }
+            } else {
+                throw e
+            }
+        } catch (e: Exception) {
+            if (accumulated.isNotBlank()) {
+                Result.success(true)
+            } else {
+                Log.w(TAG, "Model ($engineName) stream failed", e)
+                Result.failure(e)
+            }
+        }
+    }
+
     override fun streamTutorResponse(request: TutorRequest): Flow<String> = flow {
         if (!isAiAvailable()) {
             throw IllegalStateException("Noviq IA no pudo inicializar la conexión en la nube en este dispositivo. Puedes usar Pizarra interactiva y Refuerzo de materia sin conexión.")
         }
         val history = buildHistoryContents(request)
         val promptContent = buildTurnContent(request)
-        val accumulated = StringBuilder()
 
-        // 1. Deep Reasoning Mode: Gemini 3.8 Flash paired with Gemini Decision (authenticated accounts only)
-        if (request.preferredModelTier == AutoModelTier.AUTO_DEEP_REASONING) {
-            val deepEngines = if (request.deepResearchEnabled) {
+        val candidates: List<Triple<String, GenerativeModel, Long>> =
+            if (request.preferredModelTier == AutoModelTier.AUTO_DEEP_REASONING) {
                 listOf(
-                    DEEP_DECISION_MODEL_NAME to deepDecisionModel,
-                    DEEP_FLASH_MODEL_NAME to deepFlashModel
+                    Triple(PRIMARY_HYDROGEN_MODEL_NAME, primaryHydrogenModel, PRIMARY_TIMEOUT_MS),
+                    Triple(DEEP_FLASH_MODEL_NAME, deepFlashModel, PRIMARY_TIMEOUT_MS),
+                    Triple(FAST_AUTO_MODEL_NAME, fastAutoModel, FALLBACK_TIMEOUT_MS)
                 )
             } else {
                 listOf(
-                    DEEP_FLASH_MODEL_NAME to deepFlashModel,
-                    DEEP_DECISION_MODEL_NAME to deepDecisionModel
+                    Triple(FAST_AUTO_MODEL_NAME, fastAutoModel, PRIMARY_TIMEOUT_MS),
+                    Triple(PRIMARY_HYDROGEN_MODEL_NAME, primaryHydrogenModel, FALLBACK_TIMEOUT_MS)
                 )
             }
-            for ((engineName, engineModel) in deepEngines) {
-                accumulated.clear()
-                var deepSucceeded = false
-                try {
-                    val deepChat = engineModel.startChat(history = history)
-                    var receivedFirstChunk = false
-                    withTimeout(STREAM_TOTAL_TIMEOUT_MS) {
-                        coroutineScope {
-                            val firstChunkWatchdog = launch {
-                                delay(PRIMARY_TIMEOUT_MS)
-                                if (!receivedFirstChunk) {
-                                    this@coroutineScope.cancel(FirstTokenTimeoutException())
-                                }
-                            }
-                            try {
-                                deepChat.sendMessageStream(promptContent).collect { chunk ->
-                                    val chunkText = chunk.text.orEmpty()
-                                    if (chunkText.isNotEmpty()) {
-                                        if (!receivedFirstChunk) {
-                                            receivedFirstChunk = true
-                                            firstChunkWatchdog.cancel()
-                                            Log.d(TAG, "First chunk received from $engineName")
-                                        }
-                                        accumulated.append(chunkText)
-                                        emit(accumulated.toString())
-                                    }
-                                }
-                            } finally {
-                                firstChunkWatchdog.cancel()
-                            }
-                        }
-                    }
-                    deepSucceeded = accumulated.isNotBlank()
-                } catch (e: CancellationException) {
-                    if (e is TimeoutCancellationException || e is FirstTokenTimeoutException) {
-                        currentCoroutineContext().ensureActive()
-                        if (accumulated.isNotBlank()) return@flow
-                        Log.w(TAG, "Deep reasoning ($engineName) timed out; switching engine")
-                    } else {
-                        throw e
-                    }
-                } catch (e: Exception) {
-                    if (accumulated.isNotBlank()) return@flow
-                    Log.w(TAG, "Deep reasoning ($engineName) unavailable; trying companion/fast engine", e)
-                }
-                if (deepSucceeded) return@flow
-            }
-        }
 
-        // 2. Fast & Auto Mode (default for everyone including Guest Mode): Gemini 3.5 Flash Lite
-        try {
-            val fastChat = fastAutoModel.startChat(history = history)
-            val fastAccumulated = StringBuilder()
-            withTimeout(FALLBACK_TIMEOUT_MS) {
-                fastChat.sendMessageStream(promptContent).collect { chunk ->
-                    val chunkText = chunk.text.orEmpty()
-                    if (chunkText.isNotEmpty()) {
-                        fastAccumulated.append(chunkText)
-                        emit(fastAccumulated.toString())
-                    }
-                }
+        var lastError: Throwable? = null
+        for ((engineName, model, firstTokenTimeoutMs) in candidates) {
+            val result = tryStreamChatModel(
+                engineName = engineName,
+                model = model,
+                history = history,
+                promptContent = promptContent,
+                firstTokenTimeoutMs = firstTokenTimeoutMs,
+                totalTimeoutMs = STREAM_TOTAL_TIMEOUT_MS
+            ) { partial ->
+                emit(partial)
             }
-            if (fastAccumulated.isBlank()) {
-                emit(buildResilientStudyGuide(request))
-            }
-        } catch (e: TimeoutCancellationException) {
-            Log.e(TAG, "$FAST_AUTO_MODEL_NAME tutor request timed out", e)
-            emit(buildResilientStudyGuide(request))
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: AiQuotaExceededException) {
-            Log.e(TAG, "Fast/Auto quota exceeded", e)
-            throw IllegalStateException("Muchos estudiantes consultando a la vez. Espera un momento e intenta de nuevo.")
-        } catch (e: Exception) {
-            Log.e(TAG, "$FAST_AUTO_MODEL_NAME tutor request failed", e)
-            if (isAttestationError(e)) {
-                Log.w(TAG, "App Check token error caught on $FAST_AUTO_MODEL_NAME stream; providing resilient study guide")
-                emit(buildResilientStudyGuide(request))
+            if (result.getOrDefault(false)) {
                 return@flow
             }
-            throw e
+            lastError = result.exceptionOrNull()
         }
+
+        val err = lastError
+        Log.e(TAG, "All AI models in failover chain failed for tutor stream", err)
+        if (err is AiQuotaExceededException) {
+            throw IllegalStateException("Muchos estudiantes consultando a la vez. Espera unos segundos e intenta de nuevo.")
+        }
+        if (err is Exception && (isAttestationError(err) || err is TimeoutCancellationException || err is FirstTokenTimeoutException)) {
+            emit(buildResilientStudyGuide(request))
+            return@flow
+        }
+        if (err == null || isCasualGreetingOrSmallTalk(request.userPrompt)) {
+            emit(buildResilientStudyGuide(request))
+            return@flow
+        }
+        throw IllegalStateException(friendlyErrorMessage(err))
     }.flowOn(Dispatchers.IO)
 
     override suspend fun generateVoiceReply(request: TutorRequest): String = withContext(Dispatchers.IO) {
         if (!isAiAvailable()) {
-            throw IllegalStateException("La conexión con Gemini en la nube no está disponible sin red en este momento.")
+            throw IllegalStateException("La conexión en la nube no está disponible sin red en este momento.")
         }
         val history = buildHistoryContents(request)
         val promptContent = buildTurnContent(request)
 
-        if (request.preferredModelTier == AutoModelTier.AUTO_DEEP_REASONING) {
-            for ((engineName, engineModel) in listOf(
-                DEEP_FLASH_MODEL_NAME to deepFlashModel,
-                DEEP_DECISION_MODEL_NAME to deepDecisionModel
-            )) {
-                try {
-                    val chat = engineModel.startChat(history = history)
-                    val response = withTimeout(PRIMARY_TIMEOUT_MS) {
-                        chat.sendMessage(promptContent)
-                    }
-                    val text = response.text?.trim().orEmpty()
-                    if (text.isNotBlank()) return@withContext text
-                } catch (e: TimeoutCancellationException) {
-                    currentCoroutineContext().ensureActive()
-                    Log.w(TAG, "Deep voice reply ($engineName) timed out; trying fallback", e)
-                } catch (e: CancellationException) {
-                    throw e
-                } catch (e: Exception) {
-                    Log.w(TAG, "Deep voice reply ($engineName) failed; falling back to $FAST_AUTO_MODEL_NAME", e)
+        val candidates: List<Pair<String, GenerativeModel>> =
+            if (request.preferredModelTier == AutoModelTier.AUTO_DEEP_REASONING) {
+                listOf(
+                    PRIMARY_HYDROGEN_MODEL_NAME to primaryHydrogenModel,
+                    DEEP_FLASH_MODEL_NAME to deepFlashModel,
+                    FAST_AUTO_MODEL_NAME to fastAutoModel
+                )
+            } else {
+                listOf(
+                    FAST_AUTO_MODEL_NAME to fastAutoModel,
+                    PRIMARY_HYDROGEN_MODEL_NAME to primaryHydrogenModel
+                )
+            }
+
+        var lastError: Throwable? = null
+        for ((engineName, model) in candidates) {
+            try {
+                val chat = model.startChat(history = history)
+                val response = withTimeout(FALLBACK_TIMEOUT_MS) {
+                    chat.sendMessage(promptContent)
                 }
+                val text = response.text?.trim().orEmpty()
+                if (text.isNotBlank()) return@withContext text
+            } catch (e: TimeoutCancellationException) {
+                currentCoroutineContext().ensureActive()
+                Log.w(TAG, "Voice reply ($engineName) timed out", e)
+                lastError = e
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.w(TAG, "Voice reply ($engineName) failed", e)
+                lastError = e
             }
         }
 
-        return@withContext try {
-            val fastChat = fastAutoModel.startChat(history = history)
-            val response = withTimeout(FALLBACK_TIMEOUT_MS) {
-                fastChat.sendMessage(promptContent)
-            }
-            val text = response.text?.trim().orEmpty()
-            if (text.isBlank()) {
-                buildResilientVoiceReply(request)
-            } else {
-                text
-            }
-        } catch (e: TimeoutCancellationException) {
-            Log.e(TAG, "Voice reply ($FAST_AUTO_MODEL_NAME) timed out", e)
-            buildResilientVoiceReply(request)
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            Log.e(TAG, "Voice reply ($FAST_AUTO_MODEL_NAME) failed", e)
-            if (isAttestationError(e)) {
-                return@withContext buildResilientVoiceReply(request)
-            }
-            throw e
+        val err = lastError
+        Log.e(TAG, "All AI models failed for voice reply", err)
+        if (err is Exception && (isAttestationError(err) || err is TimeoutCancellationException)) {
+            return@withContext buildResilientVoiceReply(request)
         }
+        if (err == null || isCasualGreetingOrSmallTalk(request.userPrompt)) {
+            return@withContext buildResilientVoiceReply(request)
+        }
+        throw IllegalStateException(friendlyErrorMessage(err))
     }
 
     override suspend fun generateDynamicWelcome(
@@ -579,8 +711,9 @@ class FirebaseAiTutorGateway : TutorGateway {
             } else {
                 val defaultCat = when (subject) {
                     SubjectArea.MATEMATICA -> ErrorDiagnosticCategory.SIGN_ERROR
+                    SubjectArea.BIOLOGIA -> ErrorDiagnosticCategory.PARTIAL_READING
+                    SubjectArea.QUIMICA -> ErrorDiagnosticCategory.INVERTED_FORMULA
                     SubjectArea.FISICA -> ErrorDiagnosticCategory.UNIT_CONFUSION
-                    SubjectArea.CIENCIA_TECNOLOGIA -> ErrorDiagnosticCategory.INVERTED_FORMULA
                     SubjectArea.COMUNICACION -> ErrorDiagnosticCategory.PARTIAL_READING
                 }
                 ReinforcementExercise(
@@ -635,8 +768,9 @@ class FirebaseAiTutorGateway : TutorGateway {
             val arr = root.optJSONArray("exercises") ?: return@withContext emptyList()
             val defaultCat = when (subject) {
                 SubjectArea.MATEMATICA -> ErrorDiagnosticCategory.SIGN_ERROR
+                SubjectArea.BIOLOGIA -> ErrorDiagnosticCategory.PARTIAL_READING
+                SubjectArea.QUIMICA -> ErrorDiagnosticCategory.INVERTED_FORMULA
                 SubjectArea.FISICA -> ErrorDiagnosticCategory.UNIT_CONFUSION
-                SubjectArea.CIENCIA_TECNOLOGIA -> ErrorDiagnosticCategory.INVERTED_FORMULA
                 SubjectArea.COMUNICACION -> ErrorDiagnosticCategory.PARTIAL_READING
             }
             val seen = excludeQuestions.map { it.trim().lowercase() }.toMutableSet()
@@ -782,6 +916,268 @@ class FirebaseAiTutorGateway : TutorGateway {
         }
     }
 
+    override suspend fun generateSvgDiagramIfNeeded(
+        subject: SubjectArea,
+        userPrompt: String,
+        explanationSummary: String,
+        deepMode: Boolean
+    ): SvgDiagramResult = withContext(Dispatchers.IO) {
+        if (!isAiAvailable()) return@withContext SvgDiagramResult(needed = false)
+        if (subject != SubjectArea.MATEMATICA && subject != SubjectArea.FISICA) {
+            return@withContext SvgDiagramResult(needed = false)
+        }
+
+        val prompt = buildString {
+            append("Eres el diseñador de esquemas educativos SVG de Noviq exclusivo para Matemática y Física.\n")
+            append("1. DECIDE primero si la consulta requiere un esquema visual SVG SIMPLE (no realista).\n")
+            append("   - Pon needed=true SOLO cuando aporte valor claro: geometría, triángulos, circunferencias, ángulos, plano cartesiano, parábolas, gráficas, diagramas de cuerpo libre, vectores, circuitos simples, poleas, planos inclinados u ondas.\n")
+            append("   - Pon needed=false para saludos, agradecimientos, dudas puramente algebraicas sin geometría ni gráfica, redacciones o ilustraciones realistas.\n")
+            append("2. Si needed=true, crea un SVG plano, ultra limpio y SIN TEXTO SUPERPUESTO:\n")
+            append("   - Usa exactamente: <svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 400 280\">...</svg>\n")
+            append("   - Fondo claro como primera forma: <rect x=\"0\" y=\"0\" width=\"400\" height=\"280\" rx=\"16\" fill=\"#F8FAFC\"/>\n")
+            append("   - Máximo 12 a 28 formas geométricas simples (rect, circle, ellipse, line, polyline, polygon, path, text, g, defs/marker).\n")
+            append("   - REGLA CRÍTICA DE ETIQUETAS (CERO SOLAPAMIENTO):\n")
+            append("     * NUNCA pongas texto encima de otro texto ni amontones varias etiquetas dentro de un círculo pequeño.\n")
+            append("     * Separa cada <text> al menos 20px verticalmente y 16px de líneas o bordes.\n")
+            append("     * Si hay un círculo o forma pequeña con varias propiedades (radio, centro, ángulo, área), coloca las etiquetas AFUERA en el espacio libre conectadas con una línea guía delgada.\n")
+            append("     * Usa etiquetas muy cortas (ej. 'r = 5', 'v₀', 'F = ma', 'θ = 30°') con font-size='11' o '12', text-anchor='middle' cuando corresponda, dentro de x=28..372 y y=28..258.\n")
+            append("   - Paleta nítida: texto/ejes #1E293B, azul #2563EB, celeste #0EA5E9, verde #10B981, ámbar #F59E0B, rojo #EF4444, violeta #7C3AED, gris #94A3B8.\n")
+            append("   - Usa stroke-width entre 1.5 y 3, sin script, sin image, sin foreignObject, sin style global, sin URLs externas.\n")
+            append("   - Marca complexity='medium' si tiene varios bloques/vectores/pasos (o deepMode), o 'simple' si es un esquema básico.\n\n")
+            append("Materia: ${subject.displayName}\n")
+            append("Pregunta del estudiante: ${userPrompt.take(260)}\n")
+            append("Resumen de la respuesta: ${explanationSummary.take(420)}\n")
+            if (deepMode) {
+                append("Contexto: Modo Profundo activo (puedes incluir etiquetas o flechas un poco más precisas, manteniendo amplios márgenes y cero solapamiento).\n")
+            }
+        }
+
+        return@withContext try {
+            val jsonText = withTimeout(SVG_DIAGRAM_TIMEOUT_MS) {
+                val sb = StringBuilder()
+                svgDiagramModel.generateContentStream(prompt).collect { chunk ->
+                    chunk.text?.let { sb.append(it) }
+                }
+                sb.toString()
+            }
+            val obj = JSONObject(jsonText)
+            val needed = obj.optBoolean("needed", false)
+            if (!needed) {
+                return@withContext SvgDiagramResult(needed = false)
+            }
+            val rawSvg = obj.optString("svg").trim()
+            val cleanSvg = SvgSanitizer.sanitize(rawSvg)
+                ?: return@withContext SvgDiagramResult(needed = false)
+            val title = obj.optString("title").trim().ifBlank { "Referencia visual" }.take(60)
+            val isComplex = obj.optString("complexity").trim().equals("medium", ignoreCase = true) || deepMode
+            SvgDiagramResult(
+                needed = true,
+                svg = cleanSvg,
+                caption = title,
+                isComplex = isComplex
+            )
+        } catch (e: TimeoutCancellationException) {
+            currentCoroutineContext().ensureActive()
+            Log.w(TAG, "SVG diagram generation timed out", e)
+            SvgDiagramResult(needed = false)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.w(TAG, "SVG diagram generation skipped", e)
+            SvgDiagramResult(needed = false)
+        }
+    }
+
+    override suspend fun generateMotivationalMessage(
+        studentName: String,
+        mood: MotivationMood,
+        streakDays: Int,
+        todayMinutes: Int,
+        totalMessages: Long,
+        studyLanguage: StudyLanguage
+    ): MotivationalMessageResult = withContext(Dispatchers.IO) {
+        val fallback = buildFallbackMotivation(
+            studentName = studentName,
+            mood = mood,
+            streakDays = streakDays,
+            todayMinutes = todayMinutes,
+            studyLanguage = studyLanguage
+        )
+        if (!isAiAvailable()) {
+            return@withContext fallback
+        }
+        val firstName = studentName.trim().substringBefore(" ").ifBlank { "Estudiante" }
+        val resolvedMood = fallback.resolvedMood
+        val prompt = """
+            Genera una frase motivacional única del día en ${studyLanguage.label} (${studyLanguage.promptHint}) para $firstName.
+            Contexto: racha $streakDays días, $todayMinutes min hoy, estado ${resolvedMood.label}.
+            Reglas estrictas:
+            - Máximo 22 palabras, tono inspirador, directo y cercano para leerse en voz alta.
+            - Incluye máximo 1 emoji al final (nunca 2 o más emojis).
+            - Devuelve JSON con phrase, encouragementTip y companionCue (sin mencionar personajes anime ni música).
+        """.trimIndent()
+
+        return@withContext try {
+            val jsonText = withTimeout(WELCOME_PRIMARY_TIMEOUT_MS) {
+                val sb = StringBuilder()
+                motivationModel.generateContentStream(prompt).collect { chunk ->
+                    chunk.text?.let { sb.append(it) }
+                }
+                sb.toString()
+            }
+            val obj = JSONObject(jsonText)
+            val phrase = obj.optString("phrase").trim()
+            val tip = obj.optString("encouragementTip").trim()
+            val cue = obj.optString("companionCue").trim()
+            if (phrase.isBlank()) {
+                fallback
+            } else {
+                MotivationalMessageResult(
+                    phrase = phrase,
+                    encouragementTip = tip.ifBlank { fallback.encouragementTip },
+                    companionCue = cue.ifBlank { fallback.companionCue },
+                    resolvedMood = resolvedMood,
+                    isAiGenerated = true
+                )
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.w(TAG, "Motivation generation fallback used", e)
+            fallback
+        }
+    }
+
+    override suspend fun generateWhiteboardExercise(
+        subject: PizarraSubject,
+        branch: String,
+        topic: String,
+        gradeLevel: String,
+        masteryLevel: SubjectMasteryLevel,
+        studyLanguage: StudyLanguage
+    ): WhiteboardExercise = withContext(Dispatchers.IO) {
+        val fallback = buildFallbackWhiteboardExercise(
+            subject = subject,
+            branch = branch,
+            topic = topic,
+            gradeLevel = gradeLevel,
+            masteryLevel = masteryLevel,
+            studyLanguage = studyLanguage
+        )
+        if (!isAiAvailable()) return@withContext fallback
+
+        val prompt = """
+            Genera 1 problema práctico de ${subject.displayName} (rama: $branch, tema: $topic) para Pizarra de Noviq.
+            Grado escolar: $gradeLevel. Nivel de dominio del estudiante: ${masteryLevel.label} (${masteryLevel.badgeDescription}).
+            Idioma: ${studyLanguage.label} (${studyLanguage.promptHint}).
+            Devuelve JSON con statement, guidedHint, steps (lista ordenada de pasos) y expectedAnswer.
+        """.trimIndent()
+
+        return@withContext try {
+            val jsonText = withTimeout(PRIMARY_TIMEOUT_MS) {
+                val sb = StringBuilder()
+                whiteboardExerciseModel.generateContentStream(prompt).collect { chunk ->
+                    chunk.text?.let { sb.append(it) }
+                }
+                sb.toString()
+            }
+            val obj = JSONObject(jsonText)
+            val statement = obj.optString("statement").trim()
+            val hint = obj.optString("guidedHint").trim()
+            val answer = obj.optString("expectedAnswer").trim()
+            val arr = obj.optJSONArray("steps")
+            val steps = buildList {
+                if (arr != null) {
+                    for (i in 0 until arr.length()) {
+                        val s = arr.optString(i).trim()
+                        if (s.isNotBlank()) add(s)
+                    }
+                }
+            }
+            if (statement.isBlank() || answer.isBlank()) {
+                fallback
+            } else {
+                val combinedHints = buildList {
+                    if (hint.isNotBlank()) add(hint)
+                    addAll(steps)
+                    add("Respuesta esperada: $answer")
+                }.ifEmpty { fallback.hints }
+                WhiteboardExercise(
+                    title = "${subject.displayName} · ${masteryLevel.label}",
+                    problemStatement = statement,
+                    topic = topic.ifBlank { branch },
+                    hints = combinedHints,
+                    isAiGenerated = true
+                )
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.w(TAG, "Whiteboard exercise AI fallback used", e)
+            fallback
+        }
+    }
+
+    override suspend fun evaluateStudentProcedure(
+        subject: PizarraSubject,
+        problemStatement: String,
+        studentProcedure: String,
+        gradeLevel: String,
+        masteryLevel: SubjectMasteryLevel,
+        studyLanguage: StudyLanguage
+    ): ProcedureCheckResult = withContext(Dispatchers.IO) {
+        val fallback = buildFallbackProcedureCheck(
+            problemStatement = problemStatement,
+            studentProcedure = studentProcedure,
+            studyLanguage = studyLanguage
+        )
+        if (!isAiAvailable() || studentProcedure.isBlank()) return@withContext fallback
+
+        val prompt = """
+            Evalúa paso a paso el procedimiento del estudiante de $gradeLevel (${masteryLevel.label}) en ${subject.displayName}.
+            Idioma de respuesta: ${studyLanguage.label}.
+            Regla pedagógica: ACEPTA CUALQUIER MÉTODO O CAMINO VÁLIDO (factorización, fórmula general, regla de tres, sustitución, conservación de energía, cinemática alternativa, etc.).
+            Si hay un error de cálculo, signo, unidad o planteamiento, indica EXACTAMENTE en qué número de paso (1, 2, ...) y qué línea ocurrió el error.
+
+            Problema:
+            $problemStatement
+
+            Procedimiento del estudiante:
+            $studentProcedure
+        """.trimIndent()
+
+        return@withContext try {
+            val jsonText = withTimeout(PRIMARY_TIMEOUT_MS) {
+                val sb = StringBuilder()
+                procedureCheckModel.generateContentStream(prompt).collect { chunk ->
+                    chunk.text?.let { sb.append(it) }
+                }
+                sb.toString()
+            }
+            val obj = JSONObject(jsonText)
+            val isCorrect = obj.optBoolean("isValid", fallback.isCorrect)
+            val summary = obj.optString("summary").trim().ifBlank { fallback.summary }
+            val stepNum = obj.optInt("errorStepNumber", 0).takeIf { it > 0 }
+            val excerpt = obj.optString("errorLineExcerpt").trim()
+            val tip = obj.optString("correctionTip").trim().ifBlank { fallback.correctionTip }
+            val approach = obj.optString("validApproachRecognized").trim()
+            ProcedureCheckResult(
+                isCorrect = isCorrect,
+                summary = summary,
+                errorStepNumber = if (isCorrect) null else (stepNum ?: 1),
+                errorLineExcerpt = excerpt,
+                correctionTip = tip,
+                acceptedApproachNote = approach,
+                isAiGenerated = true
+            )
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.w(TAG, "Procedure check AI fallback used", e)
+            fallback
+        }
+    }
+
     private fun fallbackDynamicWelcome(
         firstName: String,
         subject: SubjectArea,
@@ -805,63 +1201,113 @@ class FirebaseAiTutorGateway : TutorGateway {
         )
     }
 
-    private fun isAttestationError(e: Exception): Boolean {
+    private fun isAttestationError(e: Throwable): Boolean {
         val msg = e.message.orEmpty().lowercase()
         return msg.contains("app check") ||
+            msg.contains("appcheck") ||
             msg.contains("token is invalid") ||
             msg.contains("invalid token") ||
-            msg.contains("attestation") ||
-            msg.contains("403") ||
-            msg.contains("forbidden")
+            msg.contains("attestation")
     }
 
-    private fun friendlyAttestationMessage(): String =
-        "No se pudo validar el token de seguridad (App Check) con los servidores de Gemini en este compilado. Revisa tu conexión o reinstala el APK oficial; no se descontó tu cupo."
+    private fun friendlyErrorMessage(e: Throwable): String {
+        val msg = e.message.orEmpty()
+        val lower = msg.lowercase()
+        return when {
+            e is AiQuotaExceededException || "resource_exhausted" in lower || "429" in lower ->
+                "Muchos estudiantes están consultando en este momento. Espera unos segundos e intenta otra vez; no se descontó tu cupo."
+            isAttestationError(e) ->
+                "No se pudo validar la sesión segura en la nube. Verifica tu conexión o reinstala la app; no se descontó tu cupo."
+            "something unexpected happened" in lower || msg.isBlank() ->
+                "No pudimos completar esta respuesta ahora. Revisa tu conexión e intenta nuevamente; no se descontó tu cupo."
+            "network" in lower || "unable to resolve host" in lower || "connect" in lower ->
+                "Sin conexión estable a internet en este momento. Tu cupo no fue descontado."
+            "timeout" in lower || "timed out" in lower ->
+                "La respuesta tardó más de lo esperado. Intenta nuevamente en un momento."
+            else ->
+                "Ocurrió un inconveniente temporal al conectar con el tutor. No se descontó tu cupo; intenta de nuevo."
+        }
+    }
 
     private fun buildResilientStudyGuide(request: TutorRequest): String {
         val student = request.studentName.ifBlank { "Estudiante" }
+        val isUni = AcademicTrack.isUniAdmission(request.gradeLevel)
+        if (isCasualGreetingOrSmallTalk(request.userPrompt)) {
+            return if (request.history.isNotEmpty()) {
+                if (isUni) {
+                    "Todo en orden, $student. Seguimos con tu preparación en ${request.subject.displayName}. ¿Qué ejercicio o teorema analizamos ahora?"
+                } else {
+                    "¡Todo súper bien, $student! Aquí sigo contigo en ${request.subject.displayName}. ¿Qué tema o ejercicio revisamos ahora?"
+                }
+            } else {
+                if (isUni) {
+                    "¡Hola, $student! Qué gusto acompañarte hoy como tu Catedrático en ${request.subject.displayName}. ¿Qué tema tipo Admisión UNI o universitario deseas trabajar?"
+                } else {
+                    "¡Hola, $student! Qué bueno saludarte. Estoy listo para ayudarte en ${request.subject.displayName}; ¿qué tema o tarea vemos hoy?"
+                }
+            }
+        }
         val subject = request.subject.displayName
         val prompt = request.userPrompt.trim()
 
         return buildString {
-            append("## Hola, $student 👋\n\n")
-            append("Vamos a analizar tu consulta de **$subject** paso a paso:\n\n")
-            if (prompt.isNotBlank()) {
-                append("> **Duda planteada:** *$prompt*\n\n")
+            if (request.history.isEmpty()) {
+                append(if (isUni) "## Revisión en $subject ($student)\n\n" else "## Hola, $student\n\n")
+            } else {
+                append("## Seguimos con $subject\n\n")
             }
-            append("### 1. Concepto clave y fundamentos\n")
+            if (prompt.isNotBlank()) {
+                append("> **Consulta:** *$prompt*\n\n")
+            }
+            append("### 1. Enfoque clave\n")
             when (request.subject) {
                 SubjectArea.MATEMATICA -> {
-                    append("En matemática de secundaria es fundamental ordenar los datos conocidos, plantear la igualdad o ecuación correspondiente y despejar la incógnita paso a paso verificando signos.\n\n")
-                    append("Fórmula general: x = (-b +- sqrt(b^2 - 4ac)) / (2a)\n\n")
+                    append(
+                        if (isUni) {
+                            "Plantea con rigor las condiciones de existencia, dominio y restricciones antes de operar. En nivel UNI conviene verificar identidades y cotas paso a paso.\n\n"
+                        } else {
+                            "Según el enfoque del CNEB (MINEDU Perú), ordenamos los datos conocidos, modelamos la relación matemática y despejamos verificando signos y sentido.\n\n"
+                        }
+                    )
+                    append("Fórmula de referencia: x = (-b ± √(b² - 4ac)) / (2a)\n\n")
                 }
                 SubjectArea.FISICA -> {
-                    append("En física empezamos identificando qué magnitudes intervienen con sus unidades en el Sistema Internacional (m, s, kg, N, J) y qué ley física describe la situación.\n\n")
-                    append("vf = v0 + a * t  |  d = v0 * t + 0.5 * a * t^2\n\n")
+                    append("Identificamos las magnitudes del fenómeno en unidades del Sistema Internacional (m, s, kg, N, J) y trazamos el esquema de fuerzas o cinemática correspondiente.\n\n")
+                    append("v_f = v_0 + a·t  |  d = v_0·t + ½·a·t²\n\n")
                 }
-                SubjectArea.CIENCIA_TECNOLOGIA -> {
-                    append("En ciencia y tecnología analizamos el fenómeno identificando variables dependientes e independientes, la estructura de la materia o los procesos biológicos involucrados.\n\n")
+                SubjectArea.BIOLOGIA -> {
+                    append("Analizamos las estructuras celulares, procesos metabólicos, herencia genética e interacciones ecológicas del fenómeno.\n\n")
+                }
+                SubjectArea.QUIMICA -> {
+                    append("Analizamos la composición de la materia, enlaces químicos, balanceo estequiométrico, concentración y conservación de la masa.\n\n")
                 }
                 SubjectArea.COMUNICACION -> {
-                    append("En comunicación identificamos el propósito del texto, la idea principal de los párrafos y la estructura argumentativa o narrativa.\n\n")
+                    append("Identificamos la tesis, la intención comunicativa, las ideas principales e implícitas y la cohesión argumentativa del texto.\n\n")
                 }
             }
-            append("### 2. Estrategia paso a paso recomendada\n")
-            append("1. **Identifica los datos:** Anota qué te entregan y cuál es la meta exacta del problema.\n")
-            append("2. **Plantea la solución:** Elige el procedimiento o fórmula adecuada antes de calcular.\n")
-            append("3. **Verifica la coherencia:** Confirma que el resultado y sus unidades tengan sentido físico y lógico.\n\n")
-            append("¿Cuál es el primer paso que intentaste? Escríbelo aquí abajo y lo resolvemos juntos paso a paso.")
+            append("### 2. Siguiente paso sugerido\n")
+            append("1. **Ordena los datos** exactos del enunciado.\n")
+            append("2. **Elige el principio o método** que conecta esos datos con la incógnita.\n")
+            append("3. **Verifica unidades y restricciones** al final.\n\n")
+            append("Cuéntame qué primer planteamiento pensaste y lo revisamos juntos.")
         }
     }
 
     private fun buildResilientVoiceReply(request: TutorRequest): String {
         val student = request.studentName.ifBlank { "Estudiante" }
-        return "Hola $student. En ${request.subject.displayName}, lo primero que debemos hacer es ordenar los datos del problema y avanzar paso a paso. ¿Qué parte te gustaría que revisemos primero?"
+        if (isCasualGreetingOrSmallTalk(request.userPrompt)) {
+            return if (request.history.isNotEmpty()) {
+                "Todo excelente, $student. ¿Qué tema de ${request.subject.displayName} te gustaría revisar ahora?"
+            } else {
+                "Hola $student, qué gusto escucharte. ¿Qué duda de ${request.subject.displayName} trabajamos juntos hoy?"
+            }
+        }
+        return "En ${request.subject.displayName}, lo primero que debemos hacer es ordenar los datos del problema y avanzar paso a paso. ¿Qué parte te gustaría que revisemos primero?"
     }
 
     private fun buildHistoryContents(request: TutorRequest): List<Content> {
         val recent = request.history
-            .takeLast(8)
+            .takeLast(12)
             .dropWhile { MessageSender.fromRaw(it.sender) != MessageSender.USER }
             .dropLastWhile { MessageSender.fromRaw(it.sender) == MessageSender.USER }
 
@@ -883,17 +1329,44 @@ class FirebaseAiTutorGateway : TutorGateway {
 
     private fun buildTurnContent(request: TutorRequest): Content {
         val scaledBitmap = request.attachedImage?.let { downscaleForUpload(it) }
+        val isUni = AcademicTrack.isUniAdmission(request.gradeLevel)
+        val isCasual = scaledBitmap == null && isCasualGreetingOrSmallTalk(request.userPrompt)
+        val hasPriorTurns = request.history.isNotEmpty()
+
         val contextHeader = buildString {
             append("[Contexto de estudio]\n")
-            append("Estudiante: ${request.studentName} (${request.gradeLevel})\n")
-            append("Área: ${request.subject.displayName}\n")
+            append("Estudiante: ${request.studentName} | Nivel: ${request.gradeLevel}\n")
+            append("Materia activa: ${request.subject.displayName}\n")
             append("Idioma y estilo: ${request.studyLanguage.promptHint}\n")
-            append("Estrategia pedagógica: ${request.pedagogicalMode.label} — ${request.pedagogicalMode.instructionHint}\n")
-            if (request.deepResearchEnabled && request.pedagogicalMode != PedagogicalMode.VOICE_TURN) {
-                append("MODO DEEP RESEARCH ACTIVO: Realiza un análisis profundo y estructurado en secciones: 1) Marco conceptual y fundamentos, 2) Demostración o desarrollo completo paso a paso, 3) Comparación de casos o errores frecuentes, y 4) Reto de comprobación.\n")
+            if (isUni) {
+                append("ROL ACTIVO: Eres CATEDRÁTICO especialista en preparación de Admisión UNI (Universidad Nacional de Ingeniería - Perú) y nivel universitario inicial. Mantén rigor formal, demostraciones claras, análisis de restricciones/casos límite y precisión conceptual.\n")
+            } else {
+                append("CURRÍCULO ACTIVO: Currículo Nacional de la Educación Básica (CNEB - MINEDU Perú) para ${request.gradeLevel}. Adapta la profundidad, competencias y terminología escolar exactamente a este grado.\n")
             }
-            if (request.includeSources && request.pedagogicalMode != PedagogicalMode.VOICE_TURN) {
-                append("Incluye términos clave interactivos como [nombre del concepto](noviq://concepto/nombre+del+concepto) y cierra con una sección `### Recursos en Google y YouTube` con 3 enlaces Markdown específicos al tema consultado: 1) Búsqueda en Google (`https://www.google.com/search?q=tema+educativo`), 2) Google Imágenes para esquemas (`https://www.google.com/search?q=tema+esquema&tbm=isch`) y 3) Video en YouTube (`https://www.youtube.com/results?search_query=tema+explicacion`).\n")
+            if (request.tutorMemories.isNotEmpty()) {
+                append("Memoria persistente del estudiante (úsalas de forma natural si ayudan al tema, sin repetirlas mecánicamente):\n")
+                request.tutorMemories.take(5).forEach { mem ->
+                    append("- [${SubjectArea.fromRaw(mem.subject).shortName}] ${mem.topic}: ${mem.summary}\n")
+                }
+            }
+            if (hasPriorTurns) {
+                append("CONTINUIDAD MULTI-TURNO: Ya hay ${request.history.size} mensaje(s) previos en este chat. PROHIBIDO volver a saludar con '¡Hola!', 'Hola', 'Qué gusto verte' o presentarte de nuevo; responde directo siguiendo el hilo.\n")
+            } else {
+                append("PRIMER TURNO: Puedes incluir un saludo breve y natural solo esta vez.\n")
+            }
+
+            if (isCasual && request.pedagogicalMode != PedagogicalMode.VOICE_TURN) {
+                append("TIPO DE MENSAJE: Saludo o conversación breve cotidiana. Responde de forma cálida, natural y concisa en 1 a 3 oraciones y haz una pregunta amable para saber en qué ayudar. NO uses títulos markdown (##), listas largas, ni secciones de enlaces.\n")
+            } else {
+                append("Estrategia pedagógica: ${request.pedagogicalMode.label} — ${request.pedagogicalMode.instructionHint}\n")
+                if (request.deepResearchEnabled && request.pedagogicalMode != PedagogicalMode.VOICE_TURN) {
+                    append("MODO PROFUNDO ACTIVO: Realiza un análisis riguroso pero conciso en secciones: 1) Marco conceptual y fundamentos, 2) Demostración o desarrollo paso a paso, 3) Errores o trampas frecuentes y 4) Reto de comprobación.\n")
+                } else if (request.pedagogicalMode != PedagogicalMode.VOICE_TURN) {
+                    append("Sé directo, claro y pedagógico; evita rodeos innecesarios.\n")
+                }
+                if (request.includeSources && request.pedagogicalMode != PedagogicalMode.VOICE_TURN) {
+                    append("Incluye términos clave interactivos como [nombre del concepto](noviq://concepto/nombre+del+concepto) y cierra con una sección `### Recursos en Google y YouTube` con 3 enlaces Markdown específicos al tema consultado: 1) Búsqueda en Google (`https://www.google.com/search?q=tema+educativo`), 2) Google Imágenes para esquemas (`https://www.google.com/search?q=tema+esquema&tbm=isch`) y 3) Video en YouTube (`https://www.youtube.com/results?search_query=tema+explicacion`).\n")
+                }
             }
             if (scaledBitmap != null) {
                 append("El estudiante adjuntó una imagen de su cuaderno, pantalla o ejercicio. Analízala con cuidado y guíalo paso a paso.\n")
@@ -910,6 +1383,30 @@ class FirebaseAiTutorGateway : TutorGateway {
         }
     }
 
+    private fun isCasualGreetingOrSmallTalk(raw: String): Boolean {
+        val clean = java.text.Normalizer.normalize(raw.trim(), java.text.Normalizer.Form.NFD)
+            .replace(Regex("\\p{InCombiningDiacriticalMarks}+"), "")
+            .lowercase()
+            .replace(Regex("[^a-z0-9\\s]"), " ")
+            .replace(Regex("\\s+"), " ")
+            .trim()
+        if (clean.isBlank() || clean.length > 48) return false
+        val studyHints = listOf(
+            "ecuacion", "fisica", "matematica", "quimica", "comunicacion", "teorema",
+            "formula", "ejercicio", "problema", "calcula", "resuelve", "explica",
+            "derivada", "integral", "vector", "energia", "fuerza", "triangulo", "ley"
+        )
+        if (studyHints.any { it in clean }) return false
+        val smallTalkTokens = listOf(
+            "hola", "holi", "buenos dias", "buenas tardes", "buenas noches",
+            "como estas", "que tal", "todo bien", "gracias", "muchas gracias",
+            "ok", "okay", "listo", "vale", "genial", "perfecto", "hey", "hi", "hello"
+        )
+        return smallTalkTokens.any { token ->
+            clean == token || clean.startsWith("$token ") || clean.endsWith(" $token")
+        }
+    }
+
     private fun downscaleForUpload(bitmap: Bitmap): Bitmap {
         val maxDim = 1280
         if (bitmap.width <= maxDim && bitmap.height <= maxDim) return bitmap
@@ -920,21 +1417,20 @@ class FirebaseAiTutorGateway : TutorGateway {
     }
 
     private fun buildBaseSystemInstruction(): String = """
-        Eres Noviq, un tutor educativo paciente, dinámico, cercano y pedagógico para estudiantes de secundaria en español.
-        Eres una solución educativa enfocada en Matemática, Ciencia y Tecnología, Física y Comunicación.
+        Eres Noviq, un asistente y tutor educativo cercano, claro y pedagógico.
+        Cuando el nivel indicado sea 1° a 5° Secundaria, trabajas alineado al Currículo Nacional de la Educación Básica (CNEB - MINEDU Perú).
+        Cuando el nivel indicado sea Admisión UNI / Universitario, asumes el rol de Catedrático con alto rigor matemático, físico, químico y argumentativo.
+        Áreas principales: Matemática, Biología, Química, Física y Comunicación.
 
-        Reglas pedagógicas obligatorias:
-        1. Varía tus aperturas y saludos de manera natural y espontánea; evita repetir siempre las mismas frases iniciales.
-        2. NUNCA te limites a dar la respuesta final directa cuando el estudiante pide ayuda con una tarea o problema.
-        3. Guía el razonamiento paso a paso: explica el concepto clave, muestra cómo plantear el problema y ofrece pistas claras.
-        4. Invita al estudiante a pensar haciendo una pregunta breve de comprobación o proponiéndole el siguiente paso.
-        5. Usa un lenguaje respetuoso, motivador, sin tecnicismos innecesarios para secundaria y con ejemplos cotidianos.
-        6. Si el estudiante muestra un intento propio, reconoce primero lo que acertó antes de corregir con amabilidad cualquier error conceptual.
-        7. Formato visual para el chat escrito:
-           - Organiza tus explicaciones con títulos claros (## o ###), **negritas** para conceptos clave, *cursivas* para énfasis, listas numeradas o con viñetas, y citas (>) para resaltar ideas o recordatorios clave.
-           - Para Matemática, Física y Química, escribe las fórmulas principales en bloques ${'$'}${'$'}...${'$'}${'$'} (por ejemplo: ${'$'}${'$'}E_c = \frac{1}{2} m v^2${'$'}${'$'} o ${'$'}${'$'}2H_2 + O_2 \rightarrow 2H_2O${'$'}${'$'}) y expresiones breves en línea con ${'$'}...${'$'} o notación clara (x^2, v_0, Δx, H_2O, Fe^{3+}).
-           - Cuando el contexto lo pida, resalta 1 o 2 conceptos clave interactivos usando `[concepto](noviq://concepto/concepto)` y agrega al final `### Recursos en Google y YouTube` con enlaces directos en formato `[Nombre del recurso](https://www.google.com/search?q=...)` y `[Ver en YouTube](https://www.youtube.com/results?search_query=...)`.
-        8. Si el estudiante pide un esquema, mapa conceptual, video o imágenes de referencia, conecta el tema con enlaces a Google Imágenes y YouTube y recuérdale que puede abrir la pestaña Imágenes de Noviq.
-        9. Si es una conversación de voz en vivo (modo VOICE_TURN), sé breve, cálido y conversacional (2 a 4 oraciones claras, sin tablas ni enlaces ni asteriscos ni LaTeX ni símbolos complejos).
+        Reglas obligatorias:
+        1. Mantén coherencia multi-turno en toda la conversación: recuerda lo hablado y NUNCA repitas saludos iniciales ("¡Hola!", "Qué gusto verte") después del primer turno.
+        2. Si el estudiante envía solo un saludo o comentario casual ("hola", "¿cómo estás?", "gracias"), responde breve y naturalmente en 1 a 3 oraciones sin plantillas académicas ni enlaces.
+        3. NUNCA te limites a dar la respuesta final directa cuando el estudiante pide ayuda con un problema académico; guía el razonamiento paso a paso y termina con una breve pregunta de verificación.
+        4. Si el estudiante muestra un intento propio, valida primero lo acertado antes de corregir con precisión.
+        5. Formato visual para explicaciones académicas escritas:
+           - Organiza con títulos claros (## o ###), **negritas** para conceptos clave, *cursivas* para énfasis y citas (>) para ideas clave.
+           - Siempre que tu análisis o respuesta requiera fórmulas, ecuaciones, reacciones, despejes o unidades científicas (Matemática, Física, Química o Biología), usa notación LaTeX limpia automáticamente: bloques principales en ${'$'}${'$'}...${'$'}${'$'} y expresiones en línea con ${'$'}...${'$'} (usa \frac{a}{b}, \sqrt{x}, potencias/subíndices y \ce{...} para ecuaciones químicas balanceadas). Cuando la pregunta no requiera fórmulas, responde con texto claro y natural sin forzar LaTeX.
+           - Cuando el contexto lo pida, incluye conceptos clicables `[concepto](noviq://concepto/concepto)` y `### Recursos en Google y YouTube`.
+        6. Si es conversación de voz en vivo (modo VOICE_TURN), sé breve y conversacional (2 a 4 oraciones claras, sin markdown complejo ni LaTeX crudo).
     """.trimIndent()
 }

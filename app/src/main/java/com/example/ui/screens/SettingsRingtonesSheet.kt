@@ -161,7 +161,7 @@ fun SettingsRingtonesSheet(
                     fontWeight = FontWeight.ExtraBold
                 )
                 Text(
-                    text = "10 tonos listos para escuchar y guardar en tu dispositivo",
+                    text = "${NoviqRingtonesCatalog.tracks.size} tonos destacados, Noviq y Google Pixel listos para escuchar",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -273,8 +273,8 @@ fun SettingsRingtonesSheet(
                 shape = RoundedCornerShape(20.dp),
                 color = if (isActive) {
                     primaryWaveColor.copy(alpha = 0.14f)
-                } else if (track.isStarTrack) {
-                    MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.65f)
+                } else if (track.isStarTrack || track.isFeatured) {
+                    MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.64f)
                 } else {
                     MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.42f)
                 },
@@ -303,45 +303,43 @@ fun SettingsRingtonesSheet(
                     )
 
                     Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
-                        ) {
-                            Text(
-                                text = "${index + 1}. ${track.title}",
-                                style = MaterialTheme.typography.titleSmall,
-                                fontWeight = FontWeight.Bold,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.weight(1f, fill = false)
-                            )
-                            if (track.isStarTrack) {
-                                Surface(
-                                    shape = RoundedCornerShape(50),
-                                    color = primaryWaveColor.copy(alpha = 0.22f),
-                                    border = BorderStroke(0.8.dp, primaryWaveColor.copy(alpha = 0.65f))
+                        if (track.isStarTrack || track.isFeatured) {
+                            Surface(
+                                shape = RoundedCornerShape(50),
+                                color = primaryWaveColor.copy(alpha = 0.22f),
+                                border = BorderStroke(0.8.dp, primaryWaveColor.copy(alpha = 0.65f)),
+                                modifier = Modifier.testTag(
+                                    if (track.isStarTrack) "ringtone_star_badge_${track.id}"
+                                    else "ringtone_featured_badge_${track.id}"
+                                )
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(3.dp)
                                 ) {
-                                    Row(
-                                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(3.dp)
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.Rounded.AutoAwesome,
-                                            contentDescription = null,
-                                            tint = primaryWaveColor,
-                                            modifier = Modifier.size(11.dp)
-                                        )
-                                        Text(
-                                            text = "Pista estrella",
-                                            style = MaterialTheme.typography.labelSmall,
-                                            fontWeight = FontWeight.Bold,
-                                            color = primaryWaveColor
-                                        )
-                                    }
+                                    Icon(
+                                        imageVector = Icons.Rounded.AutoAwesome,
+                                        contentDescription = null,
+                                        tint = primaryWaveColor,
+                                        modifier = Modifier.size(11.dp)
+                                    )
+                                    Text(
+                                        text = if (track.isStarTrack) "Pista estrella" else "Destacado",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontWeight = FontWeight.Bold,
+                                        color = primaryWaveColor
+                                    )
                                 }
                             }
                         }
+                        Text(
+                            text = "${index + 1}. ${track.title}",
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
                         Text(
                             text = "${track.author} · ${track.durationHintLabel}",
                             style = MaterialTheme.typography.labelMedium,

@@ -1,37 +1,390 @@
 package com.example.ui.components
 
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.Image
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.ColorFilter
-import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PathFillType
+import androidx.compose.ui.graphics.PathMeasure
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.scale
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import com.example.R
 import com.example.data.repository.IconMonochromeStyle
 import com.example.data.repository.VisualVariant
+import com.example.ui.theme.LocalActiveSpecialEvent
 import com.example.ui.theme.LocalIsDarkTheme
+import kotlin.math.PI
+import kotlin.math.sin
+
+/**
+ * Vector programmatic representation of the official NOVIQ isotipo:
+ * chunky rounded "N" fused smoothly into an outlined Q-speech bubble with bottom-right tail
+ * and three centered dots inside a hollow chamber (`PathFillType.EvenOdd`).
+ *
+ * Includes morphing path-draw reveal, staggered 3-dot wave, and shimmer load sweep animations
+ * with zero dependency on raster images.
+ */
+@Composable
+fun NoviqOriginalEmblemVector(
+    color: Color,
+    accentColor: Color = color,
+    dotColor: Color = color,
+    shadowColor: Color? = null,
+    shadowOffsetDp: Dp = 1.4.dp,
+    animateEntrance: Boolean = false,
+    animateLoop: Boolean = true,
+    isThinking: Boolean = false,
+    reduceMotion: Boolean = false,
+    enableGlowAura: Boolean = false,
+    enableShimmerSweep: Boolean = false,
+    contentDescriptionText: String? = "Logotipo de Noviq",
+    modifier: Modifier = Modifier
+) {
+    val shouldAnimateReveal = animateEntrance && !reduceMotion
+    val revealAnim = remember { Animatable(if (shouldAnimateReveal) 0f else 1f) }
+
+    LaunchedEffect(shouldAnimateReveal) {
+        if (!shouldAnimateReveal) {
+            revealAnim.snapTo(1f)
+        } else {
+            revealAnim.snapTo(0f)
+            revealAnim.animateTo(
+                targetValue = 1f,
+                animationSpec = tween(durationMillis = 1050, easing = FastOutSlowInEasing)
+            )
+        }
+    }
+
+    val cyclePhase = if (reduceMotion || !animateLoop) {
+        0f
+    } else {
+        val infinite = rememberInfiniteTransition(label = "noviq_emblem_cycle")
+        val durationMs = if (isThinking) 1350 else 2800
+        val phase by infinite.animateFloat(
+            initialValue = 0f,
+            targetValue = (2.0 * PI).toFloat(),
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = durationMs, easing = LinearEasing),
+                repeatMode = RepeatMode.Restart
+            ),
+            label = "emblem_wave_phase"
+        )
+        phase
+    }
+
+    val shimmerProgress = if (reduceMotion || (!enableShimmerSweep && !isThinking)) {
+        -1f
+    } else {
+        val infinite = rememberInfiniteTransition(label = "noviq_emblem_shimmer")
+        val s by infinite.animateFloat(
+            initialValue = -0.35f,
+            targetValue = 1.35f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = if (isThinking) 1400 else 2600, easing = FastOutSlowInEasing),
+                repeatMode = RepeatMode.Restart
+            ),
+            label = "emblem_shimmer_x"
+        )
+        s
+    }
+
+    val outerPath = remember { Path() }
+    val innerHolePath = remember { Path() }
+    val combinedPath = remember { Path() }
+    val tracePath = remember { Path() }
+    val holeTracePath = remember { Path() }
+    val pathMeasure = remember { PathMeasure() }
+
+    val semanticMod = if (contentDescriptionText != null) {
+        modifier.semantics { contentDescription = contentDescriptionText }
+    } else {
+        modifier
+    }
+
+    Canvas(modifier = semanticMod) {
+        val canvasW = size.width
+        val canvasH = size.height
+        if (canvasW <= 1f || canvasH <= 1f) return@Canvas
+
+        // Maintain exact official glyph aspect ratio (100 x 68)
+        val targetRatio = 100f / 68f
+        val drawW = minOf(canvasW, canvasH * targetRatio)
+        val drawH = drawW / targetRatio
+        val ox = (canvasW - drawW) / 2f
+        val oy = (canvasH - drawH) / 2f
+
+        fun px(x: Float): Float = ox + (x / 100f) * drawW
+        fun py(y: Float): Float = oy + (y / 68f) * drawH
+
+        outerPath.reset()
+        // Start at bottom of N left pillar
+        outerPath.moveTo(px(12.5f), py(59.5f))
+        outerPath.cubicTo(px(6.2f), py(59.5f), px(3.5f), py(54.8f), px(3.5f), py(48.0f))
+        outerPath.lineTo(px(3.5f), py(16.0f))
+        outerPath.cubicTo(px(3.5f), py(8.2f), px(8.2f), py(4.2f), px(14.8f), py(4.2f))
+        outerPath.cubicTo(px(20.6f), py(4.2f), px(24.2f), py(8.0f), px(27.8f), py(13.0f))
+        // Upper diagonal slope down into valley before Q bubble top
+        outerPath.lineTo(px(39.0f), py(27.0f))
+        // Q speech-bubble top dome
+        outerPath.cubicTo(px(42.5f), py(12.2f), px(53.8f), py(3.8f), px(69.5f), py(3.8f))
+        outerPath.cubicTo(px(86.4f), py(3.8f), px(96.6f), py(15.6f), px(96.6f), py(31.5f))
+        outerPath.cubicTo(px(96.6f), py(39.2f), px(93.4f), py(46.2f), px(88.2f), py(51.2f))
+        // Speech bubble pointed tail at ~5 o'clock
+        outerPath.cubicTo(px(89.6f), py(56.5f), px(91.2f), py(61.4f), px(89.6f), py(64.0f))
+        outerPath.cubicTo(px(88.0f), py(66.2f), px(84.4f), py(65.5f), px(80.4f), py(62.2f))
+        outerPath.lineTo(px(75.5f), py(57.8f))
+        // Bottom curve into N diagonal foot
+        outerPath.cubicTo(px(68.8f), py(60.0f), px(61.0f), py(59.8f), px(54.8f), py(57.0f))
+        outerPath.cubicTo(px(49.5f), py(60.2f), px(41.5f), py(60.0f), px(36.8f), py(54.0f))
+        // Inner bottom diagonal face back to N's left vertical pillar
+        outerPath.lineTo(px(22.6f), py(36.2f))
+        outerPath.cubicTo(px(21.8f), py(35.0f), px(21.25f), py(35.8f), px(21.25f), py(38.2f))
+        outerPath.lineTo(px(21.25f), py(50.5f))
+        outerPath.cubicTo(px(21.25f), py(55.8f), px(17.8f), py(59.5f), px(12.5f), py(59.5f))
+        outerPath.close()
+
+        innerHolePath.reset()
+        innerHolePath.moveTo(px(58.0f), py(14.0f))
+        innerHolePath.cubicTo(px(57.2f), py(24.5f), px(57.2f), py(37.5f), px(58.0f), py(48.0f))
+        innerHolePath.cubicTo(px(64.5f), py(51.5f), px(74.5f), py(51.2f), px(81.8f), py(45.8f))
+        innerHolePath.cubicTo(px(86.8f), py(41.8f), px(87.8f), py(35.5f), px(87.2f), py(28.0f))
+        innerHolePath.cubicTo(px(86.4f), py(18.8f), px(79.0f), py(12.2f), px(69.5f), py(12.0f))
+        innerHolePath.cubicTo(px(64.2f), py(11.9f), px(60.2f), py(12.5f), px(58.0f), py(14.0f))
+        innerHolePath.close()
+
+        combinedPath.reset()
+        combinedPath.fillType = PathFillType.EvenOdd
+        combinedPath.addPath(outerPath)
+        combinedPath.addPath(innerHolePath)
+
+        val reveal = revealAnim.value.coerceIn(0f, 1f)
+        val idleBreath = if (reduceMotion || !animateLoop) {
+            1f
+        } else {
+            val amp = if (isThinking) 0.028f else 0.014f
+            1f + sin(cyclePhase) * amp
+        }
+
+        val morphScale = if (reveal < 1f) {
+            (0.86f + 0.14f * FastOutSlowInEasing.transform(reveal)) * idleBreath
+        } else {
+            idleBreath
+        }
+
+        // Optional ambient glow behind unframed hero
+        if (enableGlowAura) {
+            val auraPulse = if (reduceMotion) 0.5f else (0.5f + 0.5f * sin(cyclePhase))
+            drawCircle(
+                brush = Brush.radialGradient(
+                    colors = listOf(
+                        accentColor.copy(alpha = (0.26f + 0.12f * auraPulse) * reveal),
+                        color.copy(alpha = (0.12f + 0.06f * auraPulse) * reveal),
+                        Color.Transparent
+                    ),
+                    center = Offset(canvasW / 2f, canvasH / 2f),
+                    radius = maxOf(canvasW, canvasH) * 0.62f
+                ),
+                radius = maxOf(canvasW, canvasH) * 0.62f,
+                center = Offset(canvasW / 2f, canvasH / 2f)
+            )
+        }
+
+        scale(scale = morphScale, pivot = Offset(canvasW / 2f, canvasH / 2f)) {
+            // Optional 3D shadow depth (only once fill materializes)
+            val fillReveal = ((reveal - 0.34f) / 0.54f).coerceIn(0f, 1f)
+            val easedFillAlpha = FastOutSlowInEasing.transform(fillReveal)
+
+            if (shadowColor != null && easedFillAlpha > 0.05f) {
+                val shiftPx = shadowOffsetDp.toPx()
+                val shadowPath = Path().apply {
+                    fillType = PathFillType.EvenOdd
+                    addPath(combinedPath, Offset(shiftPx * 0.65f, shiftPx))
+                }
+                drawPath(
+                    path = shadowPath,
+                    color = shadowColor.copy(alpha = shadowColor.alpha * easedFillAlpha)
+                )
+            }
+
+            // Phase 1 & morph transition: progressive luminous vector contour draw
+            if (reveal < 0.99f) {
+                val strokeProgress = (reveal / 0.66f).coerceIn(0f, 1f)
+                val strokeFadeOut = if (reveal > 0.60f) {
+                    (1f - ((reveal - 0.60f) / 0.39f)).coerceIn(0f, 1f)
+                } else {
+                    1f
+                }
+                if (strokeFadeOut > 0.01f) {
+                    pathMeasure.setPath(outerPath, forceClosed = true)
+                    val totalLen = pathMeasure.length
+                    tracePath.reset()
+                    pathMeasure.getSegment(0f, totalLen * strokeProgress, tracePath, startWithMoveTo = true)
+                    val contourStrokeWidth = (drawW * 0.036f).coerceIn(1.6.dp.toPx(), 4.2.dp.toPx())
+                    drawPath(
+                        path = tracePath,
+                        brush = Brush.linearGradient(
+                            colors = listOf(color, accentColor, color),
+                            start = Offset(ox, oy),
+                            end = Offset(ox + drawW, oy + drawH)
+                        ),
+                        alpha = strokeFadeOut,
+                        style = Stroke(
+                            width = contourStrokeWidth,
+                            cap = StrokeCap.Round,
+                            join = StrokeJoin.Round
+                        )
+                    )
+
+                    val holeProgress = ((reveal - 0.22f) / 0.44f).coerceIn(0f, 1f)
+                    if (holeProgress > 0f) {
+                        pathMeasure.setPath(innerHolePath, forceClosed = true)
+                        holeTracePath.reset()
+                        pathMeasure.getSegment(0f, pathMeasure.length * holeProgress, holeTracePath, true)
+                        drawPath(
+                            path = holeTracePath,
+                            color = accentColor.copy(alpha = 0.85f * strokeFadeOut),
+                            style = Stroke(
+                                width = contourStrokeWidth * 0.78f,
+                                cap = StrokeCap.Round,
+                                join = StrokeJoin.Round
+                            )
+                        )
+                    }
+                }
+            }
+
+            // Phase 2: Solid / Shimmer-Swept extracted EvenOdd silhouette
+            if (easedFillAlpha > 0.01f) {
+                val fillBrush = if (shimmerProgress >= -0.30f) {
+                    val centerSweep = ox + drawW * shimmerProgress
+                    val band = drawW * 0.28f
+                    val highlight = lerp(color, Color.White, 0.58f)
+                    Brush.linearGradient(
+                        colors = listOf(color, highlight, accentColor, color),
+                        start = Offset(centerSweep - band, oy),
+                        end = Offset(centerSweep + band, oy + drawH)
+                    )
+                } else if (accentColor != color) {
+                    Brush.linearGradient(
+                        colors = listOf(color, lerp(color, accentColor, 0.35f)),
+                        start = Offset(ox, oy),
+                        end = Offset(ox + drawW, oy + drawH)
+                    )
+                } else {
+                    Brush.linearGradient(
+                        colors = listOf(color, color),
+                        start = Offset(ox, oy),
+                        end = Offset(ox + drawW, oy + drawH)
+                    )
+                }
+
+                drawPath(
+                    path = combinedPath,
+                    brush = fillBrush,
+                    alpha = easedFillAlpha
+                )
+
+                // Soft thinking outline pulse around the glyph when actively processing
+                if (isThinking && !reduceMotion) {
+                    val pulseAlpha = 0.26f + 0.24f * (0.5f + 0.5f * sin(cyclePhase * 1.4f))
+                    drawPath(
+                        path = outerPath,
+                        color = accentColor.copy(alpha = pulseAlpha),
+                        style = Stroke(
+                            width = (drawW * 0.022f).coerceIn(1.2.dp.toPx(), 3.dp.toPx()),
+                            join = StrokeJoin.Round
+                        )
+                    )
+                }
+            }
+
+            // 3 centered dots inside Q speech chamber with staggered reveal & live conversation wave
+            val dotRadiusBase = drawW * 0.0285f
+            val dotXs = listOf(64.0f, 72.4f, 80.8f)
+            val dotYBase = py(31.8f)
+
+            dotXs.forEachIndexed { idx, xNorm ->
+                val dotStart = 0.48f + idx * 0.11f
+                val dotReveal = ((reveal - dotStart) / 0.24f).coerceIn(0f, 1f)
+                if (dotReveal > 0.01f) {
+                    // Subtle elastic overshoot during entrance
+                    val popScale = if (dotReveal < 1f) {
+                        val s = FastOutSlowInEasing.transform(dotReveal)
+                        if (s < 0.7f) (s / 0.7f) * 1.18f else 1.18f - ((s - 0.7f) / 0.3f) * 0.18f
+                    } else {
+                        1f
+                    }
+                    val waveAmp = when {
+                        reduceMotion || !animateLoop -> 0f
+                        isThinking -> drawH * 0.044f
+                        else -> drawH * 0.016f
+                    }
+                    val waveSin = if (reduceMotion || !animateLoop) 0f else sin(cyclePhase - idx * 0.92f)
+                    val dotY = dotYBase + waveSin * waveAmp
+                    val dotPulseScale = if (reduceMotion || !animateLoop) {
+                        1f
+                    } else {
+                        val pulseAmp = if (isThinking) 0.16f else 0.06f
+                        1f + waveSin * pulseAmp
+                    }
+                    val cxDot = px(xNorm)
+
+                    if (shadowColor != null) {
+                        val shiftPx = shadowOffsetDp.toPx()
+                        drawCircle(
+                            color = shadowColor.copy(alpha = shadowColor.alpha * dotReveal),
+                            radius = dotRadiusBase * popScale * dotPulseScale,
+                            center = Offset(cxDot + shiftPx * 0.55f, dotY + shiftPx * 0.75f)
+                        )
+                    }
+
+                    drawCircle(
+                        color = dotColor.copy(alpha = dotReveal),
+                        radius = dotRadiusBase * popScale * dotPulseScale,
+                        center = Offset(cxDot, dotY)
+                    )
+                }
+            }
+        }
+    }
+}
 
 @Composable
 fun NoviqLogoBadge(
@@ -39,50 +392,62 @@ fun NoviqLogoBadge(
     iconStyle: IconMonochromeStyle = IconMonochromeStyle.CRISTAL,
     isSelected: Boolean = false,
     reduceMotion: Boolean = false,
+    respectSpecialEvent: Boolean = true,
+    animateEntrance: Boolean = false,
+    animateDots: Boolean = true,
     modifier: Modifier = Modifier,
     size: Dp = 44.dp,
     cornerRadius: Dp = 14.dp
 ) {
     val isDark = LocalIsDarkTheme.current
+    val activeEvent = if (respectSpecialEvent) LocalActiveSpecialEvent.current else null
 
-    val targetContainer = when (iconStyle) {
-        IconMonochromeStyle.CLARO -> Color(0xFFFFFFFF)
-        IconMonochromeStyle.OSCURO -> Color(0xFF0A0A0D)
-        IconMonochromeStyle.AZUL_NOCHE -> Color(0xFF1E2038)
-        IconMonochromeStyle.DEGRADADO -> Color(0xFF2563EB)
-        IconMonochromeStyle.GRADIENTE -> Color(0xFF4F46E5)
-        IconMonochromeStyle.CRISTAL -> if (isDark) Color(0xFF1A2538) else Color(0xFFE0F2FE)
-        IconMonochromeStyle.ELEGANTE -> Color(0xFF111827)
-        IconMonochromeStyle.SIMPLE -> if (isDark) Color(0xFF18181B) else Color(0xFFF4F4F5)
-    }
-
-    val targetBorder = when (iconStyle) {
-        IconMonochromeStyle.CLARO -> if (isSelected) Color(0xFF0F172A) else Color(0xFFD1D5DB)
-        IconMonochromeStyle.OSCURO -> if (isSelected) Color.White else Color(0xFF27272A)
-        IconMonochromeStyle.AZUL_NOCHE -> if (isSelected) Color(0xFF93C5FD) else Color(0xFF4338CA)
-        IconMonochromeStyle.DEGRADADO -> if (isSelected) Color.White else Color(0xFF93C5FD).copy(alpha = 0.65f)
-        IconMonochromeStyle.GRADIENTE -> if (isSelected) Color.White else Color(0xFFC084FC).copy(alpha = 0.72f)
+    val targetBorder = if (activeEvent != null) {
+        activeEvent.primaryColor.copy(alpha = 0.85f)
+    } else when (iconStyle) {
+        IconMonochromeStyle.ICON_3D -> if (isSelected) Color.White else Color(0xFF60A5FA).copy(alpha = 0.85f)
         IconMonochromeStyle.CRISTAL -> if (isDark) Color(0xFF7DD3FC).copy(alpha = 0.85f) else Color(0xFF0284C7).copy(alpha = 0.7f)
-        IconMonochromeStyle.ELEGANTE -> if (isSelected) Color(0xFFFDE68A) else Color(0xFFD97706).copy(alpha = 0.75f)
-        IconMonochromeStyle.SIMPLE -> if (isSelected) Color(0xFF71717A) else Color.Transparent
+        IconMonochromeStyle.LIQUID_GLASS -> if (isSelected) Color.White else Color(0xFFBAE6FD).copy(alpha = 0.9f)
+        IconMonochromeStyle.NEON -> if (isSelected) Color(0xFF38BDF8) else Color(0xFF22D3EE).copy(alpha = 0.85f)
+        IconMonochromeStyle.GRADIENTE_NEGRO -> if (isSelected) Color.White else Color(0xFF3F3F46)
+        IconMonochromeStyle.GRADIENTE_LUZ -> if (isSelected) Color(0xFF0284C7) else Color(0xFFBAE6FD)
+        IconMonochromeStyle.TREN_NEGRO -> if (isSelected) Color(0xFF38BDF8) else Color(0xFF27272A)
+        IconMonochromeStyle.TREN_BLANCO -> if (isSelected) Color(0xFF0F172A) else Color(0xFFCBD5E1)
+        IconMonochromeStyle.CENIT_BLANCO -> if (isSelected) Color(0xFF0F172A) else Color(0xFFE2E8F0)
+        IconMonochromeStyle.PERLA_AURORA -> if (isSelected) Color(0xFFA855F7) else Color(0xFFFDE68A).copy(alpha = 0.85f)
+        IconMonochromeStyle.ESTATICO -> if (isSelected) Color.White else Color(0xFF374151)
+        IconMonochromeStyle.CENIT_DARK -> if (isSelected) Color(0xFF93C5FD) else Color(0xFF334155)
+        IconMonochromeStyle.SIMPLE -> if (isSelected) Color(0xFF64748B) else Color(0xFF94A3B8).copy(alpha = 0.45f)
     }
 
-    val targetEmblemTint = when (iconStyle) {
-        IconMonochromeStyle.CLARO -> Color(0xFF0F172A)
-        IconMonochromeStyle.OSCURO -> Color(0xFFFFFFFF)
-        IconMonochromeStyle.AZUL_NOCHE -> Color(0xFFFFFFFF)
-        IconMonochromeStyle.DEGRADADO -> Color(0xFFFFFFFF)
-        IconMonochromeStyle.GRADIENTE -> Color(0xFFFFFFFF)
+    val targetEmblemTint = if (activeEvent != null) {
+        Color.White
+    } else when (iconStyle) {
+        IconMonochromeStyle.ICON_3D -> Color.White
         IconMonochromeStyle.CRISTAL -> if (isDark) Color(0xFF7DD3FC) else Color(0xFF0369A1)
-        IconMonochromeStyle.ELEGANTE -> Color(0xFFFDE68A)
+        IconMonochromeStyle.LIQUID_GLASS -> Color(0xFF0F172A)
+        IconMonochromeStyle.NEON -> Color(0xFF38BDF8)
+        IconMonochromeStyle.GRADIENTE_NEGRO -> Color(0xFFF8FAFC)
+        IconMonochromeStyle.GRADIENTE_LUZ -> Color(0xFF0F172A)
+        IconMonochromeStyle.TREN_NEGRO -> Color(0xFFFFFFFF)
+        IconMonochromeStyle.TREN_BLANCO -> Color(0xFF0F172A)
+        IconMonochromeStyle.CENIT_BLANCO -> Color(0xFF0F172A)
+        IconMonochromeStyle.PERLA_AURORA -> Color(0xFF312E81)
+        IconMonochromeStyle.ESTATICO -> Color.White
+        IconMonochromeStyle.CENIT_DARK -> Color(0xFFE2E8F0)
         IconMonochromeStyle.SIMPLE -> if (isDark) Color(0xFFF4F4F5) else Color(0xFF18181B)
     }
 
-    val containerColor by animateColorAsState(
-        targetValue = targetContainer,
-        animationSpec = if (reduceMotion) tween(0) else tween(260),
-        label = "icon_bg"
-    )
+    val targetAccentTint = if (activeEvent != null) {
+        activeEvent.tertiaryColor
+    } else when (iconStyle) {
+        IconMonochromeStyle.NEON -> Color(0xFF818CF8)
+        IconMonochromeStyle.CRISTAL -> if (isDark) Color(0xFF38BDF8) else Color(0xFF0284C7)
+        IconMonochromeStyle.ICON_3D -> Color(0xFFBAE6FD)
+        IconMonochromeStyle.PERLA_AURORA -> Color(0xFF6366F1)
+        else -> targetEmblemTint
+    }
+
     val borderColor by animateColorAsState(
         targetValue = targetBorder,
         animationSpec = if (reduceMotion) tween(0) else tween(260),
@@ -92,6 +457,11 @@ fun NoviqLogoBadge(
         targetValue = targetEmblemTint,
         animationSpec = if (reduceMotion) tween(0) else tween(260),
         label = "icon_emblem_tint"
+    )
+    val accentTint by animateColorAsState(
+        targetValue = targetAccentTint,
+        animationSpec = if (reduceMotion) tween(0) else tween(260),
+        label = "icon_accent_tint"
     )
     val scale by animateFloatAsState(
         targetValue = if (isSelected && !reduceMotion) 1.06f else 1f,
@@ -103,21 +473,15 @@ fun NoviqLogoBadge(
     )
 
     val shape = RoundedCornerShape(cornerRadius)
-    val bgBrush = when (iconStyle) {
-        IconMonochromeStyle.CLARO -> Brush.linearGradient(listOf(Color(0xFFFFFFFF), Color(0xFFF8FAFC)))
-        IconMonochromeStyle.OSCURO -> Brush.linearGradient(listOf(Color(0xFF09090B), Color(0xFF18181B)))
-        IconMonochromeStyle.AZUL_NOCHE -> Brush.linearGradient(
-            colors = listOf(Color(0xFF0B1120), Color(0xFF1E2038), Color(0xFF312E81)),
+    val bgBrush = if (activeEvent != null) {
+        Brush.linearGradient(
+            colors = listOf(activeEvent.primaryColor, activeEvent.secondaryColor, activeEvent.tertiaryColor.copy(alpha = 0.85f)),
             start = Offset.Zero,
             end = Offset(140f, 140f)
         )
-        IconMonochromeStyle.DEGRADADO -> Brush.linearGradient(
-            colors = listOf(Color(0xFF1D4ED8), Color(0xFF3B82F6), Color(0xFF60A5FA)),
-            start = Offset.Zero,
-            end = Offset(140f, 140f)
-        )
-        IconMonochromeStyle.GRADIENTE -> Brush.linearGradient(
-            colors = listOf(Color(0xFF06B6D4), Color(0xFF4F46E5), Color(0xFFEC4899)),
+    } else when (iconStyle) {
+        IconMonochromeStyle.ICON_3D -> Brush.linearGradient(
+            colors = listOf(Color(0xFF1E3A8A), Color(0xFF2563EB), Color(0xFF38BDF8)),
             start = Offset.Zero,
             end = Offset(140f, 140f)
         )
@@ -134,48 +498,132 @@ fun NoviqLogoBadge(
                 end = Offset(140f, 140f)
             )
         }
-        IconMonochromeStyle.ELEGANTE -> Brush.linearGradient(
-            colors = listOf(Color(0xFF0B0F19), Color(0xFF1F2937)),
+        IconMonochromeStyle.LIQUID_GLASS -> Brush.linearGradient(
+            colors = listOf(Color(0xFFE0F2FE), Color(0xFFBFDBFE), Color(0xFFDDD6FE)),
             start = Offset.Zero,
             end = Offset(140f, 140f)
         )
-        IconMonochromeStyle.SIMPLE -> Brush.linearGradient(listOf(containerColor, containerColor))
+        IconMonochromeStyle.NEON -> Brush.linearGradient(
+            colors = listOf(Color(0xFF090D16), Color(0xFF1E1B4B), Color(0xFF0E7490)),
+            start = Offset.Zero,
+            end = Offset(140f, 140f)
+        )
+        IconMonochromeStyle.GRADIENTE_NEGRO -> Brush.linearGradient(
+            colors = listOf(Color(0xFF040507), Color(0xFF141820), Color(0xFF27272A)),
+            start = Offset.Zero,
+            end = Offset(140f, 140f)
+        )
+        IconMonochromeStyle.GRADIENTE_LUZ -> Brush.linearGradient(
+            colors = listOf(Color(0xFFFFFFFF), Color(0xFFE0F2FE), Color(0xFFDBEAFE)),
+            start = Offset.Zero,
+            end = Offset(140f, 140f)
+        )
+        IconMonochromeStyle.TREN_NEGRO -> Brush.verticalGradient(
+            colors = listOf(Color(0xFF09090B), Color(0xFF18181B), Color(0xFF09090B))
+        )
+        IconMonochromeStyle.TREN_BLANCO -> Brush.verticalGradient(
+            colors = listOf(Color(0xFFF8FAFC), Color(0xFFE2E8F0), Color(0xFFF8FAFC))
+        )
+        IconMonochromeStyle.CENIT_BLANCO -> Brush.linearGradient(
+            colors = listOf(Color(0xFFFFFFFF), Color(0xFFF8FAFC), Color(0xFFF1F5F9))
+        )
+        IconMonochromeStyle.PERLA_AURORA -> Brush.linearGradient(
+            colors = listOf(Color(0xFFFDF4FF), Color(0xFFE0F2FE), Color(0xFFFEF3C7)),
+            start = Offset.Zero,
+            end = Offset(140f, 140f)
+        )
+        IconMonochromeStyle.ESTATICO -> Brush.linearGradient(
+            colors = listOf(Color(0xFF111827), Color(0xFF111827))
+        )
+        IconMonochromeStyle.CENIT_DARK -> Brush.linearGradient(
+            colors = listOf(Color(0xFF0B101B), Color(0xFF111827), Color(0xFF1E293B)),
+            start = Offset.Zero,
+            end = Offset(140f, 140f)
+        )
+        IconMonochromeStyle.SIMPLE -> if (isDark) {
+            Brush.linearGradient(listOf(Color(0xFF27272A), Color(0xFF141418)))
+        } else {
+            Brush.linearGradient(listOf(Color(0xFFFFFFFF), Color(0xFFE4E4E7)))
+        }
     }
 
     val sheenBrush = when (iconStyle) {
-        IconMonochromeStyle.CRISTAL -> Brush.verticalGradient(
-            listOf(Color.White.copy(alpha = if (isDark) 0.18f else 0.55f), Color.Transparent)
+        IconMonochromeStyle.CRISTAL, IconMonochromeStyle.LIQUID_GLASS -> Brush.verticalGradient(
+            listOf(Color.White.copy(alpha = if (isDark) 0.24f else 0.62f), Color.Transparent)
+        )
+        IconMonochromeStyle.ICON_3D, IconMonochromeStyle.PERLA_AURORA -> Brush.verticalGradient(
+            listOf(Color.White.copy(alpha = 0.28f), Color.Transparent, Color.Black.copy(alpha = 0.14f))
+        )
+        IconMonochromeStyle.SIMPLE -> Brush.verticalGradient(
+            listOf(Color.White.copy(alpha = if (isDark) 0.08f else 0.45f), Color.Black.copy(alpha = 0.08f))
         )
         else -> null
     }
 
-    val borderWidth = when {
-        iconStyle == IconMonochromeStyle.SIMPLE && !isSelected -> 0.dp
-        isSelected -> 2.dp
-        else -> 1.15.dp
-    }
+    val has3DReliefShadow = iconStyle == IconMonochromeStyle.SIMPLE ||
+        iconStyle == IconMonochromeStyle.ICON_3D ||
+        iconStyle == IconMonochromeStyle.LIQUID_GLASS ||
+        iconStyle == IconMonochromeStyle.PERLA_AURORA
+
+    val reliefShadowColor = if (has3DReliefShadow) {
+        Color.Black.copy(alpha = if (iconStyle == IconMonochromeStyle.SIMPLE) 0.24f else 0.34f)
+    } else null
+
+    val borderWidth = if (isSelected) 2.dp else 1.15.dp
 
     Box(
         modifier = modifier
             .scale(scale)
             .size(size)
+            .then(
+                if (has3DReliefShadow) {
+                    Modifier.shadow(
+                        elevation = if (iconStyle == IconMonochromeStyle.ICON_3D) 6.dp else 3.dp,
+                        shape = shape,
+                        clip = false
+                    )
+                } else Modifier
+            )
             .clip(shape)
             .background(bgBrush)
-            .then(
-                if (sheenBrush != null) Modifier.background(sheenBrush) else Modifier
-            )
-            .then(
-                if (borderWidth > 0.dp) Modifier.border(BorderStroke(borderWidth, borderColor), shape) else Modifier
-            )
-            .padding((size * 0.14f).coerceAtLeast(4.dp)),
+            .then(if (sheenBrush != null) Modifier.background(sheenBrush) else Modifier)
+            .border(BorderStroke(borderWidth, borderColor), shape),
         contentAlignment = Alignment.Center
     ) {
-        Image(
-            painter = painterResource(id = R.drawable.noviq_emblem),
-            contentDescription = "Logotipo de Noviq",
-            contentScale = ContentScale.Fit,
-            colorFilter = ColorFilter.tint(emblemTint),
-            modifier = Modifier.fillMaxSize()
-        )
+        if (iconStyle == IconMonochromeStyle.TREN_NEGRO || iconStyle == IconMonochromeStyle.TREN_BLANCO) {
+            val railColor = if (iconStyle == IconMonochromeStyle.TREN_NEGRO) {
+                Color.White.copy(alpha = 0.14f)
+            } else {
+                Color(0xFF0F172A).copy(alpha = 0.10f)
+            }
+            Canvas(modifier = Modifier.fillMaxSize()) {
+                val stroke = 1.6.dp.toPx()
+                drawLine(railColor, Offset(0f, this.size.height * 0.24f), Offset(this.size.width, this.size.height * 0.24f), strokeWidth = stroke)
+                drawLine(railColor, Offset(0f, this.size.height * 0.76f), Offset(this.size.width, this.size.height * 0.76f), strokeWidth = stroke)
+            }
+        }
+
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding((size * 0.16f).coerceAtLeast(5.dp)),
+            contentAlignment = Alignment.Center
+        ) {
+            NoviqOriginalEmblemVector(
+                color = emblemTint,
+                accentColor = accentTint,
+                dotColor = emblemTint,
+                shadowColor = reliefShadowColor,
+                shadowOffsetDp = 1.6.dp,
+                animateEntrance = animateEntrance,
+                animateLoop = animateDots && !reduceMotion,
+                isThinking = isSelected,
+                reduceMotion = reduceMotion,
+                enableGlowAura = false,
+                enableShimmerSweep = animateEntrance || isSelected,
+                contentDescriptionText = "Logotipo de Noviq",
+                modifier = Modifier.fillMaxSize()
+            )
+        }
     }
 }

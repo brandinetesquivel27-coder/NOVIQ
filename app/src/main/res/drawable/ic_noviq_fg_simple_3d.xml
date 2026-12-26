@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+    <item android:top="3dp" android:left="2dp">
+        <bitmap
+            android:gravity="fill"
+            android:tint="#330F172A"
+            android:src="@drawable/noviq_fg_dark" />
+    </item>
+    <item>
+        <bitmap
+            android:gravity="fill"
+            android:src="@drawable/noviq_fg_dark" />
+    </item>
+</layer-list>

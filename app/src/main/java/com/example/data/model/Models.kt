@@ -23,15 +23,26 @@ enum class SubjectArea(
             "Porcentajes, proporcionalidad y estadística"
         )
     ),
-    CIENCIA_TECNOLOGIA(
-        displayName = "Ciencia y Tecnología",
-        shortName = "CyT",
-        description = "Biología celular, química, ecología, método científico y soluciones tecnológicas.",
+    BIOLOGIA(
+        displayName = "Biología",
+        shortName = "Biología",
+        description = "Biología celular, genética, ADN, anatomía, fisiología y ecosistemas.",
         sampleTopics = listOf(
-            "La célula, genética y ADN",
-            "Enlaces químicos y balanceo de ecuaciones",
-            "Método científico y diseño experimental",
-            "Energías renovables y ecosistemas"
+            "La célula, mitosis y meiosis",
+            "Genética mendeliana y ADN",
+            "Fotosíntesis y respiración celular",
+            "Ecosistemas, redes tróficas y salud"
+        )
+    ),
+    QUIMICA(
+        displayName = "Química",
+        shortName = "Química",
+        description = "Estructura atómica, tabla periódica, enlaces, estequiometría, gases y pH.",
+        sampleTopics = listOf(
+            "Configuración electrónica y tabla periódica",
+            "Enlaces químicos y nomenclatura",
+            "Balanceo y estequiometría paso a paso",
+            "Disoluciones, molaridad y escala de pH"
         )
     ),
     FISICA(
@@ -57,11 +68,137 @@ enum class SubjectArea(
         )
     );
 
+    /**
+     * Disponibilidad según la currícula escolar peruana:
+     * - Matemática y Comunicación: 1° a 5° Secundaria y Pre / Universitario.
+     * - Biología: 1°, 2° y 4° Secundaria y Pre / Universitario.
+     * - Química: 3° Secundaria y Pre / Universitario.
+     * - Física: 5° Secundaria y Pre / Universitario.
+     * - Pre / Admisión UNI: todas las materias habilitadas.
+     */
+    fun isAvailableForGrade(gradeLevel: String): Boolean {
+        if (AcademicTrack.isUniAdmission(gradeLevel)) return true
+        val lower = gradeLevel.lowercase()
+        val year = when {
+            "1" in lower -> 1
+            "2" in lower -> 2
+            "3" in lower -> 3
+            "4" in lower -> 4
+            "5" in lower -> 5
+            else -> 3
+        }
+        return when (this) {
+            MATEMATICA, COMUNICACION -> true
+            BIOLOGIA -> year == 1 || year == 2 || year == 4
+            QUIMICA -> year == 3
+            FISICA -> year == 5
+        }
+    }
+
+    fun availabilityLabel(): String = when (this) {
+        MATEMATICA, COMUNICACION -> "1°–5° Sec y Pre"
+        BIOLOGIA -> "1°, 2°, 4° Sec y Pre"
+        QUIMICA -> "3° Sec y Pre"
+        FISICA -> "5° Sec y Pre"
+    }
+
     companion object {
-        fun fromRaw(raw: String?): SubjectArea =
-            entries.firstOrNull { it.name == raw } ?: MATEMATICA
+        fun fromRaw(raw: String?): SubjectArea = when (raw) {
+            "CIENCIA_TECNOLOGIA" -> BIOLOGIA
+            else -> entries.firstOrNull { it.name == raw } ?: MATEMATICA
+        }
+
+        fun availableForGrade(gradeLevel: String): List<SubjectArea> =
+            entries.filter { it.isAvailableForGrade(gradeLevel) }
     }
 }
+
+enum class PizarraSubject(
+    val displayName: String,
+    val shortName: String,
+    val primaryHex: Long,
+    val secondaryHex: Long,
+    val summaryTopics: String
+) {
+    MATEMATICA(
+        displayName = "Matemática",
+        shortName = "Matemática",
+        primaryHex = 0xFF38BDF8,
+        secondaryHex = 0xFF6366F1,
+        summaryTopics = "Álgebra, Geometría, Aritmética, Trigonometría, Estadística, Cálculo y Funciones"
+    ),
+    BIOLOGIA(
+        displayName = "Biología",
+        shortName = "Biología",
+        primaryHex = 0xFF22C55E,
+        secondaryHex = 0xFF14B8A6,
+        summaryTopics = "Célula y ADN, Genética Mendeliana, Fotosíntesis, Anatomía y Fisiología, Ecología"
+    ),
+    QUIMICA(
+        displayName = "Química",
+        shortName = "Química",
+        primaryHex = 0xFFA855F7,
+        secondaryHex = 0xFFEC4899,
+        summaryTopics = "Estructura Atómica, Enlaces, Nomenclatura, Balanceo y Estequiometría, Disoluciones y pH, Gases"
+    ),
+    FISICA(
+        displayName = "Física",
+        shortName = "Física",
+        primaryHex = 0xFF34D399,
+        secondaryHex = 0xFF0EA5E9,
+        summaryTopics = "Cinemática (MRU/MRUV), Dinámica, Trabajo y Energía, Termodinámica, Electromagnetismo, Óptica"
+    );
+
+    fun toSubjectArea(): SubjectArea = when (this) {
+        MATEMATICA -> SubjectArea.MATEMATICA
+        BIOLOGIA -> SubjectArea.BIOLOGIA
+        QUIMICA -> SubjectArea.QUIMICA
+        FISICA -> SubjectArea.FISICA
+    }
+
+    fun isAvailableForGrade(gradeLevel: String): Boolean =
+        toSubjectArea().isAvailableForGrade(gradeLevel)
+
+    companion object {
+        fun fromRaw(raw: String?): PizarraSubject =
+            entries.firstOrNull { it.name == raw } ?: MATEMATICA
+
+        fun availableForGrade(gradeLevel: String): List<PizarraSubject> =
+            entries.filter { it.isAvailableForGrade(gradeLevel) }
+    }
+}
+
+enum class SubjectMasteryLevel(
+    val label: String,
+    val badgeDescription: String
+) {
+    NOVATO("Novato", "Guía completa con pistas base y pasos detallados"),
+    PRINCIPIANTE("Principiante", "Retos guiados de dificultad intermedia"),
+    VETERANO("Veterano", "Problemas avanzados y análisis de dominio");
+
+    companion object {
+        fun fromRaw(raw: String?): SubjectMasteryLevel =
+            entries.firstOrNull { it.name == raw } ?: NOVATO
+    }
+}
+
+data class WhiteboardExercise(
+    val title: String,
+    val problemStatement: String,
+    val topic: String,
+    val hints: List<String> = emptyList(),
+    val isAiGenerated: Boolean = true
+)
+
+data class ProcedureCheckResult(
+    val isCorrect: Boolean,
+    val summary: String,
+    val errorStepNumber: Int? = null,
+    val errorLineExcerpt: String = "",
+    val correctionTip: String = "",
+    val acceptedApproachNote: String = "",
+    val isAiGenerated: Boolean = true
+)
 
 enum class PedagogicalMode(
     val label: String,
@@ -136,19 +273,19 @@ enum class AutoModelTier(
     val description: String
 ) {
     AUTO_PRO_FLASH(
-        displayName = "Noviq Automático (3.5 Flash Lite)",
+        displayName = "Noviq Automático",
         modelId = "gemini-3.5-flash-lite",
-        description = "Motor Gemini 3.5 Flash Lite disponible para todos, incluido Modo Invitado."
+        description = "Balance inteligente disponible para todos, incluido Modo Invitado."
     ),
     AUTO_ECO_LITE(
-        displayName = "Noviq Rápido (3.5 Flash Lite)",
+        displayName = "Noviq Rápido",
         modelId = "gemini-3.5-flash-lite",
-        description = "Respuestas ágiles con Gemini 3.5 Flash Lite para todos los estudiantes."
+        description = "Respuestas ágiles y fluidas para dudas diarias y estudio continuo."
     ),
     AUTO_DEEP_REASONING(
-        displayName = "Razonamiento Profundo (3.8 Flash + Decision)",
+        displayName = "Noviq Profundo",
         modelId = "gemini-3.8-flash",
-        description = "Motores Gemini 3.8 Flash y Gemini Decision exclusivos para cuentas verificadas."
+        description = "Razonamiento paso a paso avanzado exclusivo para cuentas verificadas."
     )
 }
 
@@ -382,6 +519,8 @@ data class DailyUsage(
         const val DEFAULT_MAX_PERCENT = 100L
         const val DEFAULT_DAILY_LIMIT_PERCENT = 400L
         const val DEFAULT_WEEKLY_LIMIT_PERCENT = 2400L
+        const val SVG_DIAGRAM_EXTRA_COST_STANDARD = 2L
+        const val SVG_DIAGRAM_EXTRA_COST_DEEP = 3L
 
         fun modeFromEngine(
             engineModeName: String,
@@ -403,6 +542,7 @@ data class StudyDayStats(
     val dateKey: String = "",
     val mathSeconds: Long = 0L,
     val scienceSeconds: Long = 0L,
+    val chemistrySeconds: Long = 0L,
     val physicsSeconds: Long = 0L,
     val communicationSeconds: Long = 0L,
     val messagesCount: Long = 0L,
@@ -412,11 +552,12 @@ data class StudyDayStats(
     @ServerTimestamp val updatedAt: Timestamp? = null
 ) {
     val totalSeconds: Long
-        get() = mathSeconds + scienceSeconds + physicsSeconds + communicationSeconds
+        get() = mathSeconds + scienceSeconds + chemistrySeconds + physicsSeconds + communicationSeconds
 
     fun secondsFor(subject: SubjectArea): Long = when (subject) {
         SubjectArea.MATEMATICA -> mathSeconds
-        SubjectArea.CIENCIA_TECNOLOGIA -> scienceSeconds
+        SubjectArea.BIOLOGIA -> scienceSeconds
+        SubjectArea.QUIMICA -> chemistrySeconds
         SubjectArea.FISICA -> physicsSeconds
         SubjectArea.COMUNICACION -> communicationSeconds
     }
@@ -433,11 +574,12 @@ data class DailyConsistencyPoint(
     val shortDayLabel: String,
     val mathMinutes: Float,
     val scienceMinutes: Float,
+    val chemistryMinutes: Float = 0f,
     val physicsMinutes: Float,
     val communicationMinutes: Float
 ) {
     val totalMinutes: Float
-        get() = mathMinutes + scienceMinutes + physicsMinutes + communicationMinutes
+        get() = mathMinutes + scienceMinutes + chemistryMinutes + physicsMinutes + communicationMinutes
 }
 
 data class AchievementBadge(
@@ -487,6 +629,12 @@ data class StudyMessage(
     val content: String = "",
     val pedagogicalMode: String = PedagogicalMode.STEP_BY_STEP.name,
     val hasImageAttachment: Boolean = false,
+    val isEdited: Boolean = false,
+    val wasVoiceInput: Boolean = false,
+    val visualGuidePath: String = "",
+    val visualGuideCaption: String = "",
+    val visualGuideError: String = "",
+    val visualGuideSvg: String = "",
     @ServerTimestamp val createdAt: Timestamp? = null
 )
 
@@ -507,6 +655,54 @@ data class SavedStudyImage(
     val prompt: String,
     val filePath: String,
     val createdAtMillis: Long
+)
+
+object AcademicTrack {
+    const val UNI_ADMISSION_GRADE = "Admisión UNI / Universitario"
+
+    val ALL_GRADE_OPTIONS: List<String> = listOf(
+        "1° Secundaria",
+        "2° Secundaria",
+        "3° Secundaria",
+        "4° Secundaria",
+        "5° Secundaria",
+        UNI_ADMISSION_GRADE
+    )
+
+    fun isUniAdmission(gradeLevel: String): Boolean {
+        val lower = gradeLevel.trim().lowercase()
+        return "uni" in lower || "universit" in lower || "admisi" in lower
+    }
+
+    fun personaTitle(gradeLevel: String): String =
+        if (isUniAdmission(gradeLevel)) "Catedrático" else "Tutor Noviq"
+
+    fun compactBadgeLabel(gradeLevel: String): String =
+        if (isUniAdmission(gradeLevel)) "UNI · Catedrático" else gradeLevel.ifBlank { "3° Secundaria" }
+}
+
+enum class SyncStatus(val label: String) {
+    LOCAL_ONLY("Solo local"),
+    SYNCED("Sincronizado"),
+    PENDING("Pendiente"),
+    SYNCING("Sincronizando…"),
+    RETRYING("Reintentando")
+}
+
+@Keep
+@IgnoreExtraProperties
+data class TutorMemoryItem(
+    @DocumentId val id: String = "",
+    val userId: String = "",
+    val topic: String = "",
+    val summary: String = "",
+    val subject: String = SubjectArea.MATEMATICA.name,
+    val masteryHint: String = "",
+    val isPinned: Boolean = false,
+    val sourceSessionId: String = "",
+    val updatedAtMillis: Long = System.currentTimeMillis(),
+    @ServerTimestamp val createdAt: Timestamp? = null,
+    @ServerTimestamp val updatedAt: Timestamp? = null
 )
 
 sealed interface UiState<out T> {

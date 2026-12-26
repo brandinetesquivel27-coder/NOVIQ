@@ -84,7 +84,7 @@ service cloud.firestore {
     function isValidUnifiedQuotaState(data, userId) {
       return data.userId is string && data.userId == userId &&
              data.windowStartMillis is int && data.windowStartMillis >= 0 && data.windowStartMillis <= request.time.toMillis() + 60000 &&
-             data.maxPercent is int && data.maxPercent == 100 &&
+             data.maxPercent is int && data.maxPercent in [100, 300] &&
              data.usedPercent is int && data.usedPercent >= 0 && data.usedPercent <= data.maxPercent &&
              data.cooldownStartMillis is int && data.cooldownStartMillis >= 0 && data.cooldownStartMillis <= request.time.toMillis() + 60000 &&
              data.fastBlockedUntilMillis is int && data.fastBlockedUntilMillis >= 0 &&
@@ -127,12 +127,26 @@ service cloud.firestore {
              data.updatedAt is timestamp && data.updatedAt <= request.time;
     }
 
+    function isOptionalBool(data, field) {
+      return !(field in data) || data[field] is bool;
+    }
+
+    function isOptionalStringMax(data, field, maxLen) {
+      return !(field in data) || (data[field] is string && data[field].size() <= maxLen);
+    }
+
     function isValidStudyMessage(data, userId) {
       return data.userId is string && data.userId == userId &&
              data.sender is string && data.sender in ['USER', 'TUTOR'] &&
              data.content is string && data.content.size() >= 1 && data.content.size() <= 8000 &&
              data.pedagogicalMode is string && data.pedagogicalMode in ['STEP_BY_STEP', 'HINT', 'REASONING_CHECK', 'GUIDED_LEARNING', 'VOICE_TURN', 'GENERAL'] &&
              data.hasImageAttachment is bool &&
+             isOptionalBool(data, 'isEdited') &&
+             isOptionalBool(data, 'wasVoiceInput') &&
+             isOptionalStringMax(data, 'visualGuidePath', 512) &&
+             isOptionalStringMax(data, 'visualGuideCaption', 240) &&
+             isOptionalStringMax(data, 'visualGuideError', 400) &&
+             isOptionalStringMax(data, 'visualGuideSvg', 16000) &&
              data.createdAt is timestamp && data.createdAt <= request.time;
     }
 
@@ -143,6 +157,19 @@ service cloud.firestore {
              data.subject is string && isValidSubject(data.subject) &&
              data.sourceSessionId is string && data.sourceSessionId.size() <= 128 &&
              data.createdAt is timestamp && data.createdAt <= request.time;
+    }
+
+    function isValidTutorMemory(data, userId) {
+      return data.userId is string && data.userId == userId &&
+             data.topic is string && data.topic.size() >= 1 && data.topic.size() <= 80 &&
+             data.summary is string && data.summary.size() >= 1 && data.summary.size() <= 280 &&
+             data.subject is string && isValidSubject(data.subject) &&
+             data.masteryHint is string && data.masteryHint.size() <= 120 &&
+             data.isPinned is bool &&
+             data.sourceSessionId is string && data.sourceSessionId.size() <= 128 &&
+             data.updatedAtMillis is int && data.updatedAtMillis >= 0 &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
     }
 
     // --- COLLECTION RULES ---
@@ -305,9 +332,9 @@ service cloud.firestore {
                             (incoming().windowStartMillis == existing().windowStartMillis &&
                              existing().usedPercent < existing().maxPercent &&
                              incoming().usedPercent > existing().usedPercent &&
-                             incoming().usedPercent <= existing().usedPercent + 5) ||
+                             incoming().usedPercent <= existing().usedPercent + 8) ||
                             (incoming().windowStartMillis > existing().windowStartMillis &&
-                             incoming().usedPercent >= 1 && incoming().usedPercent <= 5 &&
+                             incoming().usedPercent >= 1 && incoming().usedPercent <= 8 &&
                              (
                                (existing().usedPercent >= existing().maxPercent &&
                                 incoming().windowStartMillis >= existing().cooldownStartMillis + 4500000) ||
@@ -318,16 +345,16 @@ service cloud.firestore {
                           (
                             (incoming().dateKey == existing().dateKey &&
                              incoming().dailyUsedPercent >= existing().dailyUsedPercent &&
-                             incoming().dailyUsedPercent <= existing().dailyUsedPercent + 5) ||
+                             incoming().dailyUsedPercent <= existing().dailyUsedPercent + 8) ||
                             (incoming().dateKey != existing().dateKey &&
-                             incoming().dailyUsedPercent >= 1 && incoming().dailyUsedPercent <= 5)
+                             incoming().dailyUsedPercent >= 1 && incoming().dailyUsedPercent <= 8)
                           ) &&
                           (
                             (incoming().weekKey == existing().weekKey &&
                              incoming().weeklyUsedPercent >= existing().weeklyUsedPercent &&
-                             incoming().weeklyUsedPercent <= existing().weeklyUsedPercent + 5) ||
+                             incoming().weeklyUsedPercent <= existing().weeklyUsedPercent + 8) ||
                             (incoming().weekKey != existing().weekKey &&
-                             incoming().weeklyUsedPercent >= 1 && incoming().weeklyUsedPercent <= 5)
+                             incoming().weeklyUsedPercent >= 1 && incoming().weeklyUsedPercent <= 8)
                           ) &&
                           incoming().textTurnsUsed >= existing().textTurnsUsed &&
                           incoming().textTurnsUsed <= existing().textTurnsUsed + 1 &&
@@ -416,10 +443,26 @@ service cloud.firestore {
                            isValidId(messageId) &&
                            exists(/databases/$(database)/documents/users/$(userId)/study_sessions/$(sessionId)) &&
                            incoming().keys().hasAll(['userId', 'sender', 'content', 'pedagogicalMode', 'hasImageAttachment', 'createdAt']) &&
-                           incoming().keys().hasOnly(['userId', 'sender', 'content', 'pedagogicalMode', 'hasImageAttachment', 'createdAt']) &&
+                           incoming().keys().hasOnly([
+                             'userId', 'sender', 'content', 'pedagogicalMode', 'hasImageAttachment',
+                             'isEdited', 'wasVoiceInput',
+                             'visualGuidePath', 'visualGuideCaption', 'visualGuideError', 'visualGuideSvg',
+                             'createdAt'
+                           ]) &&
                            isValidStudyMessage(incoming(), userId);
 
-          allow update: if false;
+          allow update: if isOwner(userId) &&
+                           isValidId(sessionId) &&
+                           isValidId(messageId) &&
+                           isValidStudyMessage(incoming(), userId) &&
+                           incoming().userId == existing().userId &&
+                           incoming().sender == existing().sender &&
+                           incoming().hasImageAttachment == existing().hasImageAttachment &&
+                           incoming().createdAt == existing().createdAt &&
+                           incoming().diff(existing()).affectedKeys().hasOnly([
+                             'content', 'pedagogicalMode', 'isEdited',
+                             'visualGuidePath', 'visualGuideCaption', 'visualGuideError', 'visualGuideSvg'
+                           ]);
           allow delete: if isOwner(userId) && isValidId(sessionId) && isValidId(messageId);
         }
       }
@@ -437,6 +480,39 @@ service cloud.firestore {
 
         allow update: if false;
         allow delete: if isOwner(userId) && isValidId(itemId);
+      }
+
+      // Automatic & manual persistent study memories
+      match /tutor_memories/{memoryId} {
+        allow get: if isOwner(userId) && isValidId(memoryId);
+        allow list: if isOwner(userId);
+
+        allow create: if isOwner(userId) &&
+                         isValidId(memoryId) &&
+                         incoming().keys().hasAll([
+                           'userId', 'topic', 'summary', 'subject', 'masteryHint',
+                           'isPinned', 'sourceSessionId', 'updatedAtMillis', 'createdAt', 'updatedAt'
+                         ]) &&
+                         incoming().keys().hasOnly([
+                           'userId', 'topic', 'summary', 'subject', 'masteryHint',
+                           'isPinned', 'sourceSessionId', 'updatedAtMillis', 'createdAt', 'updatedAt'
+                         ]) &&
+                         isValidTutorMemory(incoming(), userId);
+
+        allow update: if isOwner(userId) &&
+                         isValidId(memoryId) &&
+                         incoming().keys().hasAll([
+                           'userId', 'topic', 'summary', 'subject', 'masteryHint',
+                           'isPinned', 'sourceSessionId', 'updatedAtMillis', 'createdAt', 'updatedAt'
+                         ]) &&
+                         incoming().keys().hasOnly([
+                           'userId', 'topic', 'summary', 'subject', 'masteryHint',
+                           'isPinned', 'sourceSessionId', 'updatedAtMillis', 'createdAt', 'updatedAt'
+                         ]) &&
+                         isValidTutorMemory(incoming(), userId) &&
+                         incoming().userId == existing().userId;
+
+        allow delete: if isOwner(userId) && isValidId(memoryId);
       }
     }
   }

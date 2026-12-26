@@ -77,7 +77,7 @@ fun CommunicationWhiteboardPane(
     onPromptChanged: (String) -> Unit
 ) {
     val haptics = LocalNoviqHaptics.current
-    var grade by remember { mutableStateOf(GradeLevel.fromRaw(studentGradeLevel)) }
+    val grade = remember(studentGradeLevel) { GradeLevel.fromRaw(studentGradeLevel) }
     var branch by remember { mutableStateOf(CommunicationBranch.LENGUAJE) }
     var activeSubtopic by remember(branch) { mutableStateOf(branch.subtopics.first()) }
 
@@ -95,7 +95,7 @@ fun CommunicationWhiteboardPane(
     val grid = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
 
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        GradeLevelSelectorBar(selectedGrade = grade, onGradeChange = { grade = it })
+        GradeReadOnlyBadge(grade = grade)
 
         WhiteboardChipSelector(
             items = CommunicationBranch.entries,

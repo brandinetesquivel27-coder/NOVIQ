@@ -221,6 +221,55 @@ test("StudySessions and Messages: owner CRUD succeeds, parent gate & cross-user 
   );
   await assertSucceeds(sessionRef.collection("messages").get());
 
+  // Tutor message with visual guide and voice metadata succeeds
+  await assertSucceeds(
+    sessionRef.collection("messages").doc("msg_tutor_visual").set({
+      userId: ALICE_UID,
+      sender: "TUTOR",
+      content: "Diagrama de cuerpo libre paso a paso.",
+      pedagogicalMode: "GUIDED_LEARNING",
+      hasImageAttachment: false,
+      wasVoiceInput: true,
+      visualGuidePath: "/data/user/0/com.example/files/noviq_visual_guides/u1/guide_1.png",
+      visualGuideCaption: "Guía visual educativa",
+      createdAt: created,
+    })
+  );
+
+  // Owner can update visual guide fields and edit content while immutable fields remain fixed
+  await assertSucceeds(
+    sessionRef.collection("messages").doc("msg_tutor_visual").update({
+      visualGuidePath: "",
+      visualGuideCaption: "",
+      visualGuideError: "Servicio ocupado temporalmente.",
+    })
+  );
+  await assertSucceeds(
+    sessionRef.collection("messages").doc("msg_1").update({
+      content: "¿Por qué se acelera un bloque si aplico fuerza?",
+      isEdited: true,
+    })
+  );
+
+  // Reject mutating immutable sender or cross-user update
+  await assertFails(
+    sessionRef.collection("messages").doc("msg_1").update({
+      sender: "TUTOR",
+    })
+  );
+  await assertFails(
+    bobDb
+      .collection("users")
+      .doc(ALICE_UID)
+      .collection("study_sessions")
+      .doc("session_1")
+      .collection("messages")
+      .doc("msg_1")
+      .update({
+        content: "Tampered",
+      })
+  );
+
   // Cross-user list denied
   await assertFails(
     bobDb.collection("users").doc(ALICE_UID).collection("study_sessions").get()
@@ -446,6 +495,35 @@ test("UnifiedQuotaWindow: enforces 1-100% pool, 6h window, and mode-specific rec
       .doc("unified")
       .get()
   );
+
+  // Google account unified quota with maxPercent 300 succeeds
+  const unified300Ref = bobDb
+    .collection("users")
+    .doc(BOB_UID)
+    .collection("quota_windows")
+    .doc("unified");
+  await assertSucceeds(
+    unified300Ref.set({
+      userId: BOB_UID,
+      windowStartMillis: eightHoursAgo,
+      usedPercent: 3,
+      maxPercent: 300,
+      cooldownStartMillis: 0,
+      fastBlockedUntilMillis: 0,
+      autoBlockedUntilMillis: 0,
+      deepBlockedUntilMillis: 0,
+      dateKey: TODAY_KEY,
+      dailyUsedPercent: 3,
+      dailyLimitPercent: 400,
+      weekKey,
+      weeklyUsedPercent: 3,
+      weeklyLimitPercent: 2400,
+      textTurnsUsed: 1,
+      voiceTurnsUsed: 0,
+      createdAt: created,
+      updatedAt: created,
+    })
+  );
 });
 
 test("StudyStats: owner tracks monotonic subject seconds and activity; cross-user denied", async () => {
@@ -502,4 +580,97 @@ test("StudyStats: owner tracks monotonic subject seconds and activity; cross-use
       .get()
   );
 });
+
+test("TutorMemories: owner CRUD + pinning/upsert succeed, cross-user & ghost fields denied", async () => {
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
+  const bobDb = testEnv.authenticatedContext(BOB_UID).firestore();
+  const created = new Date(Date.now() - 8000);
+  const nowMillis = Date.now() - 5000;
+
+  // Also verify Admisión UNI / Universitario fits UserProfile gradeLevel validation
+  await assertSucceeds(
+    aliceDb.collection("users").doc(ALICE_UID).set({
+      userId: ALICE_UID,
+      displayName: "Camila Paredes",
+      gradeLevel: "Admisión UNI / Universitario",
+      preferredSubject: "FISICA",
+      createdAt: created,
+      updatedAt: created,
+    })
+  );
+
+  const memRef = aliceDb
+    .collection("users")
+    .doc(ALICE_UID)
+    .collection("tutor_memories")
+    .doc("mem_1");
+
+  await assertSucceeds(
+    memRef.set({
+      userId: ALICE_UID,
+      topic: "Segunda ley de Newton en plano inclinado",
+      summary: "Descomponer el peso en mg·sin(θ) y mg·cos(θ).",
+      subject: "FISICA",
+      masteryHint: "Fórmula y procedimiento clave",
+      isPinned: false,
+      sourceSessionId: "session_1",
+      updatedAtMillis: nowMillis,
+      createdAt: created,
+      updatedAt: created,
+    })
+  );
+
+  // Pinning/re-upsert via set() succeeds
+  await assertSucceeds(
+    memRef.set({
+      userId: ALICE_UID,
+      topic: "Segunda ley de Newton en plano inclinado",
+      summary: "Descomponer el peso en mg·sin(θ) y mg·cos(θ).",
+      subject: "FISICA",
+      masteryHint: "Fórmula y procedimiento clave",
+      isPinned: true,
+      sourceSessionId: "session_1",
+      updatedAtMillis: nowMillis + 1000,
+      createdAt: created,
+      updatedAt: new Date(Date.now() - 1000),
+    })
+  );
+
+  await assertSucceeds(
+    aliceDb.collection("users").doc(ALICE_UID).collection("tutor_memories").get()
+  );
+
+  // Ghost field denied
+  await assertFails(
+    memRef.set({
+      userId: ALICE_UID,
+      topic: "Hack",
+      summary: "Resumen",
+      subject: "FISICA",
+      masteryHint: "",
+      isPinned: true,
+      sourceSessionId: "",
+      updatedAtMillis: nowMillis,
+      extraSecret: "invalid",
+      createdAt: created,
+      updatedAt: created,
+    })
+  );
+
+  // Cross-user read & delete denied
+  await assertFails(
+    bobDb.collection("users").doc(ALICE_UID).collection("tutor_memories").get()
+  );
+  await assertFails(
+    bobDb
+      .collection("users")
+      .doc(ALICE_UID)
+      .collection("tutor_memories")
+      .doc("mem_1")
+      .delete()
+  );
+
+  await assertSucceeds(memRef.delete());
+});
+
 

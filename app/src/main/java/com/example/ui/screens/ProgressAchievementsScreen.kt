@@ -54,7 +54,9 @@ import com.example.data.repository.CalendarCellShape
 import com.example.data.repository.CalendarColorTheme
 import com.example.data.repository.CalendarDetailMode
 import com.example.ui.components.ExpressiveFloatingPillBar
+import com.example.ui.components.NoviqFluidLoader
 import com.example.ui.components.NoviqHighlightedTitle
+import com.example.ui.components.NoviqShimmerBox
 import com.example.ui.components.ProgressCalendarCard
 import com.example.ui.components.ProgressiveBlurScrim
 import com.example.ui.components.SoftReliefSurface
@@ -102,13 +104,16 @@ fun ProgressAchievementsScreen(
             when (val state = progressState) {
                 UiState.Loading -> {
                     item {
-                        Box(
+                        Column(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(36.dp),
-                            contentAlignment = Alignment.Center
+                                .padding(vertical = 20.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(12.dp)
                         ) {
-                            CircularProgressIndicator()
+                            NoviqFluidLoader(label = "Calculando estadísticas de estudio…", reduceMotion = reduceMotion)
+                            NoviqShimmerBox(modifier = Modifier.fillMaxWidth().height(92.dp), reduceMotion = reduceMotion)
+                            NoviqShimmerBox(modifier = Modifier.fillMaxWidth().height(120.dp), reduceMotion = reduceMotion)
                         }
                     }
                 }

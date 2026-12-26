@@ -8,8 +8,13 @@ import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -17,8 +22,10 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -35,16 +42,22 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.BlurOn
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Contrast
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.FontDownload
 import androidx.compose.material.icons.rounded.FormatSize
+import androidx.compose.material.icons.rounded.Layers
+import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.PhotoLibrary
+import androidx.compose.material.icons.rounded.Subtitles
 import androidx.compose.material.icons.rounded.UploadFile
 import androidx.compose.material.icons.rounded.Vibration
 import androidx.compose.material3.CircularProgressIndicator
@@ -62,12 +75,15 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
@@ -78,23 +94,40 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.core.haptics.LocalNoviqHaptics
+import com.example.data.remote.LiveDayWeatherRepository
+import com.example.data.remote.LiveDayWeatherState
 import com.example.data.repository.AnimationSpeed
 import com.example.data.repository.AppPreferences
 import com.example.data.repository.BackgroundStyle
 import com.example.data.repository.BundledFontStyle
 import com.example.data.repository.DownloadableFontPack
+import com.example.data.repository.GlassmorphismPreset
 import com.example.data.repository.IconMonochromeStyle
+import com.example.data.repository.LanguageBackdropStyle
+import com.example.data.repository.MathBackdropStyle
 import com.example.data.repository.MotionLevel
+import com.example.data.repository.ScienceBackdropStyle
 import com.example.data.repository.ThemeMode
 import com.example.data.repository.VisualVariant
 import com.example.data.repository.WallpaperCategory
 import com.example.data.repository.WallpaperPreset
+import com.example.ui.components.GlassNocheBackdropCanvas
 import com.example.ui.components.HorizontalScrollFadeRow
+import com.example.ui.components.LanguageGlassBackdropCanvas
+import com.example.ui.components.LiveDayBackdropCanvas
+import com.example.ui.components.MathGlassBackdropCanvas
 import com.example.ui.components.NoviqWallpapersSection
 import com.example.ui.components.NoviqLogoBadge
 import com.example.ui.components.PreloadedWallpaperCanvas
+import com.example.ui.components.ScienceGlassBackdropCanvas
+import com.example.ui.components.SystemAndroidInteractiveBackdrop
+import com.example.ui.components.UniverseInteractiveBackdrop
+import com.example.ui.components.currentLiveNightSkySummary
+import com.example.ui.theme.LocalActiveSpecialEvent
 import com.example.ui.theme.LocalIsDarkTheme
+import com.example.ui.theme.swatchColorsForVariant
 import com.example.ui.viewmodel.SettingsViewModel
+import java.util.Calendar
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -130,6 +163,9 @@ fun SettingsAppearanceSheetContent(
         mutableStateOf(prefs.wallpaperPreset.category)
     }
 
+    val activeSpecialEvent = LocalActiveSpecialEvent.current
+    val isSpecialEventLocked = activeSpecialEvent != null
+
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -144,30 +180,340 @@ fun SettingsAppearanceSheetContent(
             color = MaterialTheme.colorScheme.onSurface
         )
 
-        // Theme Mode + Dynamic Color
+        if (activeSpecialEvent != null) {
+            Surface(
+                shape = RoundedCornerShape(18.dp),
+                color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.72f),
+                border = BorderStroke(1.5.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.55f)),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("special_event_lock_banner")
+            ) {
+                Row(
+                    modifier = Modifier.padding(14.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Surface(
+                        shape = CircleShape,
+                        color = MaterialTheme.colorScheme.primary.copy(alpha = 0.16f),
+                        modifier = Modifier.size(40.dp)
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                imageVector = Icons.Rounded.Lock,
+                                contentDescription = "Tema de evento especial bloqueado",
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(20.dp)
+                            )
+                        }
+                    }
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "${activeSpecialEvent.title} · ${activeSpecialEvent.badge}",
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onPrimaryContainer
+                        )
+                        Text(
+                            text = "${activeSpecialEvent.subtitle}. Tema e ícono bloqueados automáticamente hoy; al terminar el día volverán a tu estilo.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.88f)
+                        )
+                    }
+                }
+            }
+        }
+
+        // Interface Style: Material 3 Expressive (default) vs Liquid Glass (full glassmorphism)
         Text(
-            text = "Esquema Material 3",
+            text = "Estilo de interfaz",
             style = MaterialTheme.typography.titleSmall,
             fontWeight = FontWeight.Bold,
             color = MaterialTheme.colorScheme.primary
         )
         Row(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            val isM3Selected = !prefs.liquidGlassEnabled
+            val m3Bg by animateColorAsState(
+                targetValue = if (isM3Selected) {
+                    MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.90f)
+                } else {
+                    MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f)
+                },
+                animationSpec = tween(260),
+                label = "ui_style_m3_bg"
+            )
+            val m3Border by animateColorAsState(
+                targetValue = if (isM3Selected) {
+                    MaterialTheme.colorScheme.primary
+                } else {
+                    MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)
+                },
+                animationSpec = tween(260),
+                label = "ui_style_m3_border"
+            )
+            Surface(
+                shape = RoundedCornerShape(18.dp),
+                color = m3Bg,
+                border = BorderStroke(if (isM3Selected) 2.dp else 1.dp, m3Border),
+                modifier = Modifier
+                    .weight(1f)
+                    .clip(RoundedCornerShape(18.dp))
+                    .clickable {
+                        haptics.tap()
+                        viewModel.setLiquidGlassEnabled(false)
+                    }
+                    .testTag("ui_style_m3_expressive")
+            ) {
+                Column(
+                    modifier = Modifier.padding(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Layers,
+                            contentDescription = null,
+                            tint = if (isM3Selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(20.dp)
+                        )
+                        if (isM3Selected) {
+                            Icon(
+                                imageVector = Icons.Rounded.CheckCircle,
+                                contentDescription = "Estilo activo",
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
+                    }
+                    Text(
+                        text = "Material 3 Expressive",
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.Bold,
+                        color = if (isM3Selected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Text(
+                        text = "Limpio y sólido · Predeterminado",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = if (isM3Selected) {
+                            MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.85f)
+                        } else {
+                            MaterialTheme.colorScheme.onSurfaceVariant
+                        },
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+
+            val isGlassSelected = prefs.liquidGlassEnabled
+            val glassBg by animateColorAsState(
+                targetValue = if (isGlassSelected) {
+                    MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.72f)
+                } else {
+                    MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f)
+                },
+                animationSpec = tween(260),
+                label = "ui_style_glass_bg"
+            )
+            val glassBorder by animateColorAsState(
+                targetValue = if (isGlassSelected) {
+                    MaterialTheme.colorScheme.primary
+                } else {
+                    MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)
+                },
+                animationSpec = tween(260),
+                label = "ui_style_glass_border"
+            )
+            Surface(
+                shape = RoundedCornerShape(18.dp),
+                color = glassBg,
+                border = BorderStroke(if (isGlassSelected) 2.dp else 1.dp, glassBorder),
+                modifier = Modifier
+                    .weight(1f)
+                    .clip(RoundedCornerShape(18.dp))
+                    .clickable {
+                        haptics.tap()
+                        viewModel.setLiquidGlassEnabled(true)
+                    }
+                    .testTag("ui_style_liquid_glass")
+            ) {
+                Column(
+                    modifier = Modifier.padding(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.AutoAwesome,
+                            contentDescription = null,
+                            tint = if (isGlassSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(20.dp)
+                        )
+                        if (isGlassSelected) {
+                            Icon(
+                                imageVector = Icons.Rounded.CheckCircle,
+                                contentDescription = "Estilo activo",
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
+                    }
+                    Text(
+                        text = "Liquid Glass",
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.Bold,
+                        color = if (isGlassSelected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Text(
+                        text = "Glassmorphism en toda la app y ajustes",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = if (isGlassSelected) {
+                            MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.85f)
+                        } else {
+                            MaterialTheme.colorScheme.onSurfaceVariant
+                        },
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+        }
+        AnimatedVisibility(
+            visible = prefs.liquidGlassEnabled,
+            enter = fadeIn(tween(240)) + scaleIn(initialScale = 0.96f, animationSpec = tween(260)),
+            exit = fadeOut(tween(180)) + scaleOut(targetScale = 0.96f, animationSpec = tween(180))
+        ) {
+            Surface(
+                shape = RoundedCornerShape(16.dp),
+                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.42f),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.28f)),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.BlurOn,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Text(
+                                text = "Intensidad de desenfoque glass",
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = FontWeight.SemiBold,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                        }
+                        Text(
+                            text = "${(prefs.liquidGlassBlur * 100).toInt()}%",
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                    }
+                    Slider(
+                        value = prefs.liquidGlassBlur.coerceIn(0.15f, 1f),
+                        onValueChange = { viewModel.setLiquidGlassBlur(it) },
+                        valueRange = 0.15f..1f,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("liquid_glass_blur_slider")
+                    )
+                }
+            }
+        }
+
+        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f))
+
+        // Theme Mode + Ultra Dark + Dynamic Color
+        Text(
+            text = "Esquema Material 3",
+            style = MaterialTheme.typography.titleSmall,
+            fontWeight = FontWeight.Bold,
+            color = MaterialTheme.colorScheme.primary
+        )
+        FlowRow(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+            maxItemsInEachRow = 2
         ) {
             ThemeMode.entries.forEach { mode ->
                 FilterChip(
                     selected = prefs.themeMode == mode,
+                    enabled = !isSpecialEventLocked,
                     onClick = {
                         haptics.tap()
                         viewModel.setThemeMode(mode)
                     },
-                    label = { Text(mode.label, maxLines = 1) },
+                    label = {
+                        Text(
+                            text = mode.label,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    },
                     modifier = Modifier
-                        .weight(1f)
+                        .weight(1f, fill = true)
                         .testTag("theme_mode_${mode.name.lowercase()}")
                 )
             }
+        }
+        Surface(
+            shape = RoundedCornerShape(12.dp),
+            color = if (prefs.themeMode == ThemeMode.ULTRA_DARK) {
+                Color.Black
+            } else {
+                MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f)
+            },
+            border = BorderStroke(
+                1.dp,
+                if (prefs.themeMode == ThemeMode.ULTRA_DARK) {
+                    MaterialTheme.colorScheme.primary.copy(alpha = 0.65f)
+                } else {
+                    MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)
+                }
+            ),
+            modifier = Modifier
+                .fillMaxWidth()
+                .testTag("ultra_dark_amoled_note")
+        ) {
+            Text(
+                text = "Ultra Oscuro: Solo recomendado para pantallas AMOLED o OLED",
+                style = MaterialTheme.typography.bodySmall,
+                fontWeight = if (prefs.themeMode == ThemeMode.ULTRA_DARK) FontWeight.SemiBold else FontWeight.Normal,
+                color = if (prefs.themeMode == ThemeMode.ULTRA_DARK) {
+                    Color.White
+                } else {
+                    MaterialTheme.colorScheme.onSurfaceVariant
+                },
+                modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
+            )
         }
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -184,6 +530,7 @@ fun SettingsAppearanceSheetContent(
             }
             Switch(
                 checked = prefs.useDynamicColor,
+                enabled = !isSpecialEventLocked,
                 onCheckedChange = {
                     haptics.tap()
                     viewModel.setUseDynamicColor(it)
@@ -269,9 +616,9 @@ fun SettingsAppearanceSheetContent(
 
         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f))
 
-        // 8 Icon Styles (actual launcher icon + in-app badge)
+        // 13 Icon Styles (actual launcher icon + in-app badge)
         Text(
-            text = "Estilo de ícono Noviq (app y pantalla de inicio)",
+            text = "Estilo de ícono Noviq (${IconMonochromeStyle.entries.size} estilos + evento automático)",
             style = MaterialTheme.typography.titleSmall,
             fontWeight = FontWeight.Bold,
             color = MaterialTheme.colorScheme.primary
@@ -280,7 +627,9 @@ fun SettingsAppearanceSheetContent(
             horizontalArrangement = Arrangement.spacedBy(10.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
             maxItemsInEachRow = 2,
-            modifier = Modifier.fillMaxWidth()
+            modifier = Modifier
+                .fillMaxWidth()
+                .alpha(if (isSpecialEventLocked) 0.62f else 1f)
         ) {
             IconMonochromeStyle.entries.forEach { iconOption ->
                 val selected = prefs.iconStyle == iconOption
@@ -307,7 +656,7 @@ fun SettingsAppearanceSheetContent(
                         .weight(1f, fill = true)
                         .widthIn(min = 140.dp)
                         .scale(cardScale)
-                        .clickable {
+                        .clickable(enabled = !isSpecialEventLocked) {
                             haptics.tap()
                             viewModel.setIconStyle(iconOption)
                         }
@@ -324,7 +673,8 @@ fun SettingsAppearanceSheetContent(
                             isSelected = selected,
                             reduceMotion = prefs.reduceMotion,
                             size = 40.dp,
-                            cornerRadius = 11.dp
+                            cornerRadius = 11.dp,
+                            respectSpecialEvent = false
                         )
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
@@ -365,7 +715,7 @@ fun SettingsAppearanceSheetContent(
 
         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f))
 
-        // 8 Palettes
+        // 8 Palettes with Real Multi-Color Swatches
         Text(
             text = "Paletas educativas (8 estilos)",
             style = MaterialTheme.typography.titleSmall,
@@ -376,10 +726,13 @@ fun SettingsAppearanceSheetContent(
             horizontalArrangement = Arrangement.spacedBy(10.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
             maxItemsInEachRow = 2,
-            modifier = Modifier.fillMaxWidth()
+            modifier = Modifier
+                .fillMaxWidth()
+                .alpha(if (isSpecialEventLocked) 0.62f else 1f)
         ) {
             VisualVariant.entries.forEach { variant ->
                 val selected = prefs.visualVariant == variant && !prefs.useDynamicColor
+                val swatches = remember(variant) { swatchColorsForVariant(variant) }
                 Surface(
                     shape = RoundedCornerShape(16.dp),
                     color = if (selected) {
@@ -392,7 +745,8 @@ fun SettingsAppearanceSheetContent(
                     modifier = Modifier
                         .weight(1f, fill = true)
                         .widthIn(min = 140.dp)
-                        .clickable {
+                        .clickable(enabled = !isSpecialEventLocked) {
+                            haptics.tap()
                             viewModel.setVisualVariant(variant)
                             viewModel.setUseDynamicColor(false)
                         }
@@ -403,13 +757,11 @@ fun SettingsAppearanceSheetContent(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
-                        NoviqLogoBadge(
-                            variant = variant,
-                            iconStyle = prefs.iconStyle,
-                            isSelected = selected,
-                            reduceMotion = prefs.reduceMotion,
-                            size = 36.dp,
-                            cornerRadius = 10.dp
+                        PaletteColorSwatchBadge(
+                            background = swatches.background,
+                            primary = swatches.primary,
+                            secondary = swatches.secondary,
+                            tertiary = swatches.tertiary
                         )
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
@@ -438,9 +790,9 @@ fun SettingsAppearanceSheetContent(
 
         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f))
 
-        // Backgrounds + 36 Preloaded Wallpapers across 6 Categories
+        // Backgrounds + 44 Preloaded Wallpapers across 6 Categories
         Text(
-            text = "Fondos y galería preinstalada (36 estilos)",
+            text = "Fondos y galería preinstalada (${WallpaperPreset.entries.size} estilos)",
             style = MaterialTheme.typography.titleSmall,
             fontWeight = FontWeight.Bold,
             color = MaterialTheme.colorScheme.primary
@@ -482,7 +834,467 @@ fun SettingsAppearanceSheetContent(
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
 
-        // Category selector for the 36 preloaded wallpapers
+        val isDarkForPresets = LocalIsDarkTheme.current
+        AnimatedVisibility(visible = prefs.backgroundStyle == BackgroundStyle.GLASS_NOCHE) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 4.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Text(
+                    text = "Estilos Glassmorphism (6 diseños)",
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.primary
+                )
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                    maxItemsInEachRow = 3,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    GlassmorphismPreset.entries.forEach { preset ->
+                        val isSelected = prefs.glassmorphismPreset == preset
+                        Surface(
+                            shape = RoundedCornerShape(16.dp),
+                            color = MaterialTheme.colorScheme.surface,
+                            contentColor = MaterialTheme.colorScheme.onSurface,
+                            border = if (isSelected) {
+                                BorderStroke(2.dp, MaterialTheme.colorScheme.primary)
+                            } else {
+                                BorderStroke(0.85.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f))
+                            },
+                            modifier = Modifier
+                                .weight(1f, fill = true)
+                                .widthIn(min = 96.dp)
+                                .clickable {
+                                    haptics.tap()
+                                    viewModel.setGlassmorphismPreset(preset)
+                                }
+                                .testTag("glass_preset_${preset.name.lowercase()}")
+                        ) {
+                            Column {
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(62.dp),
+                                    contentAlignment = Alignment.TopEnd
+                                ) {
+                                    GlassNocheBackdropCanvas(
+                                        phase = 0.7f,
+                                        isDark = isDarkForPresets,
+                                        primary = Color(preset.primarySphereHex),
+                                        tertiary = Color(preset.secondarySphereHex),
+                                        preset = preset,
+                                        isModerate = true
+                                    )
+                                    if (isSelected) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.CheckCircle,
+                                            contentDescription = "Diseño Glassmorphism activo",
+                                            tint = MaterialTheme.colorScheme.primary,
+                                            modifier = Modifier.padding(6.dp).size(16.dp)
+                                        )
+                                    }
+                                }
+                                Text(
+                                    text = preset.label,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp)
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        AnimatedVisibility(visible = prefs.backgroundStyle == BackgroundStyle.LIVE_DAY) {
+            val weatherRepo = remember(context) { LiveDayWeatherRepository(context.applicationContext) }
+            val weatherState by produceState(
+                initialValue = weatherRepo.loadCachedOrFallback(),
+                key1 = prefs.backgroundStyle
+            ) {
+                value = weatherRepo.fetchCurrentWeatherIfStale()
+            }
+            val currentHour = remember(prefs.backgroundStyle) { Calendar.getInstance().get(Calendar.HOUR_OF_DAY) }
+            val timePhaseLabel = when {
+                currentHour in 5..7 -> "Amanecer en vivo"
+                currentHour in 8..16 -> "Día oceánico en vivo"
+                currentHour in 17..18 -> "Atardecer dorado en vivo"
+                else -> "Noche estrellada con luna"
+            }
+            val tempSuffix = weatherState.temperatureCelsius?.let { " · ${it.toInt()}°C" }.orEmpty()
+            Surface(
+                shape = RoundedCornerShape(18.dp),
+                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.35f)),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("live_day_status_card")
+            ) {
+                Row(
+                    modifier = Modifier.padding(12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(54.dp)
+                            .clip(RoundedCornerShape(14.dp))
+                    ) {
+                        LiveDayBackdropCanvas(
+                            phase = 0.65f,
+                            weather = weatherState,
+                            isThumbnail = true,
+                            isModerate = true
+                        )
+                    }
+                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(
+                            text = "$timePhaseLabel · ${weatherState.condition.label}$tempSuffix",
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Text(
+                            text = "Sincronizado con tu reloj (${weatherState.timezoneId}) y estado del clima local",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+            }
+        }
+
+        AnimatedVisibility(visible = prefs.backgroundStyle == BackgroundStyle.MATHEMATICS) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 4.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Text(
+                    text = "Ramas de Matemáticas (Glassmorphism · ${MathBackdropStyle.entries.size} diseños)",
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.primary
+                )
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                    maxItemsInEachRow = 3,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    MathBackdropStyle.entries.forEach { mathStyle ->
+                        val isSelected = prefs.mathBackdropStyle == mathStyle
+                        Surface(
+                            shape = RoundedCornerShape(16.dp),
+                            color = MaterialTheme.colorScheme.surface,
+                            contentColor = MaterialTheme.colorScheme.onSurface,
+                            border = if (isSelected) BorderStroke(2.dp, MaterialTheme.colorScheme.primary)
+                            else BorderStroke(0.85.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)),
+                            modifier = Modifier
+                                .weight(1f, fill = true)
+                                .widthIn(min = 96.dp)
+                                .clickable {
+                                    haptics.tap()
+                                    viewModel.setMathBackdropStyle(mathStyle)
+                                }
+                                .testTag("math_backdrop_${mathStyle.name.lowercase()}")
+                        ) {
+                            Column {
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(62.dp),
+                                    contentAlignment = Alignment.TopEnd
+                                ) {
+                                    MathGlassBackdropCanvas(
+                                        style = mathStyle,
+                                        phase = 0.8f,
+                                        isDark = isDarkForPresets,
+                                        primary = MaterialTheme.colorScheme.primary,
+                                        tertiary = MaterialTheme.colorScheme.tertiary,
+                                        baseBackground = MaterialTheme.colorScheme.surface,
+                                        isModerate = true,
+                                        isThumbnail = true
+                                    )
+                                    if (isSelected) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.CheckCircle,
+                                            contentDescription = "Estilo de Matemáticas activo",
+                                            tint = MaterialTheme.colorScheme.primary,
+                                            modifier = Modifier.padding(6.dp).size(16.dp)
+                                        )
+                                    }
+                                }
+                                Text(
+                                    text = mathStyle.label,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp)
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        AnimatedVisibility(visible = prefs.backgroundStyle == BackgroundStyle.SCIENCE) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 4.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Text(
+                    text = "Especialidades de Ciencias (Glassmorphism · ${ScienceBackdropStyle.entries.size} diseños)",
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.primary
+                )
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                    maxItemsInEachRow = 2,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    ScienceBackdropStyle.entries.forEach { sciStyle ->
+                        val isSelected = prefs.scienceBackdropStyle == sciStyle
+                        Surface(
+                            shape = RoundedCornerShape(16.dp),
+                            color = MaterialTheme.colorScheme.surface,
+                            contentColor = MaterialTheme.colorScheme.onSurface,
+                            border = if (isSelected) BorderStroke(2.dp, MaterialTheme.colorScheme.primary)
+                            else BorderStroke(0.85.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)),
+                            modifier = Modifier
+                                .weight(1f, fill = true)
+                                .widthIn(min = 120.dp)
+                                .clickable {
+                                    haptics.tap()
+                                    viewModel.setScienceBackdropStyle(sciStyle)
+                                }
+                                .testTag("science_backdrop_${sciStyle.name.lowercase()}")
+                        ) {
+                            Column {
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(64.dp),
+                                    contentAlignment = Alignment.TopEnd
+                                ) {
+                                    ScienceGlassBackdropCanvas(
+                                        style = sciStyle,
+                                        phase = 0.8f,
+                                        isDark = isDarkForPresets,
+                                        primary = MaterialTheme.colorScheme.primary,
+                                        tertiary = MaterialTheme.colorScheme.tertiary,
+                                        baseBackground = MaterialTheme.colorScheme.surface,
+                                        isModerate = true,
+                                        isThumbnail = true
+                                    )
+                                    if (isSelected) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.CheckCircle,
+                                            contentDescription = "Estilo de Ciencias activo",
+                                            tint = MaterialTheme.colorScheme.primary,
+                                            modifier = Modifier.padding(6.dp).size(16.dp)
+                                        )
+                                    }
+                                }
+                                Text(
+                                    text = sciStyle.label,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp)
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        AnimatedVisibility(visible = prefs.backgroundStyle == BackgroundStyle.LANGUAGE) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 4.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Text(
+                    text = "Estilos de Lenguaje y Voz (Glassmorphism · ${LanguageBackdropStyle.entries.size} diseños)",
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.primary
+                )
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                    maxItemsInEachRow = 3,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    LanguageBackdropStyle.entries.forEach { langStyle ->
+                        val isSelected = prefs.languageBackdropStyle == langStyle
+                        Surface(
+                            shape = RoundedCornerShape(16.dp),
+                            color = MaterialTheme.colorScheme.surface,
+                            contentColor = MaterialTheme.colorScheme.onSurface,
+                            border = if (isSelected) BorderStroke(2.dp, MaterialTheme.colorScheme.primary)
+                            else BorderStroke(0.85.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)),
+                            modifier = Modifier
+                                .weight(1f, fill = true)
+                                .widthIn(min = 96.dp)
+                                .clickable {
+                                    haptics.tap()
+                                    viewModel.setLanguageBackdropStyle(langStyle)
+                                }
+                                .testTag("language_backdrop_${langStyle.name.lowercase()}")
+                        ) {
+                            Column {
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(62.dp),
+                                    contentAlignment = Alignment.TopEnd
+                                ) {
+                                    LanguageGlassBackdropCanvas(
+                                        style = langStyle,
+                                        phase = 0.8f,
+                                        isDark = isDarkForPresets,
+                                        primary = MaterialTheme.colorScheme.primary,
+                                        tertiary = MaterialTheme.colorScheme.tertiary,
+                                        baseBackground = MaterialTheme.colorScheme.surface,
+                                        isModerate = true,
+                                        isThumbnail = true
+                                    )
+                                    if (isSelected) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.CheckCircle,
+                                            contentDescription = "Estilo de Lenguaje activo",
+                                            tint = MaterialTheme.colorScheme.primary,
+                                            modifier = Modifier.padding(6.dp).size(16.dp)
+                                        )
+                                    }
+                                }
+                                Text(
+                                    text = langStyle.label,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp)
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        AnimatedVisibility(visible = prefs.backgroundStyle == BackgroundStyle.UNIVERSE) {
+            val skySummary = remember(prefs.backgroundStyle) { currentLiveNightSkySummary() }
+            Surface(
+                shape = RoundedCornerShape(18.dp),
+                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.35f)),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("universe_live_status_card")
+            ) {
+                Row(
+                    modifier = Modifier.padding(12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(54.dp)
+                            .clip(RoundedCornerShape(14.dp))
+                    ) {
+                        UniverseInteractiveBackdrop(
+                            phase = 0.7f,
+                            isDark = isDarkForPresets,
+                            primary = MaterialTheme.colorScheme.primary,
+                            baseBackground = MaterialTheme.colorScheme.surface,
+                            panOffset = Offset.Zero,
+                            isModerate = true,
+                            isThumbnail = true
+                        )
+                    }
+                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(
+                            text = skySummary,
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Text(
+                            text = "Arrastra en la pantalla para explorar estrellas, planetas, lluvia de meteoritos y la Vía Láctea.",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+            }
+        }
+
+        AnimatedVisibility(visible = prefs.backgroundStyle == BackgroundStyle.SYSTEM_ANDROID) {
+            Surface(
+                shape = RoundedCornerShape(18.dp),
+                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.35f)),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("android_pixel_status_card")
+            ) {
+                Row(
+                    modifier = Modifier.padding(12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(54.dp)
+                            .clip(RoundedCornerShape(14.dp))
+                    ) {
+                        SystemAndroidInteractiveBackdrop(
+                            phase = 0.7f,
+                            isDark = isDarkForPresets,
+                            primary = MaterialTheme.colorScheme.primary,
+                            secondary = MaterialTheme.colorScheme.secondary,
+                            tertiary = MaterialTheme.colorScheme.tertiary,
+                            baseBackground = MaterialTheme.colorScheme.surface,
+                            touchPos = null,
+                            touchPulse = 0f,
+                            isThumbnail = true
+                        )
+                    }
+                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(
+                            text = "Pixel Material 3 Expressive interactivo",
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Text(
+                            text = "Toca la pantalla para activar ondas de cristal y reacciones en las formas geométricas.",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+            }
+        }
+
+        // Category selector for the 44 preloaded wallpapers
         val catScroll = rememberScrollState()
         HorizontalScrollFadeRow(
             scrollState = catScroll,
@@ -496,10 +1308,11 @@ fun SettingsAppearanceSheetContent(
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 WallpaperCategory.entries.forEach { category ->
+                    val count = WallpaperPreset.byCategory(category).size
                     FilterChip(
                         selected = selectedWallpaperCategory == category,
                         onClick = { selectedWallpaperCategory = category },
-                        label = { Text("${category.label} (6)", maxLines = 1, softWrap = false) },
+                        label = { Text("${category.label} ($count)", maxLines = 1, softWrap = false) },
                         modifier = Modifier.testTag("wallpaper_cat_${category.name.lowercase()}")
                     )
                 }
@@ -512,6 +1325,21 @@ fun SettingsAppearanceSheetContent(
         )
 
         val isDark = LocalIsDarkTheme.current
+        val wallpaperThumbPhase = if (prefs.reduceMotion) {
+            0.65f
+        } else {
+            val thumbTransition = rememberInfiniteTransition(label = "wallpaper_thumb_motion")
+            val thumbPhase by thumbTransition.animateFloat(
+                initialValue = 0f,
+                targetValue = 1f,
+                animationSpec = infiniteRepeatable(
+                    animation = tween(durationMillis = 7600, easing = LinearEasing),
+                    repeatMode = RepeatMode.Restart
+                ),
+                label = "wallpaper_thumb_phase"
+            )
+            thumbPhase
+        }
         FlowRow(
             horizontalArrangement = Arrangement.spacedBy(10.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
@@ -549,7 +1377,7 @@ fun SettingsAppearanceSheetContent(
                         ) {
                             PreloadedWallpaperCanvas(
                                 preset = preset,
-                                phase = 0.65f,
+                                phase = wallpaperThumbPhase,
                                 isDark = isDark,
                                 baseBackground = MaterialTheme.colorScheme.surface,
                                 isThumbnail = true
@@ -564,7 +1392,7 @@ fun SettingsAppearanceSheetContent(
                             }
                         }
                         Text(
-                            text = preset.label,
+                            text = if (preset == WallpaperPreset.UNIVERSE_LIVE_EARTH) "Tierra Live · Luz solar" else preset.label,
                             style = MaterialTheme.typography.labelSmall,
                             fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
                             color = MaterialTheme.colorScheme.onSurface,
@@ -588,55 +1416,98 @@ fun SettingsAppearanceSheetContent(
             color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
             modifier = Modifier.fillMaxWidth()
         ) {
-            Row(
-                modifier = Modifier.padding(12.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                if (customThumb != null) {
-                    Image(
-                        bitmap = customThumb.asImageBitmap(),
-                        contentDescription = "Fondo personalizado actual",
-                        contentScale = ContentScale.Crop,
-                        modifier = Modifier.size(48.dp).clip(RoundedCornerShape(12.dp))
-                    )
-                } else {
-                    Surface(
-                        shape = RoundedCornerShape(12.dp),
-                        color = MaterialTheme.colorScheme.primaryContainer,
-                        modifier = Modifier.size(48.dp)
-                    ) {
-                        Box(contentAlignment = Alignment.Center) {
-                            Icon(Icons.Rounded.PhotoLibrary, contentDescription = null)
+            Column(modifier = Modifier.fillMaxWidth()) {
+                Row(
+                    modifier = Modifier.padding(12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    if (customThumb != null) {
+                        Image(
+                            bitmap = customThumb.asImageBitmap(),
+                            contentDescription = "Fondo personalizado actual",
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier.size(48.dp).clip(RoundedCornerShape(12.dp))
+                        )
+                    } else {
+                        Surface(
+                            shape = RoundedCornerShape(12.dp),
+                            color = MaterialTheme.colorScheme.primaryContainer,
+                            modifier = Modifier.size(48.dp)
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Icon(Icons.Rounded.PhotoLibrary, contentDescription = null)
+                            }
                         }
                     }
-                }
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = if (customThumb != null) "Imagen propia activa" else "Foto propia desde galería",
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.SemiBold
-                    )
-                    Text(
-                        text = "Selector sin permisos amplios",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-                if (customThumb != null) {
-                    TextButton(onClick = { viewModel.clearCustomBackground() }) {
-                        Text("Quitar")
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = if (customThumb != null) "Imagen propia activa" else "Foto propia desde galería",
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                        Text(
+                            text = "Selector sin permisos amplios",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    if (customThumb != null) {
+                        TextButton(onClick = { viewModel.clearCustomBackground() }) {
+                            Text("Quitar")
+                        }
+                    }
+                    OutlinedButton(
+                        onClick = {
+                            bgPickerLauncher.launch(
+                                PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                            )
+                        },
+                        modifier = Modifier.testTag("pick_custom_background_button")
+                    ) {
+                        Text(if (customThumb != null) "Cambiar" else "Elegir")
                     }
                 }
-                OutlinedButton(
-                    onClick = {
-                        bgPickerLauncher.launch(
-                            PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
-                        )
-                    },
-                    modifier = Modifier.testTag("pick_custom_background_button")
+                AnimatedVisibility(
+                    visible = customThumb != null || prefs.backgroundStyle == BackgroundStyle.CUSTOM_IMAGE,
+                    enter = fadeIn(tween(220)),
+                    exit = fadeOut(tween(180))
                 ) {
-                    Text(if (customThumb != null) "Cambiar" else "Elegir")
+                    Column(modifier = Modifier.fillMaxWidth()) {
+                        HorizontalDivider(
+                            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f),
+                            modifier = Modifier.padding(horizontal = 12.dp)
+                        )
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 12.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Column(modifier = Modifier.weight(1f).padding(end = 10.dp)) {
+                                Text(
+                                    text = "Efecto glassmorphism en tu foto",
+                                    style = MaterialTheme.typography.labelLarge,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                                Text(
+                                    text = "Aplica vidrio esmerilado y brillo sutil sobre la imagen",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            Switch(
+                                checked = prefs.customImageGlassEnabled,
+                                onCheckedChange = {
+                                    haptics.tap()
+                                    viewModel.setCustomImageGlassEnabled(it)
+                                },
+                                modifier = Modifier.testTag("custom_bg_glass_switch")
+                            )
+                        }
+                    }
                 }
             }
         }
@@ -649,7 +1520,58 @@ fun SettingsAppearanceSheetContent(
 
         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f))
 
-        // Clean 3D Depth & Motion Controls (Liquid Glass removed for crisp 3D shadows)
+        // Motion, animated text & animation speed controls
+        Surface(
+            shape = RoundedCornerShape(18.dp),
+            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.40f)),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 14.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Surface(
+                    shape = CircleShape,
+                    color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.80f),
+                    modifier = Modifier.size(38.dp)
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                            imageVector = Icons.Rounded.Subtitles,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
+                }
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "Texto animado",
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                    Text(
+                        text = "Aparición suave línea por línea en saludos, títulos y respuestas",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                Switch(
+                    checked = prefs.animatedTextEnabled,
+                    onCheckedChange = {
+                        haptics.tap()
+                        viewModel.setAnimatedTextEnabled(it)
+                    },
+                    modifier = Modifier.testTag("animated_text_switch")
+                )
+            }
+        }
+
         Text("Velocidad de animaciones", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -1001,3 +1923,38 @@ fun SettingsAppearanceSheetContent(
         Spacer(Modifier.height(16.dp))
     }
 }
+
+@Composable
+private fun PaletteColorSwatchBadge(
+    background: Color,
+    primary: Color,
+    secondary: Color,
+    tertiary: Color
+) {
+    Canvas(
+        modifier = Modifier
+            .size(38.dp)
+            .clip(RoundedCornerShape(11.dp))
+            .background(background)
+            .border(1.dp, primary.copy(alpha = 0.35f), RoundedCornerShape(11.dp))
+    ) {
+        val w = size.width
+        val h = size.height
+        drawCircle(
+            color = primary,
+            radius = w * 0.27f,
+            center = Offset(w * 0.34f, h * 0.36f)
+        )
+        drawCircle(
+            color = secondary,
+            radius = w * 0.22f,
+            center = Offset(w * 0.68f, h * 0.42f)
+        )
+        drawCircle(
+            color = tertiary,
+            radius = w * 0.21f,
+            center = Offset(w * 0.50f, h * 0.70f)
+        )
+    }
+}
+

@@ -185,6 +185,108 @@ class NoviqHaptics(
             }
         }
     }
+
+    fun pageFlip() {
+        if (!enabled) return
+        val vib = vibrator
+        if (!hasVibrator || vib == null) {
+            runCatching { composeHaptic?.performHapticFeedback(HapticFeedbackType.TextHandleMove) }
+            return
+        }
+        runCatching {
+            when {
+                Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && supportsRichPrimitives -> {
+                    val effect = VibrationEffect.startComposition()
+                        .addPrimitive(VibrationEffect.Composition.PRIMITIVE_TICK, 0.42f)
+                        .addPrimitive(VibrationEffect.Composition.PRIMITIVE_CLICK, 0.58f, 22)
+                        .compose()
+                    vib.vibrate(effect)
+                }
+                Build.VERSION.SDK_INT >= Build.VERSION_CODES.O -> {
+                    vib.vibrate(
+                        VibrationEffect.createWaveform(
+                            longArrayOf(0L, 10L, 22L, 14L),
+                            intArrayOf(0, 85, 0, 125),
+                            -1
+                        )
+                    )
+                }
+                else -> {
+                    @Suppress("DEPRECATION")
+                    vib.vibrate(16L)
+                }
+            }
+        }
+    }
+
+    fun formulaSolve() {
+        if (!enabled) return
+        val vib = vibrator
+        if (!hasVibrator || vib == null) {
+            runCatching { composeHaptic?.performHapticFeedback(HapticFeedbackType.LongPress) }
+            return
+        }
+        runCatching {
+            when {
+                Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && supportsRichPrimitives -> {
+                    val effect = VibrationEffect.startComposition()
+                        .addPrimitive(VibrationEffect.Composition.PRIMITIVE_CLICK, 0.65f)
+                        .addPrimitive(VibrationEffect.Composition.PRIMITIVE_CLICK, 0.92f, 45)
+                        .compose()
+                    vib.vibrate(effect)
+                }
+                Build.VERSION.SDK_INT >= Build.VERSION_CODES.O -> {
+                    vib.vibrate(
+                        VibrationEffect.createWaveform(
+                            longArrayOf(0L, 14L, 38L, 22L),
+                            intArrayOf(0, 130, 0, 195),
+                            -1
+                        )
+                    )
+                }
+                else -> {
+                    @Suppress("DEPRECATION")
+                    vib.vibrate(24L)
+                }
+            }
+        }
+    }
+
+    fun celebrate() {
+        if (!enabled) return
+        val vib = vibrator
+        if (!hasVibrator || vib == null) {
+            runCatching { composeHaptic?.performHapticFeedback(HapticFeedbackType.LongPress) }
+            return
+        }
+        runCatching {
+            when {
+                Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && supportsRichPrimitives -> {
+                    val effect = VibrationEffect.startComposition()
+                        .addPrimitive(VibrationEffect.Composition.PRIMITIVE_TICK, 0.55f)
+                        .addPrimitive(VibrationEffect.Composition.PRIMITIVE_CLICK, 0.78f, 42)
+                        .addPrimitive(VibrationEffect.Composition.PRIMITIVE_CLICK, 1.0f, 55)
+                        .compose()
+                    vib.vibrate(effect)
+                }
+                Build.VERSION.SDK_INT >= Build.VERSION_CODES.O -> {
+                    vib.vibrate(
+                        VibrationEffect.createWaveform(
+                            longArrayOf(0L, 14L, 36L, 18L, 45L, 28L),
+                            intArrayOf(0, 120, 0, 165, 0, 220),
+                            -1
+                        )
+                    )
+                }
+                else -> {
+                    @Suppress("DEPRECATION")
+                    vib.vibrate(36L)
+                }
+            }
+        }
+    }
+
+    fun errorBuzz() = error()
 }
 
 val LocalNoviqHaptics = staticCompositionLocalOf {

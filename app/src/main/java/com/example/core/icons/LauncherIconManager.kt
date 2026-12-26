@@ -3,51 +3,91 @@ package com.example.core.icons
 import android.content.ComponentName
 import android.content.Context
 import android.content.pm.PackageManager
+import com.example.core.calendar.SpecialCalendarEvent
+import com.example.core.calendar.SpecialCalendarEventManager
 import com.example.data.repository.IconMonochromeStyle
 
 /**
  * Switches the actual Android launcher icon by enabling the matching <activity-alias>
  * declared in AndroidManifest.xml and disabling the remaining aliases.
+ * Automatically activates and reverts seasonal calendar event icons on exact matching dates.
  */
 object LauncherIconManager {
 
+    private const val SEASONAL_EVENT_ALIAS = "com.example.LauncherEventoFestivo"
+
     private val aliasSuffixByStyle: Map<IconMonochromeStyle, String> = mapOf(
-        IconMonochromeStyle.CLARO to "com.example.LauncherClaro",
-        IconMonochromeStyle.OSCURO to "com.example.LauncherOscuro",
-        IconMonochromeStyle.AZUL_NOCHE to "com.example.LauncherAzulNoche",
-        IconMonochromeStyle.DEGRADADO to "com.example.LauncherDegradado",
-        IconMonochromeStyle.GRADIENTE to "com.example.LauncherGradiente",
+        IconMonochromeStyle.ICON_3D to "com.example.Launcher3D",
         IconMonochromeStyle.CRISTAL to "com.example.LauncherCristal",
-        IconMonochromeStyle.ELEGANTE to "com.example.LauncherElegante",
+        IconMonochromeStyle.LIQUID_GLASS to "com.example.LauncherLiquidGlass",
+        IconMonochromeStyle.NEON to "com.example.LauncherNeon",
+        IconMonochromeStyle.GRADIENTE_NEGRO to "com.example.LauncherGradienteNegro",
+        IconMonochromeStyle.GRADIENTE_LUZ to "com.example.LauncherGradienteLuz",
+        IconMonochromeStyle.TREN_NEGRO to "com.example.LauncherTrenNegro",
+        IconMonochromeStyle.TREN_BLANCO to "com.example.LauncherTrenBlanco",
+        IconMonochromeStyle.CENIT_BLANCO to "com.example.LauncherCenitBlanco",
+        IconMonochromeStyle.PERLA_AURORA to "com.example.LauncherPerlaAurora",
+        IconMonochromeStyle.ESTATICO to "com.example.LauncherEstatico",
+        IconMonochromeStyle.CENIT_DARK to "com.example.LauncherCenitDark",
         IconMonochromeStyle.SIMPLE to "com.example.LauncherSimple"
     )
+
+    private val allManagedAliases: List<String> =
+        aliasSuffixByStyle.values.toList() + SEASONAL_EVENT_ALIAS
 
     fun componentNameFor(context: Context, style: IconMonochromeStyle): ComponentName {
         val cls = aliasSuffixByStyle[style] ?: "com.example.LauncherCristal"
         return ComponentName(context.packageName, cls)
     }
 
-    fun applyIconStyle(context: Context, style: IconMonochromeStyle): Boolean {
+    fun applyIconStyle(
+        context: Context,
+        style: IconMonochromeStyle,
+        activeEvent: SpecialCalendarEvent? = SpecialCalendarEventManager.activeEventToday()
+    ): Boolean {
+        if (activeEvent != null) {
+            return applyAlias(context, activeEvent.launcherAliasClass)
+        }
+        val targetClass = aliasSuffixByStyle[style] ?: "com.example.LauncherCristal"
+        return applyAlias(context, targetClass)
+    }
+
+    fun syncForCalendarState(
+        context: Context,
+        userSavedStyle: IconMonochromeStyle,
+        activeEvent: SpecialCalendarEvent? = SpecialCalendarEventManager.activeEventToday()
+    ): Boolean {
+        val targetClass = activeEvent?.launcherAliasClass
+            ?: aliasSuffixByStyle[userSavedStyle]
+            ?: "com.example.LauncherCristal"
+        return applyAlias(context, targetClass)
+    }
+
+    private fun applyAlias(context: Context, targetClass: String): Boolean {
         return runCatching {
             val pm = context.packageManager
-            val targetClass = aliasSuffixByStyle[style] ?: "com.example.LauncherCristal"
             val targetComponent = ComponentName(context.packageName, targetClass)
 
-            // Enable target alias first so there is always an active launcher icon
-            pm.setComponentEnabledSetting(
-                targetComponent,
-                PackageManager.COMPONENT_ENABLED_STATE_ENABLED,
-                PackageManager.DONT_KILL_APP
-            )
+            val currentState = pm.getComponentEnabledSetting(targetComponent)
+            if (currentState != PackageManager.COMPONENT_ENABLED_STATE_ENABLED) {
+                pm.setComponentEnabledSetting(
+                    targetComponent,
+                    PackageManager.COMPONENT_ENABLED_STATE_ENABLED,
+                    PackageManager.DONT_KILL_APP
+                )
+            }
 
-            aliasSuffixByStyle.values
+            allManagedAliases
                 .filter { it != targetClass }
                 .forEach { otherClass ->
-                    pm.setComponentEnabledSetting(
-                        ComponentName(context.packageName, otherClass),
-                        PackageManager.COMPONENT_ENABLED_STATE_DISABLED,
-                        PackageManager.DONT_KILL_APP
-                    )
+                    val otherComp = ComponentName(context.packageName, otherClass)
+                    if (pm.getComponentEnabledSetting(otherComp) != PackageManager.COMPONENT_ENABLED_STATE_DISABLED) {
+                        pm.setComponentEnabledSetting(
+                            otherComp,
+                            PackageManager.COMPONENT_ENABLED_STATE_DISABLED,
+                            PackageManager.DONT_KILL_APP
+                        )
+                    }
                 }
             true
         }.getOrDefault(false)

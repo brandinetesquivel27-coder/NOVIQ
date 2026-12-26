@@ -1,32 +1,54 @@
 package com.example.ui.components
 
 import android.os.Build
+import androidx.compose.animation.AnimatedContentTransitionScope
+import androidx.compose.animation.ContentTransform
+import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.composed
 import androidx.compose.ui.draw.blur
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.BlendMode
@@ -38,10 +60,15 @@ import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
+import com.example.data.repository.AnimationSpeed
 import com.example.data.repository.MotionLevel
 import com.example.ui.theme.LocalIsDarkTheme
 import com.example.ui.theme.LocalLiquidGlassConfig
@@ -49,33 +76,128 @@ import kotlin.math.PI
 import kotlin.math.sin
 
 /**
- * Material Design 3 Expressive motion physics tokens for Noviq v17.6.4 Onyx.
+ * Material Design 3 Expressive motion physics & easing curves for Noviq v17.6.5+.
  */
 object ExpressiveMotion {
-    fun spatialFast() = spring<Float>(
-        dampingRatio = 0.72f,
-        stiffness = 720f
+    val EmphasizedDecelerate = CubicBezierEasing(0.05f, 0.70f, 0.10f, 1.00f)
+    val EmphasizedAccelerate = CubicBezierEasing(0.30f, 0.00f, 0.80f, 0.15f)
+
+    fun spatialFast(speedMultiplier: Float = 1f) = spring<Float>(
+        dampingRatio = 0.70f,
+        stiffness = 740f * speedMultiplier
     )
 
-    fun spatialDefault() = spring<Float>(
-        dampingRatio = 0.76f,
-        stiffness = 460f
+    fun spatialDefault(speedMultiplier: Float = 1f) = spring<Float>(
+        dampingRatio = 0.86f,
+        stiffness = 300f * speedMultiplier
+    )
+
+    fun spatialIntOffset(speedMultiplier: Float = 1f) = spring<IntOffset>(
+        dampingRatio = 0.88f,
+        stiffness = 280f * speedMultiplier
     )
 
     fun spatialSlow() = spring<Float>(
-        dampingRatio = 0.80f,
-        stiffness = 300f
+        dampingRatio = 0.88f,
+        stiffness = 220f
     )
 
     fun effectsFast() = tween<Float>(
         durationMillis = 160,
-        easing = FastOutSlowInEasing
+        easing = EmphasizedDecelerate
     )
 
     fun effectsDefault() = tween<Float>(
-        durationMillis = 260,
-        easing = FastOutSlowInEasing
+        durationMillis = 280,
+        easing = EmphasizedDecelerate
     )
+
+    /**
+     * Unified M3 Expressive Shared-Axis X + subtle depth scale transition for destinations & sub-tabs.
+     */
+    fun <S> sharedAxisHorizontal(
+        forward: Boolean,
+        reduceMotion: Boolean,
+        speed: AnimationSpeed = AnimationSpeed.FLUID
+    ): ContentTransform {
+        if (reduceMotion) {
+            return fadeIn(tween(0)) togetherWith fadeOut(tween(0))
+        }
+        val durationScale = when (speed) {
+            AnimationSpeed.FAST -> 0.78f
+            AnimationSpeed.FLUID -> 1.0f
+            AnimationSpeed.SLOW -> 1.24f
+        }
+        val enterDur = (300 * durationScale).toInt().coerceIn(160, 460)
+        val exitDur = (190 * durationScale).toInt().coerceIn(110, 320)
+
+        val enter = slideInHorizontally(
+            initialOffsetX = { if (forward) (it / 10).coerceAtLeast(24) else -(it / 10).coerceAtLeast(24) },
+            animationSpec = tween(durationMillis = enterDur, easing = EmphasizedDecelerate)
+        ) + fadeIn(
+            animationSpec = tween(durationMillis = enterDur, easing = EmphasizedDecelerate)
+        ) + scaleIn(
+            initialScale = 0.968f,
+            animationSpec = tween(durationMillis = enterDur, easing = EmphasizedDecelerate)
+        )
+
+        val exit = slideOutHorizontally(
+            targetOffsetX = { if (forward) -(it / 12).coerceAtLeast(18) else (it / 12).coerceAtLeast(18) },
+            animationSpec = tween(durationMillis = exitDur, easing = EmphasizedAccelerate)
+        ) + fadeOut(
+            animationSpec = tween(durationMillis = exitDur, easing = EmphasizedAccelerate)
+        ) + scaleOut(
+            targetScale = 0.985f,
+            animationSpec = tween(durationMillis = exitDur, easing = EmphasizedAccelerate)
+        )
+
+        return enter togetherWith exit
+    }
+
+    /**
+     * Fluid liquid-drop horizontal transition with gentle stretch/depth momentum and silky settle.
+     */
+    fun <S> liquidDropHorizontal(
+        forward: Boolean,
+        reduceMotion: Boolean,
+        speed: AnimationSpeed = AnimationSpeed.FLUID
+    ): ContentTransform {
+        if (reduceMotion) {
+            return fadeIn(tween(0)) togetherWith fadeOut(tween(0))
+        }
+        val durationScale = when (speed) {
+            AnimationSpeed.FAST -> 0.78f
+            AnimationSpeed.FLUID -> 1.0f
+            AnimationSpeed.SLOW -> 1.24f
+        }
+        val enterDur = (340 * durationScale).toInt().coerceIn(180, 500)
+        val exitDur = (210 * durationScale).toInt().coerceIn(120, 340)
+
+        val enter = slideInHorizontally(
+            initialOffsetX = { if (forward) (it / 7).coerceAtLeast(32) else -(it / 7).coerceAtLeast(32) },
+            animationSpec = spring(
+                dampingRatio = 0.78f,
+                stiffness = if (speed == AnimationSpeed.FAST) 420f else if (speed == AnimationSpeed.SLOW) 220f else 310f
+            )
+        ) + fadeIn(
+            animationSpec = tween(durationMillis = enterDur, easing = EmphasizedDecelerate)
+        ) + scaleIn(
+            initialScale = 0.942f,
+            animationSpec = tween(durationMillis = enterDur, easing = EmphasizedDecelerate)
+        )
+
+        val exit = slideOutHorizontally(
+            targetOffsetX = { if (forward) -(it / 10).coerceAtLeast(20) else (it / 10).coerceAtLeast(20) },
+            animationSpec = tween(durationMillis = exitDur, easing = EmphasizedAccelerate)
+        ) + fadeOut(
+            animationSpec = tween(durationMillis = exitDur, easing = EmphasizedAccelerate)
+        ) + scaleOut(
+            targetScale = 0.972f,
+            animationSpec = tween(durationMillis = exitDur, easing = EmphasizedAccelerate)
+        )
+
+        return enter togetherWith exit
+    }
 }
 
 /**
@@ -84,17 +206,48 @@ object ExpressiveMotion {
 @Composable
 fun Modifier.expressivePressScale(
     pressed: Boolean,
-    reduceMotion: Boolean = false
+    reduceMotion: Boolean = false,
+    pressedScale: Float = 0.965f
 ): Modifier {
+    val glass = LocalLiquidGlassConfig.current
+    val effectiveReduce = reduceMotion || glass.motionLevel == MotionLevel.REDUCED
     val scale by animateFloatAsState(
-        targetValue = if (pressed && !reduceMotion) 0.965f else 1f,
-        animationSpec = if (reduceMotion) tween(0) else ExpressiveMotion.spatialFast(),
+        targetValue = if (pressed && !effectiveReduce) pressedScale else 1f,
+        animationSpec = if (effectiveReduce) tween(0) else ExpressiveMotion.spatialFast(),
         label = "expressive_press_scale"
     )
     return this.graphicsLayer {
         scaleX = scale
         scaleY = scale
     }
+}
+
+/**
+ * High-craft tactile clickable modifier combining Material ripple feedback with
+ * spring GPU press compression — zero layout jitter.
+ */
+fun Modifier.noviqTactileClickable(
+    enabled: Boolean = true,
+    reduceMotion: Boolean = false,
+    pressedScale: Float = 0.962f,
+    role: Role? = null,
+    onClick: () -> Unit
+): Modifier = composed {
+    val interactionSource = remember { MutableInteractionSource() }
+    val pressed by interactionSource.collectIsPressedAsState()
+    this
+        .expressivePressScale(
+            pressed = pressed && enabled,
+            reduceMotion = reduceMotion,
+            pressedScale = pressedScale
+        )
+        .clickable(
+            interactionSource = interactionSource,
+            indication = ripple(),
+            enabled = enabled,
+            role = role,
+            onClick = onClick
+        )
 }
 
 /**
@@ -127,26 +280,50 @@ fun Modifier.progressiveEdgeMask(
     }
 
 /**
- * Transparent edge spacer kept for API compatibility while avoiding dark smoky overlays.
- * Scrollable lists dissolve cleanly via Modifier.progressiveEdgeMask without darkening the wallpaper.
+ * Seamless edge-to-edge progressive atmospheric fade framing floating header and footer chrome.
+ * Uses a smooth multi-stop transparent gradient with zero bounded blur box artifacts.
  */
 @Composable
 fun ProgressiveBlurScrim(
     isTop: Boolean,
     modifier: Modifier = Modifier,
-    height: Dp = 72.dp
+    height: Dp = 72.dp,
+    alphaMultiplier: Float = 1f
 ) {
-    @Suppress("UNUSED_VARIABLE")
-    val unusedIsTop = isTop
+    val isDark = LocalIsDarkTheme.current
+    val base = if (isDark) Color(0xFF01040D) else MaterialTheme.colorScheme.background
+    val a = alphaMultiplier.coerceIn(0f, 1f)
+    if (a <= 0.01f) return
+
     Box(
         modifier = modifier
             .fillMaxWidth()
             .height(height)
+            .background(
+                brush = Brush.verticalGradient(
+                    colorStops = if (isTop) {
+                        arrayOf(
+                            0.0f to Color.Transparent,
+                            0.20f to base.copy(alpha = 0.42f * a),
+                            0.55f to base.copy(alpha = 0.18f * a),
+                            1.0f to Color.Transparent
+                        )
+                    } else {
+                        arrayOf(
+                            0.0f to Color.Transparent,
+                            0.45f to base.copy(alpha = 0.16f * a),
+                            0.80f to base.copy(alpha = 0.38f * a),
+                            1.0f to Color.Transparent
+                        )
+                    }
+                )
+            )
     )
 }
 
 /**
- * Material Design 3 Expressive floating pill container for top bars and docked control bars.
+ * Floating pill container adapting seamlessly between clean Material 3 Expressive (default)
+ * and frosted Glassmorphism when Liquid Glass mode is enabled.
  */
 @Composable
 fun ExpressiveFloatingPillBar(
@@ -156,26 +333,203 @@ fun ExpressiveFloatingPillBar(
     content: @Composable BoxScope.() -> Unit
 ) {
     val isDark = LocalIsDarkTheme.current
-    val resolvedContentColor = if (containerColor.alpha >= 0.7f) {
-        if (containerColor.luminance() > 0.45f) Color.Black else Color.White
+    val glassEnabled = LocalLiquidGlassConfig.current.enabled
+
+    val resolvedBg = if (glassEnabled) {
+        if (isDark) Color(0xFF0B1C3D).copy(alpha = 0.46f) else Color.White.copy(alpha = 0.68f)
     } else {
+        containerColor.copy(alpha = 0.94f)
+    }
+    val resolvedContentColor = if (glassEnabled) {
         if (isDark) Color.White else Color.Black
+    } else {
+        if (containerColor.alpha >= 0.7f) {
+            if (containerColor.luminance() > 0.45f) Color.Black else Color.White
+        } else {
+            if (isDark) Color.White else Color.Black
+        }
+    }
+    val rimBorder = if (glassEnabled) {
+        BorderStroke(
+            width = 1.dp,
+            brush = Brush.linearGradient(
+                colors = if (isDark) {
+                    listOf(
+                        Color.White.copy(alpha = 0.32f),
+                        Color(0xFF7DD3FC).copy(alpha = 0.20f),
+                        Color.White.copy(alpha = 0.10f)
+                    )
+                } else {
+                    listOf(
+                        Color.White.copy(alpha = 0.92f),
+                        Color(0xFF93C5FD).copy(alpha = 0.38f),
+                        Color.White.copy(alpha = 0.64f)
+                    )
+                }
+            )
+        )
+    } else {
+        BorderStroke(
+            width = 1.dp,
+            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = if (isDark) 0.42f else 0.55f)
+        )
     }
 
     Surface(
         shape = shape,
-        color = containerColor.copy(alpha = 0.94f),
+        color = resolvedBg,
         contentColor = resolvedContentColor,
         tonalElevation = 0.dp,
         shadowElevation = 0.dp,
-        border = BorderStroke(
-            width = 1.dp,
-            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = if (isDark) 0.42f else 0.55f)
-        ),
+        border = rimBorder,
         modifier = modifier.clip(shape)
     ) {
-        Box(content = content)
+        if (glassEnabled) {
+            Box(
+                modifier = Modifier.background(
+                    Brush.verticalGradient(
+                        colors = listOf(
+                            Color.White.copy(alpha = if (isDark) 0.10f else 0.35f),
+                            Color.Transparent
+                        )
+                    )
+                ),
+                content = content
+            )
+        } else {
+            Box(content = content)
+        }
     }
+}
+
+/**
+ * Silky orbital gradient loader for high-end loading states across Noviq.
+ */
+@Composable
+fun NoviqFluidLoader(
+    label: String? = null,
+    reduceMotion: Boolean = false,
+    size: Dp = 36.dp,
+    modifier: Modifier = Modifier
+) {
+    val glass = LocalLiquidGlassConfig.current
+    val effectiveReduce = reduceMotion || glass.motionLevel == MotionLevel.REDUCED
+    val primary = MaterialTheme.colorScheme.primary
+    val tertiary = MaterialTheme.colorScheme.tertiary
+
+    val rotation: Float
+    val pulse: Float
+    if (effectiveReduce) {
+        rotation = 45f
+        pulse = 0.5f
+    } else {
+        val inf = rememberInfiniteTransition(label = "noviq_fluid_loader")
+        val r by inf.animateFloat(
+            initialValue = 0f,
+            targetValue = 360f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 1250, easing = LinearEasing),
+                repeatMode = RepeatMode.Restart
+            ),
+            label = "loader_spin"
+        )
+        val p by inf.animateFloat(
+            initialValue = 0f,
+            targetValue = 1f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 1100, easing = FastOutSlowInEasing),
+                repeatMode = RepeatMode.Reverse
+            ),
+            label = "loader_pulse"
+        )
+        rotation = r
+        pulse = p
+    }
+
+    Column(
+        modifier = modifier,
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        Canvas(modifier = Modifier.size(size)) {
+            val strokePx = (this.size.minDimension * 0.13f).coerceAtLeast(2.5.dp.toPx())
+            drawCircle(
+                color = primary.copy(alpha = 0.14f),
+                style = Stroke(width = strokePx)
+            )
+            rotate(degrees = rotation) {
+                drawArc(
+                    brush = Brush.sweepGradient(
+                        listOf(
+                            Color.Transparent,
+                            primary.copy(alpha = 0.55f),
+                            tertiary,
+                            primary
+                        )
+                    ),
+                    startAngle = 0f,
+                    sweepAngle = 250f,
+                    useCenter = false,
+                    style = Stroke(width = strokePx, cap = StrokeCap.Round)
+                )
+            }
+            drawCircle(
+                color = primary.copy(alpha = 0.35f + 0.45f * pulse),
+                radius = this.size.minDimension * (0.11f + 0.04f * pulse)
+            )
+        }
+        if (!label.isNullOrBlank()) {
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelMedium,
+                fontWeight = FontWeight.SemiBold,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+    }
+}
+
+/**
+ * Fluid M3 shimmer skeleton block for silky async content loading.
+ */
+@Composable
+fun NoviqShimmerBox(
+    modifier: Modifier = Modifier,
+    shape: Shape = RoundedCornerShape(18.dp),
+    reduceMotion: Boolean = false
+) {
+    val glass = LocalLiquidGlassConfig.current
+    val effectiveReduce = reduceMotion || glass.motionLevel == MotionLevel.REDUCED
+    val base = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f)
+    val highlight = MaterialTheme.colorScheme.primary.copy(alpha = 0.16f)
+
+    val sweep: Float = if (effectiveReduce) {
+        0.5f
+    } else {
+        val inf = rememberInfiniteTransition(label = "noviq_shimmer")
+        val s by inf.animateFloat(
+            initialValue = -0.3f,
+            targetValue = 1.3f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 1350, easing = FastOutSlowInEasing),
+                repeatMode = RepeatMode.Restart
+            ),
+            label = "shimmer_offset"
+        )
+        s
+    }
+
+    Box(
+        modifier = modifier
+            .clip(shape)
+            .background(
+                brush = Brush.linearGradient(
+                    colors = listOf(base, highlight, base),
+                    start = Offset(sweep * 600f, 0f),
+                    end = Offset((sweep + 0.45f) * 600f, 220f)
+                )
+            )
+    )
 }
 
 /**

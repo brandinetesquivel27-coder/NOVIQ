@@ -411,21 +411,70 @@ class StudySessionRepository(
         content: String,
         pedagogicalMode: PedagogicalMode,
         hasImageAttachment: Boolean = false,
+        isEdited: Boolean = false,
+        wasVoiceInput: Boolean = false,
+        visualGuidePath: String = "",
+        visualGuideCaption: String = "",
+        visualGuideError: String = "",
+        visualGuideSvg: String = "",
         updatedTitle: String? = null,
         updatedSubject: SubjectArea? = null
-    ): Result<Unit> {
+    ): Result<Unit> = appendMessageWithId(
+        userId = userId,
+        sessionId = sessionId,
+        sender = sender,
+        content = content,
+        pedagogicalMode = pedagogicalMode,
+        hasImageAttachment = hasImageAttachment,
+        isEdited = isEdited,
+        wasVoiceInput = wasVoiceInput,
+        visualGuidePath = visualGuidePath,
+        visualGuideCaption = visualGuideCaption,
+        visualGuideError = visualGuideError,
+        visualGuideSvg = visualGuideSvg,
+        updatedTitle = updatedTitle,
+        updatedSubject = updatedSubject
+    ).map { }
+
+    suspend fun appendMessageWithId(
+        userId: String,
+        sessionId: String,
+        sender: MessageSender,
+        content: String,
+        pedagogicalMode: PedagogicalMode,
+        hasImageAttachment: Boolean = false,
+        isEdited: Boolean = false,
+        wasVoiceInput: Boolean = false,
+        visualGuidePath: String = "",
+        visualGuideCaption: String = "",
+        visualGuideError: String = "",
+        visualGuideSvg: String = "",
+        updatedTitle: String? = null,
+        updatedSubject: SubjectArea? = null
+    ): Result<String> {
         val safeContent = content.trim().ifBlank { "Consulta adjunta" }.take(8000)
         val safePreview = safeContent.replace("\n", " ").take(240)
+        val safeGuidePath = visualGuidePath.trim().take(512)
+        val safeGuideCaption = visualGuideCaption.trim().take(240)
+        val safeGuideError = visualGuideError.trim().take(400)
+        val safeGuideSvg = visualGuideSvg.trim().take(16000)
         if (isGuestOrOffline(userId)) {
             val key = "$userId:$sessionId"
             val now = Timestamp.now()
+            val msgId = "msg_${UUID.randomUUID().toString().take(10)}"
             val msg = StudyMessage(
-                id = "msg_${UUID.randomUUID().toString().take(10)}",
+                id = msgId,
                 userId = userId,
                 sender = sender.name,
                 content = safeContent,
                 pedagogicalMode = pedagogicalMode.name,
                 hasImageAttachment = hasImageAttachment,
+                isEdited = isEdited,
+                wasVoiceInput = wasVoiceInput,
+                visualGuidePath = safeGuidePath,
+                visualGuideCaption = safeGuideCaption,
+                visualGuideError = safeGuideError,
+                visualGuideSvg = safeGuideSvg,
                 createdAt = now
             )
             val msgMap = guestMessages.value.toMutableMap()
@@ -446,7 +495,7 @@ class StudySessionRepository(
             }.sortedByDescending { it.updatedAt?.seconds ?: 0L }
             sesMap[userId] = updatedList
             guestSessions.value = sesMap
-            return Result.success(Unit)
+            return Result.success(msgId)
         }
 
         val activeDb = db!!
@@ -461,14 +510,20 @@ class StudySessionRepository(
             require(sessionId.isNotBlank()) { "El ID de sesión no puede estar vacío." }
 
             val batch = activeDb.batch()
-            val messagePayload = mapOf(
-                "userId" to uid,
-                "sender" to sender.name,
-                "content" to safeContent,
-                "pedagogicalMode" to pedagogicalMode.name,
-                "hasImageAttachment" to hasImageAttachment,
-                "createdAt" to FieldValue.serverTimestamp()
-            )
+            val messagePayload = buildMap<String, Any> {
+                put("userId", uid)
+                put("sender", sender.name)
+                put("content", safeContent)
+                put("pedagogicalMode", pedagogicalMode.name)
+                put("hasImageAttachment", hasImageAttachment)
+                if (isEdited) put("isEdited", true)
+                if (wasVoiceInput) put("wasVoiceInput", true)
+                if (safeGuidePath.isNotBlank()) put("visualGuidePath", safeGuidePath)
+                if (safeGuideCaption.isNotBlank()) put("visualGuideCaption", safeGuideCaption)
+                if (safeGuideError.isNotBlank()) put("visualGuideError", safeGuideError)
+                if (safeGuideSvg.isNotBlank()) put("visualGuideSvg", safeGuideSvg)
+                put("createdAt", FieldValue.serverTimestamp())
+            }
             batch.set(messageRef, messagePayload)
 
             val sessionUpdate = buildMap<String, Any> {
@@ -484,11 +539,247 @@ class StudySessionRepository(
             }
             batch.update(sessionRef, sessionUpdate)
             batch.commit().await()
-            Result.success(Unit)
+            Result.success(messageRef.id)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
             handleFirestoreError(e, OperationType.WRITE, messageRef.path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun updateMessageVisualGuide(
+        userId: String,
+        sessionId: String,
+        messageId: String,
+        visualGuidePath: String = "",
+        visualGuideCaption: String = "",
+        visualGuideError: String = "",
+        visualGuideSvg: String = ""
+    ): Result<Unit> {
+        val safeGuidePath = visualGuidePath.trim().take(512)
+        val safeGuideCaption = visualGuideCaption.trim().take(240)
+        val safeGuideError = visualGuideError.trim().take(400)
+        val safeGuideSvg = visualGuideSvg.trim().take(16000)
+        if (isGuestOrOffline(userId)) {
+            val key = "$userId:$sessionId"
+            val msgMap = guestMessages.value.toMutableMap()
+            val updated = msgMap[key].orEmpty().map { m ->
+                if (m.id == messageId) {
+                    m.copy(
+                        visualGuidePath = safeGuidePath,
+                        visualGuideCaption = safeGuideCaption,
+                        visualGuideError = safeGuideError,
+                        visualGuideSvg = safeGuideSvg
+                    )
+                } else {
+                    m
+                }
+            }
+            msgMap[key] = updated
+            guestMessages.value = msgMap
+            return Result.success(Unit)
+        }
+
+        val activeDb = db!!
+        val msgRef = activeDb.collection("users")
+            .document(userId)
+            .collection("study_sessions")
+            .document(sessionId)
+            .collection("messages")
+            .document(messageId)
+        return try {
+            requireAuthenticatedFirestore(userId)
+            msgRef.update(
+                mapOf(
+                    "visualGuidePath" to safeGuidePath,
+                    "visualGuideCaption" to safeGuideCaption,
+                    "visualGuideError" to safeGuideError,
+                    "visualGuideSvg" to safeGuideSvg
+                )
+            ).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, msgRef.path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun updateUserMessageContent(
+        userId: String,
+        sessionId: String,
+        messageId: String,
+        newContent: String,
+        markEdited: Boolean = true
+    ): Result<Unit> {
+        val safeContent = newContent.trim().ifBlank { "Consulta adjunta" }.take(8000)
+        if (isGuestOrOffline(userId)) {
+            val key = "$userId:$sessionId"
+            val msgMap = guestMessages.value.toMutableMap()
+            val updated = msgMap[key].orEmpty().map { m ->
+                if (m.id == messageId) {
+                    m.copy(content = safeContent, isEdited = markEdited)
+                } else {
+                    m
+                }
+            }
+            msgMap[key] = updated
+            guestMessages.value = msgMap
+            return Result.success(Unit)
+        }
+        val activeDb = db!!
+        val msgRef = activeDb.collection("users")
+            .document(userId)
+            .collection("study_sessions")
+            .document(sessionId)
+            .collection("messages")
+            .document(messageId)
+        return try {
+            requireAuthenticatedFirestore(userId)
+            msgRef.update(
+                mapOf(
+                    "content" to safeContent,
+                    "isEdited" to markEdited
+                )
+            ).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, msgRef.path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun replaceOrAppendTutorReply(
+        userId: String,
+        sessionId: String,
+        userMessageId: String,
+        content: String,
+        pedagogicalMode: PedagogicalMode,
+        visualGuidePath: String = "",
+        visualGuideCaption: String = "",
+        visualGuideError: String = ""
+    ): Result<Unit> = replaceOrAppendTutorReplyWithId(
+        userId = userId,
+        sessionId = sessionId,
+        userMessageId = userMessageId,
+        content = content,
+        pedagogicalMode = pedagogicalMode,
+        visualGuidePath = visualGuidePath,
+        visualGuideCaption = visualGuideCaption,
+        visualGuideError = visualGuideError
+    ).map { }
+
+    suspend fun replaceOrAppendTutorReplyWithId(
+        userId: String,
+        sessionId: String,
+        userMessageId: String,
+        content: String,
+        pedagogicalMode: PedagogicalMode,
+        visualGuidePath: String = "",
+        visualGuideCaption: String = "",
+        visualGuideError: String = ""
+    ): Result<String> {
+        val safeContent = content.trim().ifBlank { "Explicación actualizada" }.take(8000)
+        val safePreview = safeContent.replace("\n", " ").take(240)
+        val safeGuidePath = visualGuidePath.trim().take(512)
+        val safeGuideCaption = visualGuideCaption.trim().take(240)
+        val safeGuideError = visualGuideError.trim().take(400)
+        if (isGuestOrOffline(userId)) {
+            val key = "$userId:$sessionId"
+            val msgMap = guestMessages.value.toMutableMap()
+            val list = msgMap[key].orEmpty().toMutableList()
+            val userIdx = list.indexOfFirst { it.id == userMessageId }
+            val now = Timestamp.now()
+            val nextIdx = if (userIdx >= 0) userIdx + 1 else -1
+            if (nextIdx in list.indices && MessageSender.fromRaw(list[nextIdx].sender) == MessageSender.TUTOR) {
+                val targetId = list[nextIdx].id
+                list[nextIdx] = list[nextIdx].copy(
+                    content = safeContent,
+                    pedagogicalMode = pedagogicalMode.name,
+                    isEdited = true,
+                    visualGuidePath = safeGuidePath,
+                    visualGuideCaption = safeGuideCaption,
+                    visualGuideError = safeGuideError
+                )
+                msgMap[key] = list
+                guestMessages.value = msgMap
+
+                val sesMap = guestSessions.value.toMutableMap()
+                sesMap[userId] = sesMap[userId].orEmpty().map { s ->
+                    if (s.id == sessionId) s.copy(lastPreview = safePreview, updatedAt = now) else s
+                }
+                guestSessions.value = sesMap
+                return Result.success(targetId)
+            }
+            return appendMessageWithId(
+                userId = userId,
+                sessionId = sessionId,
+                sender = MessageSender.TUTOR,
+                content = safeContent,
+                pedagogicalMode = pedagogicalMode,
+                isEdited = true,
+                visualGuidePath = safeGuidePath,
+                visualGuideCaption = safeGuideCaption,
+                visualGuideError = safeGuideError
+            )
+        }
+
+        val activeDb = db!!
+        val sessionRef = activeDb.collection("users")
+            .document(userId)
+            .collection("study_sessions")
+            .document(sessionId)
+        return try {
+            requireAuthenticatedFirestore(userId)
+            val ordered = sessionRef.collection("messages")
+                .orderBy("createdAt", Query.Direction.ASCENDING)
+                .get()
+                .await()
+            val docs = ordered.documents
+            val userIdx = docs.indexOfFirst { it.id == userMessageId }
+            val nextDoc = if (userIdx >= 0 && userIdx + 1 < docs.size) docs[userIdx + 1] else null
+            val isNextTutor = nextDoc?.getString("sender") == MessageSender.TUTOR.name
+            if (nextDoc != null && isNextTutor) {
+                val batch = activeDb.batch()
+                val updatePayload = buildMap<String, Any> {
+                    put("content", safeContent)
+                    put("pedagogicalMode", pedagogicalMode.name)
+                    put("isEdited", true)
+                    put("visualGuidePath", safeGuidePath)
+                    put("visualGuideCaption", safeGuideCaption)
+                    put("visualGuideError", safeGuideError)
+                }
+                batch.update(nextDoc.reference, updatePayload)
+                batch.update(
+                    sessionRef,
+                    mapOf(
+                        "lastPreview" to safePreview,
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                )
+                batch.commit().await()
+                Result.success(nextDoc.id)
+            } else {
+                appendMessageWithId(
+                    userId = userId,
+                    sessionId = sessionId,
+                    sender = MessageSender.TUTOR,
+                    content = safeContent,
+                    pedagogicalMode = pedagogicalMode,
+                    isEdited = true,
+                    visualGuidePath = safeGuidePath,
+                    visualGuideCaption = safeGuideCaption,
+                    visualGuideError = safeGuideError
+                )
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.WRITE, sessionRef.path)
             Result.failure(e)
         }
     }

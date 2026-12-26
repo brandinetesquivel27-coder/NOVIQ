@@ -532,14 +532,43 @@ class ReinforcementViewModel(
                 }
             }
 
-            SubjectArea.CIENCIA_TECNOLOGIA -> {
+            SubjectArea.BIOLOGIA -> {
+                val scenarios = listOf(
+                    Triple(
+                        "¿Qué proceso permite a las plantas transformar CO₂ y agua en glucosa usando luz solar (#$seed)?",
+                        "Fotosíntesis",
+                        listOf("Fotosíntesis", "Fermentación", "Glucólisis", "Ósmosis")
+                    ),
+                    Triple(
+                        "En un cruce mendeliano Aa × Aa (#$seed), ¿qué probabilidad hay de obtener el genotipo recesivo aa?",
+                        "25%",
+                        listOf("25%", "50%", "75%", "100%")
+                    )
+                )
+                val pick = scenarios[seed % scenarios.size]
+                val opts = pick.third.shuffled(rng)
+                ReinforcementExercise(
+                    id = "proc_bio_$seed",
+                    subject = subject,
+                    topic = "Biología celular y genética",
+                    difficultyLabel = difficulty,
+                    question = pick.first,
+                    options = opts,
+                    correctIndex = opts.indexOf(pick.second).coerceAtLeast(0),
+                    optionDiagnostics = List(opts.size) { ErrorDiagnosticCategory.PARTIAL_READING },
+                    stepByStepHint = "Relaciona la función biológica con el organelo o la proporción clásica de Punnett.",
+                    diagnosticExplanation = "En Biología es clave distinguir el proceso energético y las proporciones genotípicas (1:2:1)."
+                )
+            }
+
+            SubjectArea.QUIMICA -> {
                 val z = rng.nextInt(3, 18)
                 val neutrons = z + rng.nextInt(0, 4 + tierMult)
                 val massNumber = z + neutrons
                 val correct = "$massNumber"
                 val opts = listOf(correct, "$neutrons", "$z", "${massNumber + 2}").distinct().shuffled(rng)
                 ReinforcementExercise(
-                    id = "proc_sci_$seed",
+                    id = "proc_chem_$seed",
                     subject = subject,
                     topic = "Número másico (A)",
                     difficultyLabel = difficulty,
@@ -594,10 +623,15 @@ class ReinforcementViewModel(
             "En ax² + bx + c = 0, el vértice tiene coordenada x = -b / (2a).",
             "Verifica siempre tu solución sustituyendo x en la ecuación original."
         )
-        SubjectArea.CIENCIA_TECNOLOGIA -> listOf(
+        SubjectArea.BIOLOGIA -> listOf(
             "Distingue entre mitocondrias (energía ATP) y cloroplastos (fotosíntesis).",
+            "En un cruce Aa × Aa, la proporción genotípica clásica es 1 AA : 2 Aa : 1 aa.",
+            "Recuerda que el ADN guarda la información genética y el ARN participa en la síntesis proteica."
+        )
+        SubjectArea.QUIMICA -> listOf(
             "Balancea primero átomos metálicos/no metálicos antes de H y O.",
-            "El número másico A suma protones (Z) y neutrones (N)."
+            "El número másico A suma protones (Z) y neutrones (N).",
+            "En molaridad (M = n/V), convierte siempre el volumen a litros."
         )
         SubjectArea.FISICA -> listOf(
             "Convierte km/h a m/s dividiendo entre 3.6 antes de operar en el SI.",
@@ -666,10 +700,10 @@ class ReinforcementViewModel(
                 )
             )
 
-            SubjectArea.CIENCIA_TECNOLOGIA -> listOf(
+            SubjectArea.BIOLOGIA -> listOf(
                 ReinforcementExercise(
-                    id = "sci_1",
-                    subject = SubjectArea.CIENCIA_TECNOLOGIA,
+                    id = "bio_1",
+                    subject = SubjectArea.BIOLOGIA,
                     topic = "Organelos celulares",
                     difficultyLabel = "Básico",
                     question = "¿Qué organelo convierte nutrientes y oxígeno en energía ATP mediante la respiración celular?",
@@ -680,8 +714,23 @@ class ReinforcementViewModel(
                     diagnosticExplanation = "No confundas síntesis de proteínas (ribosomas) con producción de ATP (mitocondria)."
                 ),
                 ReinforcementExercise(
-                    id = "sci_2",
-                    subject = SubjectArea.CIENCIA_TECNOLOGIA,
+                    id = "bio_2",
+                    subject = SubjectArea.BIOLOGIA,
+                    topic = "Genética Mendeliana",
+                    difficultyLabel = "Intermedio",
+                    question = "En un cruce entre dos heterocigotos \$Aa \\times Aa\$, ¿qué porcentaje de la descendencia tiene el genotipo \$Aa\$?",
+                    options = listOf("25%", "50%", "75%", "0%"),
+                    correctIndex = 1,
+                    optionDiagnostics = List(4) { ErrorDiagnosticCategory.PARTIAL_READING },
+                    stepByStepHint = "Dibuja el cuadro de Punnett 2×2: AA, Aa, Aa, aa.",
+                    diagnosticExplanation = "De las 4 combinaciones posibles, 2 corresponden al heterocigoto Aa (50%)."
+                )
+            )
+
+            SubjectArea.QUIMICA -> listOf(
+                ReinforcementExercise(
+                    id = "chem_1",
+                    subject = SubjectArea.QUIMICA,
                     topic = "Balanceo de ecuaciones",
                     difficultyLabel = "Intermedio",
                     question = "Al balancear la formación de agua:\n\n\$\$a\\,H_2 + b\\,O_2 \\rightarrow c\\,H_2O\$\$\n\n¿Qué coeficientes enteros \$(a, b, c)\$ la equilibran?",
@@ -690,6 +739,18 @@ class ReinforcementViewModel(
                     optionDiagnostics = List(4) { ErrorDiagnosticCategory.INVERTED_FORMULA },
                     stepByStepHint = "A la izquierda \$O_2\$ aporta 2 átomos de oxígeno, así que necesitas 2 moléculas de \$H_2O\$ a la derecha.",
                     diagnosticExplanation = "Cada molécula de agua tiene 1 oxígeno; para igualar los 2 oxígenos de \$O_2\$ se requieren 2 \$H_2O\$ y 2 \$H_2\$."
+                ),
+                ReinforcementExercise(
+                    id = "chem_2",
+                    subject = SubjectArea.QUIMICA,
+                    topic = "Molaridad y disoluciones",
+                    difficultyLabel = "Avanzado",
+                    question = "Si disuelves \$n = 0.5\\text{ mol}\$ de NaCl en \$V = 250\\text{ mL}\$ de agua, ¿cuál es la molaridad \$M = \\frac{n}{V}\$?",
+                    options = listOf("0.5 M", "1.0 M", "2.0 M", "4.0 M"),
+                    correctIndex = 2,
+                    optionDiagnostics = List(4) { ErrorDiagnosticCategory.UNIT_CONFUSION },
+                    stepByStepHint = "Convierte \$250\\text{ mL} = 0.25\\text{ L}\$ antes de dividir.",
+                    diagnosticExplanation = "Al dividir \$0.5 / 0.25\$ se obtiene \$2.0\\text{ mol/L}\$."
                 )
             )
 

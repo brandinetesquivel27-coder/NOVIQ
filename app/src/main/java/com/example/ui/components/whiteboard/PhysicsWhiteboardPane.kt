@@ -59,7 +59,7 @@ fun PhysicsWhiteboardPane(
     reduceMotion: Boolean,
     onPromptChanged: (String) -> Unit
 ) {
-    var grade by remember { mutableStateOf(GradeLevel.fromRaw(studentGradeLevel)) }
+    val grade = remember(studentGradeLevel) { GradeLevel.fromRaw(studentGradeLevel) }
     var division by remember { mutableStateOf(PhysicsDivision.CLASSICAL) }
 
     var classicalBranch by remember { mutableStateOf(ClassicalPhysicsBranch.MECANICA) }
@@ -89,7 +89,7 @@ fun PhysicsWhiteboardPane(
     }
 
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        GradeLevelSelectorBar(selectedGrade = grade, onGradeChange = { grade = it })
+        GradeReadOnlyBadge(grade = grade)
 
         WhiteboardChipSelector(
             items = PhysicsDivision.entries,

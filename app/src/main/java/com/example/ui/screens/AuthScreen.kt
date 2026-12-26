@@ -1,5 +1,6 @@
 package com.example.ui.screens
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
@@ -8,8 +9,8 @@ import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
@@ -36,15 +37,18 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.ArrowForward
 import androidx.compose.material.icons.automirrored.rounded.Login
 import androidx.compose.material.icons.rounded.AccessibilityNew
@@ -53,27 +57,26 @@ import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.AutoStories
 import androidx.compose.material.icons.rounded.BarChart
 import androidx.compose.material.icons.rounded.CheckCircle
-import androidx.compose.material.icons.rounded.Contrast
 import androidx.compose.material.icons.rounded.ContentCopy
+import androidx.compose.material.icons.rounded.Contrast
 import androidx.compose.material.icons.rounded.DataUsage
 import androidx.compose.material.icons.rounded.ErrorOutline
-import androidx.compose.material.icons.rounded.ExpandLess
-import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.FormatSize
 import androidx.compose.material.icons.rounded.Image
 import androidx.compose.material.icons.rounded.Language
+import androidx.compose.material.icons.rounded.PersonOutline
+import androidx.compose.material.icons.rounded.School
 import androidx.compose.material.icons.rounded.TextFields
 import androidx.compose.material.icons.rounded.Vibration
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -87,22 +90,26 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -111,8 +118,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
-import com.example.R
+import com.example.core.audio.NoviqAudioFeedback
 import com.example.core.haptics.LocalNoviqHaptics
+import com.example.core.i18n.NoviqCopy
 import com.example.data.auth.AuthDiagnosticError
 import com.example.data.auth.AuthDiagnosticException
 import com.example.data.auth.GoogleOAuthSessionSpec
@@ -123,21 +131,26 @@ import com.example.data.auth.findActivity
 import com.example.data.auth.signOutUser
 import com.example.data.repository.BundledFontStyle
 import com.example.data.repository.IconMonochromeStyle
-import com.example.data.repository.MotionLevel
 import com.example.data.repository.StudyLanguage
 import com.example.data.repository.ThemeMode
 import com.example.data.repository.VisualVariant
+import com.example.ui.components.AuroraDynamicBackdropCanvas
 import com.example.ui.components.BreathingNoviqLogo
 import com.example.ui.components.ExpressiveFloatingPillBar
+import com.example.ui.components.ExpressiveMotion
 import com.example.ui.components.GoogleOAuthWebDialog
+import com.example.ui.components.NoviqAnimatedDialog
+import com.example.ui.components.NoviqFluidLoader
+import com.example.ui.components.NoviqLogoBadge
+import com.example.ui.components.NoviqOriginalEmblemVector
 import com.example.ui.components.SoftReliefSurface
 import com.example.ui.components.progressiveEdgeMask
-import java.util.UUID
+import com.example.ui.components.rememberRetainedValue
 import com.example.ui.theme.LocalIsDarkTheme
 import com.example.ui.theme.LocalLiquidGlassConfig
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
-import java.util.Calendar
+import java.util.UUID
 import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.sin
@@ -150,6 +163,8 @@ data class ActiveStudentAccount(
 )
 
 private val PixelEaseOut = CubicBezierEasing(0.16f, 1f, 0.3f, 1f)
+private val SecondaryGrades = com.example.data.model.AcademicTrack.ALL_GRADE_OPTIONS
+private val StandardSections = listOf("A", "B", "C", "D", "E", "F")
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -163,10 +178,15 @@ fun AuthScreen(
     fontScale: Float = 1.0f,
     highContrastEnabled: Boolean = false,
     fontStyleId: String = BundledFontStyle.NOVIQ_MODERNO.id,
+    initialGrade: String = "3° Secundaria",
+    initialSection: String = "A",
+    welcomeSetupCompleted: Boolean = false,
     activeAccount: ActiveStudentAccount?,
     onAuthSuccess: (ActiveStudentAccount) -> Unit,
     onEnterStudySpace: () -> Unit,
     onEnterAsGuest: () -> Unit = onEnterStudySpace,
+    onSaveGradeAndSection: (String, String) -> Unit = { _, _ -> },
+    onCompleteWelcomeSetup: () -> Unit = {},
     onSelectStudyLanguage: (StudyLanguage) -> Unit = {},
     onSelectThemeMode: (ThemeMode) -> Unit = {},
     onToggleHapticFeedback: (Boolean) -> Unit = {},
@@ -181,6 +201,7 @@ fun AuthScreen(
     onOpenLimits: () -> Unit = onEnterStudySpace,
     onOpenActivity: () -> Unit = onEnterStudySpace,
     onSignedOut: () -> Unit,
+    useAmbientParentBackground: Boolean = false,
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -189,54 +210,59 @@ fun AuthScreen(
     val scope = rememberCoroutineScope()
     val haptics = LocalNoviqHaptics.current
     val isDark = LocalIsDarkTheme.current
+    val copy = remember(studyLanguage) { NoviqCopy.forLanguage(studyLanguage) }
+
+    // 0 = Bienvenida (Empezar only), 1 = Grado/Sección, 2 = Idioma, 3 = Accesibilidad, 4 = Google/Invitado, 5 = Configurado
+    var wizardStep by rememberSaveable(welcomeSetupCompleted) {
+        mutableIntStateOf(if (welcomeSetupCompleted) 4 else 0)
+    }
+    var slideDirection by remember { mutableIntStateOf(1) }
+
+    var selectedGrade by rememberSaveable(initialGrade) {
+        mutableStateOf(initialGrade.ifBlank { "3° Secundaria" })
+    }
+    var selectedSection by rememberSaveable(initialSection) {
+        mutableStateOf(initialSection.ifBlank { "A" })
+    }
+    var customSectionText by rememberSaveable {
+        mutableStateOf(if (initialSection in StandardSections) "" else initialSection)
+    }
+    var chosenGuestMode by rememberSaveable { mutableStateOf(false) }
+    var showGuestNoticeDialog by remember { mutableStateOf(false) }
 
     var isLoading by remember { mutableStateOf(false) }
-    var isCheckingSession by remember { mutableStateOf(activeAccount == null) }
     var isLaunchingGoogleAuth by remember { mutableStateOf(false) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
     var diagnosticError by remember { mutableStateOf<AuthDiagnosticError?>(null) }
     var activeOAuthSpec by remember { mutableStateOf<GoogleOAuthSessionSpec?>(null) }
-
-    var showLanguagePicker by remember { mutableStateOf(false) }
-    var showAccessibilityPanel by remember { mutableStateOf(false) }
     var accountPickerStatus by remember { mutableStateOf<String?>(null) }
 
-    // Smooth Pixel-like staggered entrance
-    var showHero by remember { mutableStateOf(reduceMotion) }
-    var showHeadline by remember { mutableStateOf(reduceMotion) }
-    var showControls by remember { mutableStateOf(reduceMotion) }
-
-    // Expanding water-drop animation when pressing "Empezar con Google"
-    val waterDropProgress = remember { Animatable(0f) }
-
-    LaunchedEffect(isLaunchingGoogleAuth, reduceMotion) {
-        if (isLaunchingGoogleAuth && !reduceMotion) {
-            while (isLaunchingGoogleAuth) {
-                waterDropProgress.snapTo(0f)
-                waterDropProgress.animateTo(
-                    targetValue = 1f,
-                    animationSpec = tween(durationMillis = 820, easing = FastOutSlowInEasing)
-                )
-            }
-        } else {
-            waterDropProgress.snapTo(0f)
-        }
-    }
-
     val latestOnAuthSuccess by rememberUpdatedState(onAuthSuccess)
+
+    BackHandler(enabled = wizardStep in 1..4) {
+        haptics.tap()
+        slideDirection = -1
+        wizardStep -= 1
+    }
 
     val completeAuthTransition: (ActiveStudentAccount) -> Unit = { account ->
         scope.launch {
             errorMessage = null
             diagnosticError = null
             activeOAuthSpec = null
+            chosenGuestMode = false
             accountPickerStatus = "Cuenta ${account.displayName} verificada · Iniciando Noviq…"
             if (!reduceMotion && isLaunchingGoogleAuth) {
-                delay(240L)
+                delay(220L)
             }
             isLoading = false
             isLaunchingGoogleAuth = false
+            onSaveGradeAndSection(selectedGrade, selectedSection)
             latestOnAuthSuccess(account)
+            if (!welcomeSetupCompleted) {
+                slideDirection = 1
+                wizardStep = 5
+            }
         }
     }
 
@@ -270,49 +296,14 @@ fun AuthScreen(
         }
     }
 
-    val dynamicTaglines = remember {
-        val hour = Calendar.getInstance().get(Calendar.HOUR_OF_DAY)
-        val periodGreeting = when {
-            hour < 12 -> "¡Buenos días!"
-            hour < 19 -> "¡Buenas tardes!"
-            else -> "¡Buenas noches!"
-        }
-        listOf(
-            "$periodGreeting Tu tutor personal listo para guiarte paso a paso.",
-            "Razonamiento claro en Matemática, Física, CyT y Comunicación.",
-            "Pregunta por texto, cámara, esquemas visuales o voz en vivo."
-        )
-    }
-    var taglineIndex by remember { mutableIntStateOf(0) }
-
-    LaunchedEffect(reduceMotion) {
-        if (!reduceMotion) {
-            while (true) {
-                delay(4200)
-                taglineIndex = (taglineIndex + 1) % dynamicTaglines.size
-            }
-        }
-    }
-
     LaunchedEffect(Unit) {
-        showHero = true
-        if (!reduceMotion) delay(90)
-        showHeadline = true
-        if (!reduceMotion) delay(110)
-        showControls = true
-
         if (activeAccount == null && !isLoading) {
             attemptAutoSignIn(
                 onAuthSuccess = { account ->
-                    isCheckingSession = false
                     completeAuthTransition(account)
                 },
-                onUnauthenticated = {
-                    isCheckingSession = false
-                }
+                onUnauthenticated = { }
             )
-        } else {
-            isCheckingSession = false
         }
     }
 
@@ -322,737 +313,837 @@ fun AuthScreen(
     Box(
         modifier = modifier
             .fillMaxSize()
-            .statusBarsPadding()
-            .navigationBarsPadding(),
+            .testTag("auth_welcome_root"),
         contentAlignment = Alignment.Center
     ) {
-        // Subtle diagonal corner accents framing centered content
-        Canvas(modifier = Modifier.fillMaxSize()) {
-            val h = size.height
-            val w = size.width
-            drawLine(
-                color = primaryColor.copy(alpha = if (isDark) 0.34f else 0.25f),
-                start = Offset(0f, h * 0.87f),
-                end = Offset(w * 0.22f, h),
-                strokeWidth = 1.6.dp.toPx(),
-                cap = StrokeCap.Round
-            )
-            drawLine(
-                color = tertiaryColor.copy(alpha = if (isDark) 0.24f else 0.18f),
-                start = Offset(w * 0.78f, h),
-                end = Offset(w, h * 0.87f),
-                strokeWidth = 1.6.dp.toPx(),
-                cap = StrokeCap.Round
+        if (!useAmbientParentBackground) {
+            FluidGeometricStudyBackdrop(
+                reduceMotion = reduceMotion,
+                primaryColor = primaryColor,
+                tertiaryColor = tertiaryColor,
+                isDark = isDark
             )
         }
 
         Column(
             modifier = Modifier
-                .widthIn(max = 560.dp)
+                .statusBarsPadding()
+                .navigationBarsPadding()
+                .widthIn(max = 580.dp)
                 .fillMaxSize(),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            // Scrollable Centered Hero + Headline + Interactive Controls
-            Column(
+            // Top wizard step indicator on Steps 1..5
+            AnimatedVisibility(visible = wizardStep in 1..5) {
+                WizardStepProgressHeader(
+                    currentStep = wizardStep,
+                    totalSteps = 5,
+                    primaryColor = primaryColor
+                )
+            }
+
+            // Main Animated Step Body
+            AnimatedContent(
+                targetState = wizardStep,
+                transitionSpec = {
+                    ExpressiveMotion.sharedAxisHorizontal<Int>(
+                        forward = slideDirection >= 0,
+                        reduceMotion = reduceMotion
+                    )
+                },
+                label = "welcome_wizard_step_transition",
                 modifier = Modifier
                     .weight(1f)
                     .fillMaxWidth()
-                    .progressiveEdgeMask(topFadeDp = 22.dp, bottomFadeDp = 28.dp)
-                    .verticalScroll(rememberScrollState()),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterVertically)
-            ) {
-                // 1. Pixel Scalloped Glowing Concentric Halo with Zoom-In + Water-Drop Ripple Effect
-                AnimatedVisibility(
-                    visible = showHero,
-                    enter = fadeIn(tween(360, easing = PixelEaseOut)) + scaleIn(
-                        initialScale = if (reduceMotion) 1f else 0.88f,
-                        animationSpec = spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = Spring.StiffnessMediumLow)
-                    )
-                ) {
-                    PixelScallopedNoviqHero(
-                        visualVariant = visualVariant,
-                        iconStyle = iconStyle,
-                        reduceMotion = reduceMotion,
-                        primaryColor = primaryColor,
-                        tertiaryColor = tertiaryColor,
-                        isZoomingIn = isLaunchingGoogleAuth,
-                        waterDropProgress = waterDropProgress.value
-                    )
-                }
-
-                // 2. Centered expressive welcome headline + rotating tagline
-                AnimatedVisibility(
-                    visible = showHeadline,
-                    enter = fadeIn(tween(340, easing = PixelEaseOut)) + slideInVertically(
-                        initialOffsetY = { if (reduceMotion) 0 else it / 4 },
-                        animationSpec = spring(dampingRatio = 0.80f, stiffness = Spring.StiffnessMediumLow)
-                    )
-                ) {
-                    Column(
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 24.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        Text(
-                            text = stringResource(R.string.welcome_headline),
-                            style = MaterialTheme.typography.displaySmall.copy(
-                                lineHeight = 42.sp,
-                                letterSpacing = (-0.5).sp
-                            ),
-                            fontWeight = FontWeight.ExtraBold,
-                            textAlign = TextAlign.Center,
-                            color = MaterialTheme.colorScheme.onBackground
-                        )
-
-                        AnimatedContent(
-                            targetState = dynamicTaglines[taglineIndex],
-                            transitionSpec = {
-                                if (reduceMotion) {
-                                    fadeIn(tween(0)) togetherWith fadeOut(tween(0))
-                                } else {
-                                    (fadeIn(tween(280)) + slideInVertically { it / 5 }) togetherWith fadeOut(tween(180))
-                                }
-                            },
-                            label = "welcome_dynamic_tagline"
-                        ) { line ->
-                            Text(
-                                text = line,
-                                style = MaterialTheme.typography.bodyMedium,
-                                textAlign = TextAlign.Center,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
+            ) { step ->
+                when (step) {
+                    0 -> {
+                        // Screen 1: Bienvenida — Netflix-style dynamic N + speech bubble + 3 dots (NO frame, NO guest button)
+                        Column(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .progressiveEdgeMask(topFadeDp = 16.dp, bottomFadeDp = 24.dp)
+                                .verticalScroll(rememberScrollState())
+                                .padding(horizontal = 24.dp, vertical = 16.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(20.dp, Alignment.CenterVertically)
+                        ) {
+                            NetflixDynamicNoviqHero(
+                                reduceMotion = reduceMotion,
+                                primaryColor = primaryColor,
+                                tertiaryColor = tertiaryColor
                             )
-                        }
-                    }
-                }
 
-                // 3. Centered Language Selector (Español Latinoamérica) + Expanded Accessibility Menu + Account Status
-                AnimatedVisibility(
-                    visible = showControls,
-                    enter = fadeIn(tween(320, easing = PixelEaseOut)) + slideInVertically(
-                        initialOffsetY = { if (reduceMotion) 0 else it / 6 },
-                        animationSpec = tween(320, easing = PixelEaseOut)
-                    )
-                ) {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 20.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        // Row 1: Planet Language Selector defaulting / prioritizing Español (Latinoamérica)
-                        Surface(
-                            shape = RoundedCornerShape(20.dp),
-                            color = MaterialTheme.colorScheme.surface.copy(alpha = if (isDark) 0.44f else 0.72f),
-                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(20.dp))
-                        ) {
                             Column(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(horizontal = 14.dp, vertical = 12.dp),
-                                horizontalAlignment = Alignment.CenterHorizontally
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(10.dp)
                             ) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterHorizontally),
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .clip(RoundedCornerShape(14.dp))
-                                        .clickable {
-                                            haptics.tap()
-                                            showLanguagePicker = !showLanguagePicker
-                                        }
-                                        .testTag("welcome_language_row")
+                                Surface(
+                                    shape = RoundedCornerShape(50),
+                                    color = if (isDark) {
+                                        Color(0xFF0A162E).copy(alpha = 0.68f)
+                                    } else {
+                                        Color.White.copy(alpha = 0.82f)
+                                    },
+                                    border = BorderStroke(1.dp, primaryColor.copy(alpha = 0.45f))
                                 ) {
-                                    Surface(
-                                        shape = CircleShape,
-                                        color = primaryColor.copy(alpha = 0.18f),
-                                        modifier = Modifier.size(36.dp)
-                                    ) {
-                                        Box(contentAlignment = Alignment.Center) {
-                                            Icon(
-                                                imageVector = Icons.Rounded.Language,
-                                                contentDescription = "Idioma de estudio",
-                                                tint = primaryColor,
-                                                modifier = Modifier.size(20.dp)
-                                            )
-                                        }
-                                    }
-                                    Column(
-                                        modifier = Modifier.weight(1f),
-                                        horizontalAlignment = Alignment.CenterHorizontally
-                                    ) {
-                                        Text(
-                                            text = "Idioma · ${studyLanguage.label}",
-                                            style = MaterialTheme.typography.titleMedium,
-                                            fontWeight = FontWeight.SemiBold,
-                                            color = MaterialTheme.colorScheme.onBackground,
-                                            textAlign = TextAlign.Center,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis
-                                        )
-                                        if (studyLanguage != StudyLanguage.ES_LATAM) {
-                                            Text(
-                                                text = "Toca para cambiar a Español (Latinoamérica)",
-                                                style = MaterialTheme.typography.labelSmall,
-                                                color = primaryColor,
-                                                textAlign = TextAlign.Center
-                                            )
-                                        }
-                                    }
-                                    Icon(
-                                        imageVector = if (showLanguagePicker) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
-                                        contentDescription = if (showLanguagePicker) "Contraer idiomas" else "Elegir idioma",
-                                        tint = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
-                                }
-
-                                AnimatedVisibility(
-                                    visible = showLanguagePicker,
-                                    enter = fadeIn() + expandVertically(),
-                                    exit = fadeOut() + shrinkVertically()
-                                ) {
-                                    Row(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .padding(top = 10.dp)
-                                            .horizontalScroll(rememberScrollState()),
-                                        horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally)
-                                    ) {
-                                        StudyLanguage.entries.forEach { lang ->
-                                            FilterChip(
-                                                selected = studyLanguage == lang,
-                                                onClick = {
-                                                    haptics.tap()
-                                                    onSelectStudyLanguage(lang)
-                                                    showLanguagePicker = false
-                                                },
-                                                label = {
-                                                    Text(
-                                                        text = lang.label,
-                                                        maxLines = 1,
-                                                        softWrap = false
-                                                    )
-                                                },
-                                                modifier = Modifier.testTag("welcome_lang_${lang.name.lowercase()}")
-                                            )
-                                        }
-                                    }
-                                }
-                            }
-                        }
-
-                        // Row 2: Expanded Accessibility & Comfort Menu
-                        val fontScaleLabel = when {
-                            fontScale <= 0.94f -> "Compacto"
-                            fontScale >= 1.24f -> "Extra grande"
-                            fontScale >= 1.10f -> "Grande"
-                            else -> "Normal"
-                        }
-                        Surface(
-                            shape = RoundedCornerShape(20.dp),
-                            color = MaterialTheme.colorScheme.surface.copy(alpha = if (isDark) 0.44f else 0.72f),
-                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(20.dp))
-                        ) {
-                            Column(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(horizontal = 14.dp, vertical = 12.dp),
-                                horizontalAlignment = Alignment.CenterHorizontally
-                            ) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterHorizontally),
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .clip(RoundedCornerShape(14.dp))
-                                        .clickable {
-                                            haptics.tap()
-                                            showAccessibilityPanel = !showAccessibilityPanel
-                                        }
-                                        .testTag("welcome_accessibility_row")
-                                ) {
-                                    Surface(
-                                        shape = CircleShape,
-                                        color = primaryColor.copy(alpha = 0.18f),
-                                        modifier = Modifier.size(36.dp)
-                                    ) {
-                                        Box(contentAlignment = Alignment.Center) {
-                                            Icon(
-                                                imageVector = Icons.Rounded.AccessibilityNew,
-                                                contentDescription = "Menú de accesibilidad",
-                                                tint = primaryColor,
-                                                modifier = Modifier.size(20.dp)
-                                            )
-                                        }
-                                    }
-                                    Column(
-                                        modifier = Modifier.weight(1f),
-                                        horizontalAlignment = Alignment.CenterHorizontally
-                                    ) {
-                                        Text(
-                                            text = "Accesibilidad y lectura",
-                                            style = MaterialTheme.typography.titleMedium,
-                                            fontWeight = FontWeight.SemiBold,
-                                            color = MaterialTheme.colorScheme.onBackground,
-                                            textAlign = TextAlign.Center
-                                        )
-                                        Text(
-                                            text = buildString {
-                                                append(themeMode.label)
-                                                append(" · Texto ")
-                                                append(fontScaleLabel)
-                                                if (highContrastEnabled) append(" · Alto contraste")
-                                                if (hapticFeedbackEnabled && haptics.hasVibrator) append(" · Vibración")
-                                            },
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                            textAlign = TextAlign.Center,
-                                            maxLines = 2,
-                                            overflow = TextOverflow.Ellipsis
-                                        )
-                                    }
-                                    Icon(
-                                        imageVector = if (showAccessibilityPanel) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
-                                        contentDescription = if (showAccessibilityPanel) "Contraer accesibilidad" else "Expandir accesibilidad",
-                                        tint = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
-                                }
-
-                                AnimatedVisibility(
-                                    visible = showAccessibilityPanel,
-                                    enter = fadeIn() + expandVertically(),
-                                    exit = fadeOut() + shrinkVertically()
-                                ) {
-                                    Column(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .padding(top = 12.dp)
-                                            .testTag("welcome_accessibility_panel"),
-                                        horizontalAlignment = Alignment.CenterHorizontally,
-                                        verticalArrangement = Arrangement.spacedBy(12.dp)
-                                    ) {
-                                        // 1. Visual Theme Mode
-                                        Text(
-                                            text = "Tema visual",
-                                            style = MaterialTheme.typography.labelMedium,
-                                            fontWeight = FontWeight.Bold,
-                                            color = primaryColor
-                                        )
-                                        Row(
-                                            modifier = Modifier.fillMaxWidth(),
-                                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                        ) {
-                                            ThemeMode.entries.forEach { mode ->
-                                                FilterChip(
-                                                    selected = themeMode == mode,
-                                                    onClick = {
-                                                        haptics.tap()
-                                                        onSelectThemeMode(mode)
-                                                    },
-                                                    label = { Text(mode.label, maxLines = 1, softWrap = false) },
-                                                    modifier = Modifier
-                                                        .weight(1f)
-                                                        .testTag("a11y_theme_${mode.name.lowercase()}")
-                                                )
-                                            }
-                                        }
-
-                                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f))
-
-                                        // 2. Text Size Presets
-                                        Row(
-                                            verticalAlignment = Alignment.CenterVertically,
-                                            horizontalArrangement = Arrangement.spacedBy(6.dp)
-                                        ) {
-                                            Icon(
-                                                imageVector = Icons.Rounded.FormatSize,
-                                                contentDescription = null,
-                                                tint = primaryColor,
-                                                modifier = Modifier.size(18.dp)
-                                            )
-                                            Text(
-                                                text = "Tamaño de texto",
-                                                style = MaterialTheme.typography.labelMedium,
-                                                fontWeight = FontWeight.Bold,
-                                                color = primaryColor
-                                            )
-                                        }
-                                        val scalePresets = listOf(
-                                            0.90f to "Compacto",
-                                            1.00f to "Normal",
-                                            1.15f to "Grande",
-                                            1.30f to "Extra"
-                                        )
-                                        Row(
-                                            modifier = Modifier
-                                                .fillMaxWidth()
-                                                .horizontalScroll(rememberScrollState()),
-                                            horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally)
-                                        ) {
-                                            scalePresets.forEach { (presetScale, label) ->
-                                                val isSelected = kotlin.math.abs(fontScale - presetScale) < 0.04f
-                                                FilterChip(
-                                                    selected = isSelected,
-                                                    onClick = {
-                                                        haptics.tap()
-                                                        onSelectFontScale(presetScale)
-                                                    },
-                                                    label = { Text(label, maxLines = 1, softWrap = false) },
-                                                    modifier = Modifier.testTag("a11y_scale_${label.lowercase()}")
-                                                )
-                                            }
-                                        }
-
-                                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f))
-
-                                        // 3. Readable Typography Presets
-                                        Row(
-                                            verticalAlignment = Alignment.CenterVertically,
-                                            horizontalArrangement = Arrangement.spacedBy(6.dp)
-                                        ) {
-                                            Icon(
-                                                imageVector = Icons.Rounded.TextFields,
-                                                contentDescription = null,
-                                                tint = primaryColor,
-                                                modifier = Modifier.size(18.dp)
-                                            )
-                                            Text(
-                                                text = "Estilo de lectura",
-                                                style = MaterialTheme.typography.labelMedium,
-                                                fontWeight = FontWeight.Bold,
-                                                color = primaryColor
-                                            )
-                                        }
-                                        val fontOptions = listOf(
-                                            BundledFontStyle.NOVIQ_MODERNO.id to "Moderno",
-                                            BundledFontStyle.FRIENDLY_ROUNDED.id to "Lectura fácil",
-                                            BundledFontStyle.TECH_MONO.id to "Fórmulas"
-                                        )
-                                        Row(
-                                            modifier = Modifier.fillMaxWidth(),
-                                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                        ) {
-                                            fontOptions.forEach { (id, label) ->
-                                                FilterChip(
-                                                    selected = fontStyleId == id,
-                                                    onClick = {
-                                                        haptics.tap()
-                                                        onSelectFontStyleId(id)
-                                                    },
-                                                    label = { Text(label, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                                                    modifier = Modifier
-                                                        .weight(1f)
-                                                        .testTag("a11y_font_${id.lowercase()}")
-                                                )
-                                            }
-                                        }
-
-                                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f))
-
-                                        // 4. High Contrast Switch
-                                        Row(
-                                            modifier = Modifier.fillMaxWidth(),
-                                            verticalAlignment = Alignment.CenterVertically,
-                                            horizontalArrangement = Arrangement.SpaceBetween
-                                        ) {
-                                            Row(
-                                                modifier = Modifier.weight(1f),
-                                                verticalAlignment = Alignment.CenterVertically,
-                                                horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                            ) {
-                                                Icon(
-                                                    imageVector = Icons.Rounded.Contrast,
-                                                    contentDescription = null,
-                                                    tint = primaryColor,
-                                                    modifier = Modifier.size(18.dp)
-                                                )
-                                                Column {
-                                                    Text(
-                                                        text = "Alto contraste",
-                                                        style = MaterialTheme.typography.labelLarge,
-                                                        fontWeight = FontWeight.SemiBold
-                                                    )
-                                                    Text(
-                                                        text = "Refuerza bordes, texto y botones para mayor claridad",
-                                                        style = MaterialTheme.typography.labelSmall,
-                                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                                    )
-                                                }
-                                            }
-                                            Switch(
-                                                checked = highContrastEnabled,
-                                                onCheckedChange = { enabled ->
-                                                    haptics.tap()
-                                                    onToggleHighContrast(enabled)
-                                                },
-                                                modifier = Modifier.testTag("a11y_high_contrast_switch")
-                                            )
-                                        }
-
-                                        // 5. Tactile Vibration Switch
-                                        Row(
-                                            modifier = Modifier.fillMaxWidth(),
-                                            verticalAlignment = Alignment.CenterVertically,
-                                            horizontalArrangement = Arrangement.SpaceBetween
-                                        ) {
-                                            Row(
-                                                modifier = Modifier.weight(1f),
-                                                verticalAlignment = Alignment.CenterVertically,
-                                                horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                            ) {
-                                                Icon(
-                                                    imageVector = Icons.Rounded.Vibration,
-                                                    contentDescription = null,
-                                                    tint = primaryColor,
-                                                    modifier = Modifier.size(18.dp)
-                                                )
-                                                Column {
-                                                    Text(
-                                                        text = "Vibración en botones",
-                                                        style = MaterialTheme.typography.labelLarge,
-                                                        fontWeight = FontWeight.SemiBold
-                                                    )
-                                                    Text(
-                                                        text = haptics.motorDescription,
-                                                        style = MaterialTheme.typography.labelSmall,
-                                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                                    )
-                                                }
-                                            }
-                                            Switch(
-                                                checked = hapticFeedbackEnabled,
-                                                onCheckedChange = { enabled ->
-                                                    onToggleHapticFeedback(enabled)
-                                                    if (enabled) haptics.confirm()
-                                                },
-                                                enabled = haptics.hasVibrator,
-                                                modifier = Modifier.testTag("a11y_haptic_switch")
-                                            )
-                                        }
-
-                                        // 6. Reduce Animations Switch
-                                        Row(
-                                            modifier = Modifier.fillMaxWidth(),
-                                            verticalAlignment = Alignment.CenterVertically,
-                                            horizontalArrangement = Arrangement.SpaceBetween
-                                        ) {
-                                            Column(modifier = Modifier.weight(1f)) {
-                                                Text(
-                                                    text = "Reducir animaciones",
-                                                    style = MaterialTheme.typography.labelLarge,
-                                                    fontWeight = FontWeight.SemiBold
-                                                )
-                                                Text(
-                                                    text = "Transiciones simples y menos movimiento en pantalla",
-                                                    style = MaterialTheme.typography.labelSmall,
-                                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                                )
-                                            }
-                                            Switch(
-                                                checked = reduceMotion,
-                                                onCheckedChange = {
-                                                    haptics.tap()
-                                                    onToggleReduceMotion(it)
-                                                },
-                                                modifier = Modifier.testTag("a11y_reduce_motion_switch")
-                                            )
-                                        }
-                                    }
-                                }
-                            }
-                        }
-
-                        AnimatedVisibility(
-                            visible = isLoading && accountPickerStatus != null,
-                            enter = fadeIn(tween(220)) + expandVertically(tween(220)),
-                            exit = fadeOut(tween(160)) + shrinkVertically(tween(160))
-                        ) {
-                            Surface(
-                                shape = RoundedCornerShape(18.dp),
-                                color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.72f),
-                                border = BorderStroke(1.dp, primaryColor.copy(alpha = 0.4f)),
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .testTag("auth_account_selection_banner")
-                            ) {
-                                Row(
-                                    modifier = Modifier.padding(14.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterHorizontally)
-                                ) {
-                                    CircularProgressIndicator(
-                                        modifier = Modifier.size(20.dp),
-                                        strokeWidth = 2.4.dp,
-                                        color = primaryColor
-                                    )
                                     Text(
-                                        text = accountPickerStatus.orEmpty(),
-                                        style = MaterialTheme.typography.bodyMedium,
-                                        fontWeight = FontWeight.SemiBold,
-                                        color = MaterialTheme.colorScheme.onPrimaryContainer,
-                                        textAlign = TextAlign.Center
+                                        text = "NOVIQ · v17.6.5",
+                                        style = MaterialTheme.typography.labelMedium,
+                                        fontWeight = FontWeight.Bold,
+                                        color = primaryColor,
+                                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 5.dp)
                                     )
                                 }
-                            }
-                        }
 
-                        AnimatedVisibility(visible = errorMessage != null) {
-                            Surface(
-                                shape = RoundedCornerShape(16.dp),
-                                color = MaterialTheme.colorScheme.errorContainer,
-                                modifier = Modifier.fillMaxWidth()
-                            ) {
                                 Text(
-                                    text = errorMessage.orEmpty(),
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onErrorContainer,
+                                    text = copy.welcomeHeadline,
+                                    style = MaterialTheme.typography.displaySmall.copy(
+                                        lineHeight = 42.sp,
+                                        letterSpacing = (-0.5).sp
+                                    ),
+                                    fontWeight = FontWeight.ExtraBold,
                                     textAlign = TextAlign.Center,
-                                    modifier = Modifier.padding(14.dp)
+                                    color = MaterialTheme.colorScheme.onBackground,
+                                    modifier = Modifier.testTag("welcome_headline_text")
+                                )
+
+                                Text(
+                                    text = copy.welcomeSubtitle,
+                                    style = MaterialTheme.typography.bodyLarge,
+                                    textAlign = TextAlign.Center,
+                                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.82f)
                                 )
                             }
                         }
+                    }
 
-                        // Active Student Account Card + Quick Shortcuts when signed in
-                        if (activeAccount != null) {
+                    1 -> {
+                        // Step 1 of 5: Grado y Sección (Nivel fijo: Secundaria)
+                        Column(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .progressiveEdgeMask(topFadeDp = 16.dp, bottomFadeDp = 24.dp)
+                                .verticalScroll(rememberScrollState())
+                                .padding(horizontal = 20.dp, vertical = 12.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(14.dp)
+                        ) {
+                            val isUni = com.example.data.model.AcademicTrack.isUniAdmission(selectedGrade)
+                            WizardStepTitleBlock(
+                                icon = Icons.Rounded.School,
+                                title = copy.stepGradeTitle,
+                                subtitle = if (isUni) {
+                                    "Nivel universitario y preparación preuniversitaria con tutor Catedrático"
+                                } else {
+                                    "${copy.stepGradeSubtitle} · CNEB MINEDU Perú"
+                                },
+                                badgeText = if (isUni) "UNI · Catedrático" else copy.secondaryFixedLabel,
+                                primaryColor = primaryColor
+                            )
+
                             SoftReliefSurface(
                                 shape = RoundedCornerShape(24.dp),
-                                containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f),
-                                elevation = 4.dp,
                                 modifier = Modifier.fillMaxWidth()
                             ) {
                                 Column(
                                     modifier = Modifier.padding(16.dp),
-                                    horizontalAlignment = Alignment.CenterHorizontally,
                                     verticalArrangement = Arrangement.spacedBy(12.dp)
                                 ) {
-                                    Row(
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterHorizontally)
+                                    Text(
+                                        text = copy.gradeLabel,
+                                        style = MaterialTheme.typography.labelLarge,
+                                        fontWeight = FontWeight.Bold,
+                                        color = primaryColor
+                                    )
+                                    FlowRow(
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                                        modifier = Modifier.fillMaxWidth()
                                     ) {
+                                        SecondaryGrades.forEach { grade ->
+                                            FilterChip(
+                                                selected = selectedGrade == grade,
+                                                onClick = {
+                                                    haptics.tap()
+                                                    selectedGrade = grade
+                                                    onSaveGradeAndSection(selectedGrade, selectedSection)
+                                                },
+                                                label = { Text(grade, fontWeight = FontWeight.SemiBold) },
+                                                modifier = Modifier
+                                                    .minimumInteractiveComponentSize()
+                                                    .testTag("wizard_grade_${grade.take(1)}")
+                                            )
+                                        }
+                                    }
+
+                                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f))
+
+                                    Text(
+                                        text = copy.sectionLabel,
+                                        style = MaterialTheme.typography.labelLarge,
+                                        fontWeight = FontWeight.Bold,
+                                        color = primaryColor
+                                    )
+                                    FlowRow(
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                                        modifier = Modifier.fillMaxWidth()
+                                    ) {
+                                        StandardSections.forEach { sec ->
+                                            FilterChip(
+                                                selected = selectedSection == sec && customSectionText.isBlank(),
+                                                onClick = {
+                                                    haptics.tap()
+                                                    customSectionText = ""
+                                                    selectedSection = sec
+                                                    onSaveGradeAndSection(selectedGrade, selectedSection)
+                                                },
+                                                label = { Text(sec, fontWeight = FontWeight.Bold) },
+                                                modifier = Modifier
+                                                    .minimumInteractiveComponentSize()
+                                                    .testTag("wizard_section_$sec")
+                                            )
+                                        }
+                                    }
+
+                                    OutlinedTextField(
+                                        value = customSectionText,
+                                        onValueChange = { raw ->
+                                            val clean = raw.uppercase().take(8)
+                                            customSectionText = clean
+                                            if (clean.isNotBlank()) {
+                                                selectedSection = clean
+                                                onSaveGradeAndSection(selectedGrade, selectedSection)
+                                            }
+                                        },
+                                        label = { Text(copy.customSectionPlaceholder) },
+                                        singleLine = true,
+                                        shape = RoundedCornerShape(16.dp),
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .testTag("wizard_custom_section_input")
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    2 -> {
+                        // Step 2 of 5: Idioma (Español, Português, English) with animated displacement slider
+                        Column(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .progressiveEdgeMask(topFadeDp = 16.dp, bottomFadeDp = 24.dp)
+                                .verticalScroll(rememberScrollState())
+                                .padding(horizontal = 20.dp, vertical = 12.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(14.dp)
+                        ) {
+                            WizardStepTitleBlock(
+                                icon = Icons.Rounded.Language,
+                                title = copy.stepLanguageTitle,
+                                subtitle = copy.stepLanguageSubtitle,
+                                badgeText = studyLanguage.label,
+                                primaryColor = primaryColor
+                            )
+
+                            val langMeta = mapOf(
+                                StudyLanguage.ES_LATAM to ("ES" to "Tutorías, Pizarra y Voz en español claro"),
+                                StudyLanguage.PT_BR to ("PT" to "Aulas, Lousa e Voz em português"),
+                                StudyLanguage.EN to ("EN" to "Tutoring, Whiteboard & Voice in English")
+                            )
+                            val languages = StudyLanguage.entries
+                            val selectedLangIdx = languages.indexOf(studyLanguage).coerceAtLeast(0)
+                            val itemHeight = 84.dp
+                            val itemGap = 12.dp
+                            val indicatorY by animateDpAsState(
+                                targetValue = (itemHeight + itemGap) * selectedLangIdx,
+                                animationSpec = if (reduceMotion) {
+                                    tween(0)
+                                } else {
+                                    spring(
+                                        dampingRatio = 0.76f,
+                                        stiffness = Spring.StiffnessMediumLow
+                                    )
+                                },
+                                label = "wizard_lang_indicator_y"
+                            )
+
+                            Box(modifier = Modifier.fillMaxWidth()) {
+                                // Smoothly sliding Glassmorphism active highlight track
+                                Surface(
+                                    shape = RoundedCornerShape(24.dp),
+                                    color = primaryColor.copy(alpha = if (isDark) 0.24f else 0.16f),
+                                    border = BorderStroke(2.dp, primaryColor),
+                                    modifier = Modifier
+                                        .offset(y = indicatorY)
+                                        .fillMaxWidth()
+                                        .height(itemHeight)
+                                ) {}
+
+                                Column(verticalArrangement = Arrangement.spacedBy(itemGap)) {
+                                    languages.forEach { lang ->
+                                        val selected = studyLanguage == lang
+                                        val (code, desc) = langMeta[lang] ?: (lang.name to lang.promptHint)
+                                        val contentShiftX by animateDpAsState(
+                                            targetValue = if (selected) 6.dp else 0.dp,
+                                            animationSpec = if (reduceMotion) tween(0) else spring(
+                                                dampingRatio = 0.72f,
+                                                stiffness = Spring.StiffnessMedium
+                                            ),
+                                            label = "wizard_lang_shift_${lang.name}"
+                                        )
+
                                         Surface(
-                                            shape = CircleShape,
-                                            color = primaryColor,
-                                            modifier = Modifier.size(44.dp)
+                                            shape = RoundedCornerShape(24.dp),
+                                            color = if (selected) {
+                                                Color.Transparent
+                                            } else {
+                                                MaterialTheme.colorScheme.surface.copy(alpha = if (isDark) 0.56f else 0.84f)
+                                            },
+                                            border = if (selected) {
+                                                null
+                                            } else {
+                                                BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f))
+                                            },
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .height(itemHeight)
+                                                .clip(RoundedCornerShape(24.dp))
+                                                .clickable {
+                                                    haptics.confirm()
+                                                    scope.launch { NoviqAudioFeedback.playPixelSparkTone() }
+                                                    onSelectStudyLanguage(lang)
+                                                }
+                                                .testTag("welcome_lang_${lang.name.lowercase()}")
                                         ) {
-                                            Box(contentAlignment = Alignment.Center) {
-                                                Text(
-                                                    text = activeAccount.displayName.take(1).uppercase(),
-                                                    style = MaterialTheme.typography.titleMedium,
-                                                    fontWeight = FontWeight.Bold,
-                                                    color = MaterialTheme.colorScheme.onPrimary
-                                                )
-                                                if (!activeAccount.photoUrl.isNullOrBlank()) {
-                                                    AsyncImage(
-                                                        model = activeAccount.photoUrl,
-                                                        contentDescription = "Avatar de ${activeAccount.displayName}",
-                                                        contentScale = ContentScale.Crop,
-                                                        modifier = Modifier
-                                                            .fillMaxSize()
-                                                            .clip(CircleShape)
+                                            Row(
+                                                modifier = Modifier
+                                                    .fillMaxSize()
+                                                    .offset(x = contentShiftX)
+                                                    .padding(horizontal = 18.dp),
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(14.dp)
+                                            ) {
+                                                Surface(
+                                                    shape = CircleShape,
+                                                    color = if (selected) primaryColor else primaryColor.copy(alpha = 0.15f),
+                                                    modifier = Modifier.size(46.dp)
+                                                ) {
+                                                    Box(contentAlignment = Alignment.Center) {
+                                                        Text(
+                                                            text = code,
+                                                            style = MaterialTheme.typography.titleMedium,
+                                                            fontWeight = FontWeight.ExtraBold,
+                                                            color = if (selected) MaterialTheme.colorScheme.onPrimary else primaryColor
+                                                        )
+                                                    }
+                                                }
+                                                Column(modifier = Modifier.weight(1f)) {
+                                                    Text(
+                                                        text = lang.label,
+                                                        style = MaterialTheme.typography.titleMedium,
+                                                        fontWeight = FontWeight.Bold
+                                                    )
+                                                    Text(
+                                                        text = desc,
+                                                        style = MaterialTheme.typography.bodySmall,
+                                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                        maxLines = 1,
+                                                        overflow = TextOverflow.Ellipsis
+                                                    )
+                                                }
+                                                AnimatedVisibility(
+                                                    visible = selected,
+                                                    enter = fadeIn(tween(180)) + scaleIn(initialScale = 0.7f),
+                                                    exit = fadeOut(tween(120))
+                                                ) {
+                                                    Icon(
+                                                        imageVector = Icons.Rounded.CheckCircle,
+                                                        contentDescription = null,
+                                                        tint = primaryColor
                                                     )
                                                 }
                                             }
                                         }
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    3 -> {
+                        // Step 3 of 5: Accesibilidad y lectura
+                        Column(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .progressiveEdgeMask(topFadeDp = 16.dp, bottomFadeDp = 24.dp)
+                                .verticalScroll(rememberScrollState())
+                                .padding(horizontal = 20.dp, vertical = 12.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            WizardStepTitleBlock(
+                                icon = Icons.Rounded.AccessibilityNew,
+                                title = copy.stepA11yTitle,
+                                subtitle = copy.stepA11ySubtitle,
+                                badgeText = themeMode.label,
+                                primaryColor = primaryColor
+                            )
+
+                            SoftReliefSurface(
+                                shape = RoundedCornerShape(24.dp),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("welcome_accessibility_panel")
+                            ) {
+                                Column(
+                                    modifier = Modifier.padding(16.dp),
+                                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                                ) {
+                                    Text(
+                                        text = "Tema visual",
+                                        style = MaterialTheme.typography.labelLarge,
+                                        fontWeight = FontWeight.Bold,
+                                        color = primaryColor
+                                    )
+                                    FlowRow(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        maxItemsInEachRow = 2,
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                                    ) {
+                                        ThemeMode.entries.forEach { mode ->
+                                            FilterChip(
+                                                selected = themeMode == mode,
+                                                onClick = {
+                                                    haptics.tap()
+                                                    onSelectThemeMode(mode)
+                                                },
+                                                label = { Text(mode.label, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                                                modifier = Modifier
+                                                    .weight(1f)
+                                                    .testTag("a11y_theme_${mode.name.lowercase()}")
+                                            )
+                                        }
+                                    }
+
+                                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f))
+
+                                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                        Icon(Icons.Rounded.FormatSize, contentDescription = null, tint = primaryColor, modifier = Modifier.size(18.dp))
+                                        Text("Tamaño de texto", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold, color = primaryColor)
+                                    }
+                                    val scalePresets = listOf(0.90f to "Compacto", 1.00f to "Normal", 1.15f to "Grande", 1.30f to "Extra")
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        scalePresets.forEach { (presetScale, label) ->
+                                            val isSelected = kotlin.math.abs(fontScale - presetScale) < 0.04f
+                                            FilterChip(
+                                                selected = isSelected,
+                                                onClick = {
+                                                    haptics.tap()
+                                                    onSelectFontScale(presetScale)
+                                                },
+                                                label = { Text(label, maxLines = 1, softWrap = false) },
+                                                modifier = Modifier.testTag("a11y_scale_${label.lowercase()}")
+                                            )
+                                        }
+                                    }
+
+                                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f))
+
+                                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                        Icon(Icons.Rounded.TextFields, contentDescription = null, tint = primaryColor, modifier = Modifier.size(18.dp))
+                                        Text("Estilo de lectura", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold, color = primaryColor)
+                                    }
+                                    val fontOptions = listOf(
+                                        BundledFontStyle.NOVIQ_MODERNO.id to "Moderno",
+                                        BundledFontStyle.FRIENDLY_ROUNDED.id to "Lectura fácil",
+                                        BundledFontStyle.TECH_MONO.id to "Fórmulas"
+                                    )
+                                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        fontOptions.forEach { (id, label) ->
+                                            FilterChip(
+                                                selected = fontStyleId == id,
+                                                onClick = {
+                                                    haptics.tap()
+                                                    onSelectFontStyleId(id)
+                                                },
+                                                label = { Text(label, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                                                modifier = Modifier.weight(1f).testTag("a11y_font_${id.lowercase()}")
+                                            )
+                                        }
+                                    }
+
+                                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f))
+
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.SpaceBetween
+                                    ) {
+                                        Row(modifier = Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                            Icon(Icons.Rounded.Contrast, contentDescription = null, tint = primaryColor, modifier = Modifier.size(18.dp))
+                                            Column {
+                                                Text("Alto contraste", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
+                                                Text("Refuerza bordes y legibilidad", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                            }
+                                        }
+                                        Switch(
+                                            checked = highContrastEnabled,
+                                            onCheckedChange = { enabled -> haptics.tap(); onToggleHighContrast(enabled) },
+                                            modifier = Modifier.testTag("a11y_high_contrast_switch")
+                                        )
+                                    }
+
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.SpaceBetween
+                                    ) {
+                                        Row(modifier = Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                            Icon(Icons.Rounded.Vibration, contentDescription = null, tint = primaryColor, modifier = Modifier.size(18.dp))
+                                            Column {
+                                                Text("Vibración háptica", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
+                                                Text(haptics.motorDescription, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                            }
+                                        }
+                                        Switch(
+                                            checked = hapticFeedbackEnabled,
+                                            onCheckedChange = { enabled ->
+                                                onToggleHapticFeedback(enabled)
+                                                if (enabled) haptics.confirm()
+                                            },
+                                            modifier = Modifier.testTag("a11y_haptic_switch")
+                                        )
+                                    }
+
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.SpaceBetween
+                                    ) {
                                         Column(modifier = Modifier.weight(1f)) {
-                                            Row(
-                                                verticalAlignment = Alignment.CenterVertically,
-                                                horizontalArrangement = Arrangement.spacedBy(4.dp)
-                                            ) {
-                                                Icon(
-                                                    imageVector = Icons.Rounded.CheckCircle,
-                                                    contentDescription = null,
-                                                    tint = primaryColor,
-                                                    modifier = Modifier.size(15.dp)
-                                                )
+                                            Text("Reducir animaciones", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
+                                            Text("Transiciones simples para máxima fluidez", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                        }
+                                        Switch(
+                                            checked = reduceMotion,
+                                            onCheckedChange = { haptics.tap(); onToggleReduceMotion(it) },
+                                            modifier = Modifier.testTag("a11y_reduce_motion_switch")
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    4 -> {
+                        // Step 4 of 5: Google Sign-In OR Guest Mode (ONLY step with Guest button)
+                        Column(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .progressiveEdgeMask(topFadeDp = 16.dp, bottomFadeDp = 24.dp)
+                                .verticalScroll(rememberScrollState())
+                                .padding(horizontal = 20.dp, vertical = 12.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(14.dp, Alignment.CenterVertically)
+                        ) {
+                            WizardStepTitleBlock(
+                                icon = Icons.Rounded.PersonOutline,
+                                title = copy.stepAuthTitle,
+                                subtitle = copy.stepAuthSubtitle,
+                                badgeText = "$selectedGrade · $selectedSection",
+                                primaryColor = primaryColor
+                            )
+
+                            AnimatedVisibility(visible = isLoading && accountPickerStatus != null) {
+                                Surface(
+                                    shape = RoundedCornerShape(18.dp),
+                                    color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.72f),
+                                    border = BorderStroke(1.dp, primaryColor.copy(alpha = 0.4f)),
+                                    modifier = Modifier.fillMaxWidth().testTag("auth_account_selection_banner")
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(14.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterHorizontally)
+                                    ) {
+                                        NoviqFluidLoader(reduceMotion = reduceMotion, size = 20.dp)
+                                        Text(
+                                            text = accountPickerStatus.orEmpty(),
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = MaterialTheme.colorScheme.onPrimaryContainer
+                                        )
+                                    }
+                                }
+                            }
+
+                            AnimatedVisibility(visible = errorMessage != null) {
+                                Surface(
+                                    shape = RoundedCornerShape(16.dp),
+                                    color = MaterialTheme.colorScheme.errorContainer,
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Text(
+                                        text = errorMessage.orEmpty(),
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onErrorContainer,
+                                        textAlign = TextAlign.Center,
+                                        modifier = Modifier.padding(14.dp)
+                                    )
+                                }
+                            }
+
+                            if (activeAccount != null) {
+                                SoftReliefSurface(
+                                    shape = RoundedCornerShape(24.dp),
+                                    containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f),
+                                    elevation = 4.dp,
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Column(
+                                        modifier = Modifier.padding(16.dp),
+                                        horizontalAlignment = Alignment.CenterHorizontally,
+                                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                                    ) {
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                                        ) {
+                                            Surface(shape = CircleShape, color = primaryColor, modifier = Modifier.size(44.dp)) {
+                                                Box(contentAlignment = Alignment.Center) {
+                                                    Text(
+                                                        text = activeAccount.displayName.take(1).uppercase(),
+                                                        style = MaterialTheme.typography.titleMedium,
+                                                        fontWeight = FontWeight.Bold,
+                                                        color = MaterialTheme.colorScheme.onPrimary
+                                                    )
+                                                    if (!activeAccount.photoUrl.isNullOrBlank()) {
+                                                        AsyncImage(
+                                                            model = activeAccount.photoUrl,
+                                                            contentDescription = "Avatar de ${activeAccount.displayName}",
+                                                            contentScale = ContentScale.Crop,
+                                                            modifier = Modifier.fillMaxSize().clip(CircleShape)
+                                                        )
+                                                    }
+                                                }
+                                            }
+                                            Column(modifier = Modifier.weight(1f)) {
                                                 Text(
                                                     text = "Cuenta Google activa",
                                                     style = MaterialTheme.typography.labelSmall,
                                                     color = primaryColor,
                                                     fontWeight = FontWeight.Bold
                                                 )
-                                            }
-                                            Text(
-                                                text = activeAccount.displayName,
-                                                style = MaterialTheme.typography.titleMedium,
-                                                fontWeight = FontWeight.Bold
-                                            )
-                                            if (!activeAccount.email.isNullOrBlank()) {
                                                 Text(
-                                                    text = activeAccount.email,
-                                                    style = MaterialTheme.typography.bodySmall,
-                                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                                    text = activeAccount.displayName,
+                                                    style = MaterialTheme.typography.titleMedium,
+                                                    fontWeight = FontWeight.Bold
                                                 )
+                                                if (!activeAccount.email.isNullOrBlank()) {
+                                                    Text(
+                                                        text = activeAccount.email,
+                                                        style = MaterialTheme.typography.bodySmall,
+                                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                                    )
+                                                }
                                             }
                                         }
-                                    }
 
-                                    FlowRow(
-                                        horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
-                                        verticalArrangement = Arrangement.spacedBy(6.dp),
-                                        modifier = Modifier.fillMaxWidth()
+                                        FlowRow(
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
+                                            verticalArrangement = Arrangement.spacedBy(6.dp),
+                                            modifier = Modifier.fillMaxWidth()
+                                        ) {
+                                            AssistChip(
+                                                onClick = { haptics.tap(); onCompleteWelcomeSetup(); onAskNoviq() },
+                                                leadingIcon = { Icon(Icons.Rounded.AutoAwesome, contentDescription = null, modifier = Modifier.size(16.dp)) },
+                                                label = { Text("Preguntar a Noviq") },
+                                                modifier = Modifier.testTag("auth_quick_ask_noviq")
+                                            )
+                                            AssistChip(
+                                                onClick = { haptics.tap(); onCompleteWelcomeSetup(); onNewChat() },
+                                                leadingIcon = { Icon(Icons.Rounded.AddComment, contentDescription = null, modifier = Modifier.size(16.dp)) },
+                                                label = { Text("Nuevo chat") },
+                                                modifier = Modifier.testTag("auth_quick_new_chat")
+                                            )
+                                            AssistChip(
+                                                onClick = { haptics.tap(); onCompleteWelcomeSetup(); onOpenLibrary() },
+                                                leadingIcon = { Icon(Icons.Rounded.AutoStories, contentDescription = null, modifier = Modifier.size(16.dp)) },
+                                                label = { Text("Biblioteca") },
+                                                modifier = Modifier.testTag("auth_quick_library")
+                                            )
+                                            AssistChip(
+                                                onClick = { haptics.tap(); onCompleteWelcomeSetup(); onOpenImages() },
+                                                leadingIcon = { Icon(Icons.Rounded.Image, contentDescription = null, modifier = Modifier.size(16.dp)) },
+                                                label = { Text("Imágenes") },
+                                                modifier = Modifier.testTag("auth_quick_images")
+                                            )
+                                            AssistChip(
+                                                onClick = { haptics.tap(); onCompleteWelcomeSetup(); onOpenLimits() },
+                                                leadingIcon = { Icon(Icons.Rounded.DataUsage, contentDescription = null, modifier = Modifier.size(16.dp)) },
+                                                label = { Text("Límites de uso") },
+                                                modifier = Modifier.testTag("auth_quick_limits")
+                                            )
+                                            AssistChip(
+                                                onClick = { haptics.tap(); onCompleteWelcomeSetup(); onOpenActivity() },
+                                                leadingIcon = { Icon(Icons.Rounded.BarChart, contentDescription = null, modifier = Modifier.size(16.dp)) },
+                                                label = { Text("Actividad") },
+                                                modifier = Modifier.testTag("auth_quick_activity")
+                                            )
+                                        }
+                                    }
+                                }
+                            } else {
+                                SoftReliefSurface(
+                                    shape = RoundedCornerShape(24.dp),
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Column(
+                                        modifier = Modifier.padding(18.dp),
+                                        horizontalAlignment = Alignment.CenterHorizontally,
+                                        verticalArrangement = Arrangement.spacedBy(12.dp)
                                     ) {
-                                        AssistChip(
-                                            onClick = { haptics.tap(); onAskNoviq() },
-                                            leadingIcon = { Icon(Icons.Rounded.AutoAwesome, contentDescription = null, modifier = Modifier.size(16.dp)) },
-                                            label = { Text("Preguntar a Noviq") },
-                                            modifier = Modifier.testTag("auth_quick_ask_noviq")
+                                        Text(
+                                            text = "Sincroniza tu historial y copia en la nube de Google o prueba Noviq como invitado local.",
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            textAlign = TextAlign.Center,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
                                         )
-                                        AssistChip(
-                                            onClick = { haptics.tap(); onNewChat() },
-                                            leadingIcon = { Icon(Icons.Rounded.AddComment, contentDescription = null, modifier = Modifier.size(16.dp)) },
-                                            label = { Text("Nuevo chat") },
-                                            modifier = Modifier.testTag("auth_quick_new_chat")
-                                        )
-                                        AssistChip(
-                                            onClick = { haptics.tap(); onOpenLibrary() },
-                                            leadingIcon = { Icon(Icons.Rounded.AutoStories, contentDescription = null, modifier = Modifier.size(16.dp)) },
-                                            label = { Text("Biblioteca") },
-                                            modifier = Modifier.testTag("auth_quick_library")
-                                        )
-                                        AssistChip(
-                                            onClick = { haptics.tap(); onOpenImages() },
-                                            leadingIcon = { Icon(Icons.Rounded.Image, contentDescription = null, modifier = Modifier.size(16.dp)) },
-                                            label = { Text("Imágenes") },
-                                            modifier = Modifier.testTag("auth_quick_images")
-                                        )
-                                        AssistChip(
-                                            onClick = { haptics.tap(); onOpenLimits() },
-                                            leadingIcon = { Icon(Icons.Rounded.DataUsage, contentDescription = null, modifier = Modifier.size(16.dp)) },
-                                            label = { Text("Límites de uso") },
-                                            modifier = Modifier.testTag("auth_quick_limits")
-                                        )
-                                        AssistChip(
-                                            onClick = { haptics.tap(); onOpenActivity() },
-                                            leadingIcon = { Icon(Icons.Rounded.BarChart, contentDescription = null, modifier = Modifier.size(16.dp)) },
-                                            label = { Text("Actividad") },
-                                            modifier = Modifier.testTag("auth_quick_activity")
-                                        )
+                                        Button(
+                                            onClick = {
+                                                haptics.confirm()
+                                                startWebGoogleOAuth()
+                                            },
+                                            enabled = !isLoading,
+                                            shape = RoundedCornerShape(50),
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .height(52.dp)
+                                                .testTag("google_sign_in_button")
+                                        ) {
+                                            if (isLoading) {
+                                                NoviqFluidLoader(reduceMotion = reduceMotion, size = 20.dp)
+                                            } else {
+                                                Icon(Icons.AutoMirrored.Rounded.Login, contentDescription = null, modifier = Modifier.size(18.dp))
+                                                Spacer(Modifier.width(8.dp))
+                                                Text(copy.googleSignInCta, fontWeight = FontWeight.Bold)
+                                            }
+                                        }
+
+                                        OutlinedButton(
+                                            onClick = {
+                                                haptics.pageFlip()
+                                                chosenGuestMode = true
+                                                onSaveGradeAndSection(selectedGrade, selectedSection)
+                                                showGuestNoticeDialog = true
+                                            },
+                                            shape = RoundedCornerShape(50),
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .height(48.dp)
+                                                .testTag("enter_as_guest_button")
+                                        ) {
+                                            Text(copy.guestModeCta, fontWeight = FontWeight.SemiBold)
+                                        }
                                     }
                                 }
                             }
-                        } else {
-                            Surface(
-                                shape = RoundedCornerShape(20.dp),
-                                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.50f),
-                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)),
-                                modifier = Modifier.fillMaxWidth()
+                        }
+                    }
+
+                    else -> {
+                        // Step 5 of 5: Confirmation ("Tu Noviq está configurado" + animated logo + Comenzar)
+                        LaunchedEffect(Unit) {
+                            haptics.celebrate()
+                            NoviqAudioFeedback.playPixelSparkTone()
+                        }
+                        Column(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .verticalScroll(rememberScrollState())
+                                .padding(horizontal = 24.dp, vertical = 20.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(20.dp, Alignment.CenterVertically)
+                        ) {
+                            Box(
+                                modifier = Modifier.size(168.dp),
+                                contentAlignment = Alignment.Center
                             ) {
-                                Text(
-                                    text = stringResource(R.string.auth_title),
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    textAlign = TextAlign.Center,
-                                    modifier = Modifier.padding(14.dp)
+                                val rot = if (reduceMotion) 0f else {
+                                    val inf = rememberInfiniteTransition(label = "ready_ring_rot")
+                                    val deg by inf.animateFloat(
+                                        initialValue = 0f,
+                                        targetValue = 360f,
+                                        animationSpec = infiniteRepeatable(tween(9000, easing = LinearEasing)),
+                                        label = "ready_deg"
+                                    )
+                                    deg
+                                }
+                                Canvas(
+                                    modifier = Modifier
+                                        .fillMaxSize()
+                                        .graphicsLayer { rotationZ = rot }
+                                ) {
+                                    drawCircle(
+                                        brush = Brush.sweepGradient(
+                                            listOf(primaryColor, tertiaryColor, Color(0xFF38BDF8), primaryColor)
+                                        ),
+                                        radius = size.minDimension * 0.44f,
+                                        style = Stroke(width = 3.5.dp.toPx(), cap = StrokeCap.Round)
+                                    )
+                                }
+                                BreathingNoviqLogo(
+                                    variant = visualVariant,
+                                    iconStyle = iconStyle,
+                                    reduceMotion = reduceMotion,
+                                    size = 92.dp,
+                                    cornerRadius = 26.dp
+                                )
+                            }
+
+                            Text(
+                                text = copy.stepReadyTitle,
+                                style = MaterialTheme.typography.headlineMedium,
+                                fontWeight = FontWeight.ExtraBold,
+                                textAlign = TextAlign.Center,
+                                color = MaterialTheme.colorScheme.onBackground,
+                                modifier = Modifier.testTag("wizard_configured_title")
+                            )
+
+                            Text(
+                                text = copy.stepReadySubtitle,
+                                style = MaterialTheme.typography.bodyLarge,
+                                textAlign = TextAlign.Center,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+
+                            FlowRow(
+                                horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                AssistChip(
+                                    onClick = { haptics.tap() },
+                                    label = { Text("$selectedGrade · $selectedSection") }
+                                )
+                                AssistChip(
+                                    onClick = { haptics.tap() },
+                                    label = { Text(studyLanguage.label) }
+                                )
+                                AssistChip(
+                                    onClick = { haptics.tap() },
+                                    label = {
+                                        Text(
+                                            activeAccount?.displayName
+                                                ?: if (chosenGuestMode) copy.guestModeCta else copy.secondaryFixedLabel
+                                        )
+                                    }
                                 )
                             }
                         }
@@ -1060,7 +1151,7 @@ fun AuthScreen(
                 }
             }
 
-            // 4. Centered Pixel-style Expressive Floating Pill Bottom Dock
+            // Expressive Floating Pill Bottom Dock
             ExpressiveFloatingPillBar(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -1071,102 +1162,149 @@ fun AuthScreen(
                         .fillMaxWidth()
                         .padding(horizontal = 12.dp, vertical = 8.dp),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterHorizontally)
-                ) {
-                    if (activeAccount != null) {
-                        TextButton(
-                            onClick = {
-                                haptics.tap()
-                                signOutUser(
-                                    scope = scope,
-                                    onSignOutComplete = onSignedOut
-                                )
-                            },
-                            modifier = Modifier.minimumInteractiveComponentSize()
-                        ) {
-                            Text(
-                                text = "Cambiar cuenta",
-                                style = MaterialTheme.typography.labelLarge,
-                                fontWeight = FontWeight.SemiBold,
-                                color = primaryColor
-                            )
-                        }
-                        Button(
-                            onClick = {
-                                haptics.confirm()
-                                onEnterStudySpace()
-                            },
-                            shape = RoundedCornerShape(50),
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = primaryColor,
-                                contentColor = MaterialTheme.colorScheme.onPrimary
-                            ),
-                            modifier = Modifier
-                                .height(50.dp)
-                                .testTag("enter_study_space_button")
-                        ) {
-                            Text(
-                                text = "Empezar",
-                                style = MaterialTheme.typography.titleSmall,
-                                fontWeight = FontWeight.Bold
-                            )
-                            Spacer(modifier = Modifier.size(6.dp))
-                            Icon(
-                                imageVector = Icons.AutoMirrored.Rounded.ArrowForward,
-                                contentDescription = null,
-                                modifier = Modifier.size(18.dp)
-                            )
-                        }
+                    horizontalArrangement = if (wizardStep == 0 || wizardStep == 5) {
+                        Arrangement.Center
                     } else {
-                        TextButton(
-                            onClick = {
-                                haptics.tap()
-                                onEnterAsGuest()
-                            },
-                            modifier = Modifier
-                                .minimumInteractiveComponentSize()
-                                .testTag("enter_as_guest_button")
-                        ) {
-                            Text(
-                                text = "Modo invitado",
-                                style = MaterialTheme.typography.labelMedium,
-                                fontWeight = FontWeight.SemiBold,
-                                color = primaryColor
-                            )
-                        }
-                        Button(
-                            onClick = {
-                                haptics.confirm()
-                                startWebGoogleOAuth()
-                            },
-                            enabled = !isLoading,
-                            shape = RoundedCornerShape(50),
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = primaryColor,
-                                contentColor = MaterialTheme.colorScheme.onPrimary
-                            ),
-                            modifier = Modifier
-                                .height(50.dp)
-                                .testTag("google_sign_in_button")
-                        ) {
-                            if (isLoading) {
-                                CircularProgressIndicator(
-                                    modifier = Modifier.size(20.dp),
-                                    color = MaterialTheme.colorScheme.onPrimary,
-                                    strokeWidth = 2.4.dp
-                                )
-                            } else {
-                                Icon(
-                                    imageVector = Icons.AutoMirrored.Rounded.Login,
-                                    contentDescription = null,
-                                    modifier = Modifier.size(18.dp)
-                                )
-                                Spacer(modifier = Modifier.size(8.dp))
+                        Arrangement.SpaceBetween
+                    }
+                ) {
+                    when (wizardStep) {
+                        0 -> {
+                            // ONLY "Empezar" on Screen 1 — NO guest button
+                            Button(
+                                onClick = {
+                                    haptics.pageFlip()
+                                    scope.launch { NoviqAudioFeedback.playPixelSparkTone() }
+                                    slideDirection = 1
+                                    wizardStep = 1
+                                },
+                                shape = RoundedCornerShape(50),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(52.dp)
+                                    .testTag("welcome_start_button")
+                            ) {
                                 Text(
-                                    text = "Empezar con Google",
-                                    style = MaterialTheme.typography.titleSmall,
+                                    text = copy.startButton,
+                                    style = MaterialTheme.typography.titleMedium,
                                     fontWeight = FontWeight.Bold
                                 )
+                                Spacer(Modifier.width(8.dp))
+                                Icon(Icons.AutoMirrored.Rounded.ArrowForward, contentDescription = null, modifier = Modifier.size(18.dp))
+                            }
+                        }
+
+                        1, 2, 3 -> {
+                            TextButton(
+                                onClick = {
+                                    haptics.tap()
+                                    slideDirection = -1
+                                    wizardStep -= 1
+                                },
+                                modifier = Modifier
+                                    .minimumInteractiveComponentSize()
+                                    .testTag("wizard_back_button")
+                            ) {
+                                Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Spacer(Modifier.width(4.dp))
+                                Text(copy.backButton, fontWeight = FontWeight.SemiBold)
+                            }
+                            Button(
+                                onClick = {
+                                    haptics.pageFlip()
+                                    if (wizardStep == 1) {
+                                        onSaveGradeAndSection(selectedGrade, selectedSection)
+                                    }
+                                    slideDirection = 1
+                                    wizardStep += 1
+                                },
+                                shape = RoundedCornerShape(50),
+                                modifier = Modifier
+                                    .height(50.dp)
+                                    .testTag("wizard_next_button")
+                            ) {
+                                Text(copy.nextButton, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                                Spacer(Modifier.width(6.dp))
+                                Icon(Icons.AutoMirrored.Rounded.ArrowForward, contentDescription = null, modifier = Modifier.size(18.dp))
+                            }
+                        }
+
+                        4 -> {
+                            if (activeAccount != null) {
+                                TextButton(
+                                    onClick = {
+                                        haptics.tap()
+                                        signOutUser(scope = scope, onSignOutComplete = onSignedOut)
+                                    },
+                                    modifier = Modifier.minimumInteractiveComponentSize()
+                                ) {
+                                    Text(copy.switchAccountCta, fontWeight = FontWeight.SemiBold, color = primaryColor)
+                                }
+                                Button(
+                                    onClick = {
+                                        haptics.confirm()
+                                        onSaveGradeAndSection(selectedGrade, selectedSection)
+                                        if (!welcomeSetupCompleted) {
+                                            slideDirection = 1
+                                            wizardStep = 5
+                                        } else {
+                                            onEnterStudySpace()
+                                        }
+                                    },
+                                    shape = RoundedCornerShape(50),
+                                    modifier = Modifier
+                                        .height(50.dp)
+                                        .testTag("enter_study_space_button")
+                                ) {
+                                    Text(copy.continueSignedInCta, fontWeight = FontWeight.Bold)
+                                    Spacer(Modifier.width(6.dp))
+                                    Icon(Icons.AutoMirrored.Rounded.ArrowForward, contentDescription = null, modifier = Modifier.size(18.dp))
+                                }
+                            } else {
+                                TextButton(
+                                    onClick = {
+                                        haptics.tap()
+                                        slideDirection = -1
+                                        wizardStep = 3
+                                    },
+                                    modifier = Modifier
+                                        .minimumInteractiveComponentSize()
+                                        .testTag("wizard_back_button")
+                                ) {
+                                    Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = null, modifier = Modifier.size(16.dp))
+                                    Spacer(Modifier.width(4.dp))
+                                    Text(copy.backButton, fontWeight = FontWeight.SemiBold)
+                                }
+                                Text(
+                                    text = "Paso 4 de 5",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.padding(end = 8.dp)
+                                )
+                            }
+                        }
+
+                        else -> {
+                            Button(
+                                onClick = {
+                                    haptics.confirm()
+                                    onSaveGradeAndSection(selectedGrade, selectedSection)
+                                    onCompleteWelcomeSetup()
+                                    if (chosenGuestMode && activeAccount == null) {
+                                        onEnterAsGuest()
+                                    } else {
+                                        onEnterStudySpace()
+                                    }
+                                },
+                                shape = RoundedCornerShape(50),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(52.dp)
+                                    .testTag("welcome_finish_button")
+                            ) {
+                                Text(copy.startStudyingCta, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                                Spacer(Modifier.width(8.dp))
+                                Icon(Icons.AutoMirrored.Rounded.ArrowForward, contentDescription = null, modifier = Modifier.size(18.dp))
                             }
                         }
                     }
@@ -1174,29 +1312,26 @@ fun AuthScreen(
             }
         }
 
-        diagnosticError?.let { diag ->
-            AlertDialog(
-                onDismissRequest = { diagnosticError = null },
-                icon = {
-                    Icon(
-                        imageVector = Icons.Rounded.ErrorOutline,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.error
-                    )
-                },
-                title = {
-                    Text(
-                        text = diag.title,
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Bold
-                    )
-                },
-                text = {
+        val retainedDiagnostic = rememberRetainedValue(diagnosticError)
+        NoviqAnimatedDialog(
+            visible = diagnosticError != null,
+            onDismissRequest = { diagnosticError = null },
+            reduceMotion = reduceMotion,
+            icon = {
+                Icon(Icons.Rounded.ErrorOutline, contentDescription = null, tint = MaterialTheme.colorScheme.error)
+            },
+            title = {
+                Text(
+                    retainedDiagnostic?.title.orEmpty(),
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold
+                )
+            },
+            text = {
+                val diag = retainedDiagnostic
+                if (diag != null) {
                     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        Surface(
-                            shape = RoundedCornerShape(10.dp),
-                            color = MaterialTheme.colorScheme.errorContainer
-                        ) {
+                        Surface(shape = RoundedCornerShape(10.dp), color = MaterialTheme.colorScheme.errorContainer) {
                             Text(
                                 text = "Código: ${diag.code}",
                                 style = MaterialTheme.typography.labelMedium,
@@ -1205,15 +1340,8 @@ fun AuthScreen(
                                 modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
                             )
                         }
-                        Text(
-                            text = diag.message,
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurface
-                        )
-                        Surface(
-                            shape = RoundedCornerShape(10.dp),
-                            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.65f)
-                        ) {
+                        Text(diag.message, style = MaterialTheme.typography.bodyMedium)
+                        Surface(shape = RoundedCornerShape(10.dp), color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.65f)) {
                             Text(
                                 text = diag.technicalDetail,
                                 style = MaterialTheme.typography.labelSmall.copy(fontFamily = FontFamily.Monospace),
@@ -1222,47 +1350,43 @@ fun AuthScreen(
                             )
                         }
                     }
-                },
-                confirmButton = {
-                    Button(
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        diagnosticError = null
+                        haptics.tap()
+                        startWebGoogleOAuth()
+                    },
+                    modifier = Modifier.testTag("auth_error_retry_button")
+                ) { Text("Reintentar") }
+            },
+            dismissButton = {
+                val diag = retainedDiagnostic
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    TextButton(
+                        onClick = {
+                            if (diag != null) clipboard.setText(AnnotatedString(diag.toFormattedDetail()))
+                        }
+                    ) {
+                        Icon(Icons.Rounded.ContentCopy, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.size(4.dp))
+                        Text("Copiar")
+                    }
+                    OutlinedButton(
                         onClick = {
                             diagnosticError = null
-                            haptics.tap()
-                            startWebGoogleOAuth()
-                        },
-                        modifier = Modifier.testTag("auth_error_retry_button")
-                    ) {
-                        Text("Reintentar")
-                    }
-                },
-                dismissButton = {
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        TextButton(
-                            onClick = {
-                                clipboard.setText(AnnotatedString(diag.toFormattedDetail()))
-                            }
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.ContentCopy,
-                                contentDescription = null,
-                                modifier = Modifier.size(16.dp)
-                            )
-                            Spacer(Modifier.size(4.dp))
-                            Text("Copiar")
+                            chosenGuestMode = true
+                            onSaveGradeAndSection(selectedGrade, selectedSection)
+                            onCompleteWelcomeSetup()
+                            onEnterAsGuest()
                         }
-                        OutlinedButton(
-                            onClick = {
-                                diagnosticError = null
-                                onEnterAsGuest()
-                            }
-                        ) {
-                            Text("Invitado")
-                        }
-                    }
-                },
-                modifier = Modifier.testTag("auth_error_diagnostic_dialog")
-            )
-        }
+                    ) { Text("Invitado") }
+                }
+            },
+            modifier = Modifier.testTag("auth_error_diagnostic_dialog")
+        )
 
         activeOAuthSpec?.let { spec ->
             GoogleOAuthWebDialog(
@@ -1299,250 +1423,299 @@ fun AuthScreen(
                 }
             )
         }
+
+        NoviqAnimatedDialog(
+            visible = showGuestNoticeDialog,
+            onDismissRequest = { showGuestNoticeDialog = false },
+            reduceMotion = reduceMotion,
+            title = {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    NoviqLogoBadge(
+                        variant = visualVariant,
+                        iconStyle = iconStyle,
+                        reduceMotion = reduceMotion,
+                        size = 36.dp,
+                        cornerRadius = 10.dp
+                    )
+                    Text("Seguridad y Modo Invitado")
+                }
+            },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(
+                        text = "Nuestros servicios están respaldados por Google. Al usar sus modelos de lenguaje más avanzados, priorizamos la seguridad de las claves, por lo cual limitamos solamente a funciones que el usuario vaya a usar muy pocas veces o son las que más usa, pero en el modo invitado, cuando no quiere guardar nada en su dispositivo.\n\nLa gran mayoría de las opciones están bloqueadas por seguridad, ya que las cuentas de Google ofrecen mayor seguridad en comparación con el modo invitado o anónimo. Esperamos su comprensión.\n\nAtentamente, el equipo de Noviq.",
+                        style = MaterialTheme.typography.bodyMedium
+                    )
+                }
+            },
+            confirmButton = {
+                androidx.compose.material3.FilledTonalButton(
+                    onClick = {
+                        showGuestNoticeDialog = false
+                        if (!welcomeSetupCompleted) {
+                            slideDirection = 1
+                            wizardStep = 5
+                        } else {
+                            onCompleteWelcomeSetup()
+                            onEnterAsGuest()
+                        }
+                    },
+                    modifier = Modifier.testTag("guest_notice_confirm_button")
+                ) {
+                    Text("Comprendo y entrar como invitado")
+                }
+            },
+            dismissButton = {
+                OutlinedButton(
+                    onClick = {
+                        showGuestNoticeDialog = false
+                        startWebGoogleOAuth()
+                    },
+                    modifier = Modifier.testTag("guest_notice_oauth_button")
+                ) {
+                    Text("Iniciar sesión con Google")
+                }
+            }
+        )
+    }
+}
+
+@Composable
+private fun WizardStepProgressHeader(
+    currentStep: Int,
+    totalSteps: Int,
+    primaryColor: Color
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 20.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween
+    ) {
+        Text(
+            text = "NOVIQ · $currentStep/$totalSteps",
+            style = MaterialTheme.typography.labelLarge,
+            fontWeight = FontWeight.ExtraBold,
+            color = primaryColor
+        )
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+            for (step in 1..totalSteps) {
+                val active = step == currentStep
+                val done = step < currentStep
+                val w by animateDpAsState(
+                    targetValue = if (active) 28.dp else 10.dp,
+                    animationSpec = spring(dampingRatio = 0.72f, stiffness = Spring.StiffnessMedium),
+                    label = "wizard_dot_$step"
+                )
+                Surface(
+                    shape = RoundedCornerShape(50),
+                    color = when {
+                        active -> primaryColor
+                        done -> primaryColor.copy(alpha = 0.55f)
+                        else -> primaryColor.copy(alpha = 0.22f)
+                    },
+                    modifier = Modifier.height(8.dp).width(w)
+                ) {}
+            }
+        }
+    }
+}
+
+@Composable
+private fun WizardStepTitleBlock(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    title: String,
+    subtitle: String,
+    badgeText: String,
+    primaryColor: Color
+) {
+    val isDark = LocalIsDarkTheme.current
+    Column(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        Surface(
+            shape = CircleShape,
+            color = if (isDark) Color(0xFF0B1C3D).copy(alpha = 0.72f) else Color.White.copy(alpha = 0.85f),
+            border = BorderStroke(1.dp, primaryColor.copy(alpha = 0.35f)),
+            modifier = Modifier.size(54.dp)
+        ) {
+            Box(contentAlignment = Alignment.Center) {
+                Icon(icon, contentDescription = null, tint = primaryColor, modifier = Modifier.size(28.dp))
+            }
+        }
+        Surface(
+            shape = RoundedCornerShape(50),
+            color = if (isDark) Color(0xFF0B1C3D).copy(alpha = 0.74f) else Color.White.copy(alpha = 0.86f),
+            border = BorderStroke(1.dp, primaryColor.copy(alpha = 0.32f))
+        ) {
+            AnimatedContent(
+                targetState = badgeText,
+                transitionSpec = {
+                    ExpressiveMotion.sharedAxisHorizontal<String>(forward = true, reduceMotion = false)
+                },
+                label = "wizard_badge_slide"
+            ) { currentBadge ->
+                Text(
+                    text = currentBadge,
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = primaryColor,
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp)
+                )
+            }
+        }
+        Text(
+            text = title,
+            style = MaterialTheme.typography.headlineSmall,
+            fontWeight = FontWeight.ExtraBold,
+            textAlign = TextAlign.Center
+        )
+        Text(
+            text = subtitle,
+            style = MaterialTheme.typography.bodyMedium,
+            textAlign = TextAlign.Center,
+            color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.82f)
+        )
     }
 }
 
 /**
- * Google Pixel-inspired expressive concentric wavy scalloped halo with lighting glow,
- * zoom-in ("acercamiento") and expanding water-drop ripple ("efecto de gota") when launched.
+ * Unframed Netflix-style kinetic entrance for the official NOVIQ isotipo:
+ * chunky rounded "N" fused with Q speech-bubble & 3 dots, animated via vector path trace,
+ * morph reveal, shimmer sweep, and live dot wave without static frame borders.
  */
 @Composable
-private fun PixelScallopedNoviqHero(
-    visualVariant: VisualVariant,
-    iconStyle: IconMonochromeStyle,
+private fun NetflixDynamicNoviqHero(
     reduceMotion: Boolean,
     primaryColor: Color,
-    tertiaryColor: Color,
-    isZoomingIn: Boolean = false,
-    waterDropProgress: Float = 0f
+    tertiaryColor: Color
 ) {
-    val speedMult = LocalLiquidGlassConfig.current.animationSpeed.durationMultiplier
-    val effectiveReduce = reduceMotion || LocalLiquidGlassConfig.current.motionLevel == MotionLevel.REDUCED
+    val isDark = LocalIsDarkTheme.current
+    val emblemColor = if (isDark) Color(0xFFF8FAFC) else Color(0xFF0F172A)
+    val entrance = remember { Animatable(if (reduceMotion) 1f else 0f) }
+    LaunchedEffect(reduceMotion) {
+        if (reduceMotion) {
+            entrance.snapTo(1f)
+        } else {
+            entrance.snapTo(0f)
+            entrance.animateTo(
+                targetValue = 1f,
+                animationSpec = tween(durationMillis = 920, easing = PixelEaseOut)
+            )
+        }
+    }
 
-    val rotationDeg = if (effectiveReduce) {
-        0f
-    } else {
-        val transition = rememberInfiniteTransition(label = "pixel_scalloped_ring")
-        val rot by transition.animateFloat(
+    val pulse = if (reduceMotion) 0.5f else {
+        val inf = rememberInfiniteTransition(label = "netflix_hero_pulse")
+        val p by inf.animateFloat(
             initialValue = 0f,
-            targetValue = 360f,
-            animationSpec = infiniteRepeatable(
-                animation = tween(
-                    durationMillis = (26000 * speedMult).toInt().coerceIn(12000, 48000),
-                    easing = LinearEasing
-                ),
-                repeatMode = RepeatMode.Restart
-            ),
-            label = "ring_rotation"
-        )
-        rot
-    }
-
-    val pulse = if (effectiveReduce) {
-        0.5f
-    } else {
-        val transition = rememberInfiniteTransition(label = "pixel_glow_pulse")
-        val anim by transition.animateFloat(
-            initialValue = 0.25f,
             targetValue = 1f,
-            animationSpec = infiniteRepeatable(
-                animation = tween(durationMillis = (2800 * speedMult).toInt().coerceIn(1400, 4800)),
-                repeatMode = RepeatMode.Reverse
-            ),
-            label = "glow_pulse"
+            animationSpec = infiniteRepeatable(tween(2800, easing = FastOutSlowInEasing), RepeatMode.Reverse),
+            label = "pulse_val"
         )
-        anim
+        p
     }
-
-    val heroZoom by animateFloatAsState(
-        targetValue = when {
-            effectiveReduce -> 1f
-            isZoomingIn -> 1.18f
-            else -> 1f
-        },
-        animationSpec = spring(
-            dampingRatio = Spring.DampingRatioMediumBouncy,
-            stiffness = Spring.StiffnessMediumLow
-        ),
-        label = "pixel_hero_zoom_in"
-    )
-
-    val ringPath1 = remember { Path() }
-    val ringPath2 = remember { Path() }
-    val ringPath3 = remember { Path() }
-    val arcPath1 = remember { Path() }
-    val arcPath2 = remember { Path() }
 
     Box(
         modifier = Modifier
-            .fillMaxWidth()
-            .height(258.dp)
-            .testTag("welcome_scalloped_hero"),
+            .size(216.dp)
+            .testTag("welcome_scalloped_hero")
+            .graphicsLayer {
+                val t = entrance.value
+                val scale = if (reduceMotion) 1f else (1.36f - 0.36f * t) * (0.985f + 0.03f * pulse)
+                scaleX = scale
+                scaleY = scale
+                alpha = t.coerceIn(0f, 1f)
+            },
         contentAlignment = Alignment.Center
     ) {
-        // Water-drop ripple rings expanding smoothly from the emblem on launch
-        if (!effectiveReduce && waterDropProgress > 0.01f) {
-            Canvas(modifier = Modifier.fillMaxSize()) {
-                val cx = size.width * 0.50f
-                val cy = size.height * 0.46f
-                val maxR = size.minDimension * 0.72f
-                for (waveIndex in 0 until 3) {
-                    val phase = (waterDropProgress - waveIndex * 0.22f).coerceIn(0f, 1f)
-                    if (phase > 0.02f) {
-                        val radius = size.minDimension * 0.16f + maxR * phase
-                        val fade = (1f - phase).coerceIn(0f, 1f)
-                        drawCircle(
-                            brush = Brush.radialGradient(
-                                colors = listOf(
-                                    Color.Transparent,
-                                    Color(0xFF38BDF8).copy(alpha = 0.22f * fade),
-                                    primaryColor.copy(alpha = 0.10f * fade)
-                                ),
-                                center = Offset(cx, cy),
-                                radius = radius
-                            ),
-                            center = Offset(cx, cy),
-                            radius = radius
-                        )
-                        drawCircle(
-                            color = primaryColor.copy(alpha = 0.62f * fade),
-                            center = Offset(cx, cy),
-                            radius = radius,
-                            style = Stroke(width = (3.4f - 1.6f * phase).dp.toPx())
-                        )
-                    }
-                }
-            }
-        }
-
-        // Rotating glowing scalloped concentric wave rings (centered with zoom-in)
-        Canvas(
-            modifier = Modifier
-                .fillMaxSize()
-                .graphicsLayer {
-                    rotationZ = rotationDeg
-                    scaleX = heroZoom
-                    scaleY = heroZoom
-                }
-        ) {
-            val cx = size.width * 0.50f
-            val cy = size.height * 0.46f
-            val baseR = size.minDimension * 0.41f
-
-            // Ambient lighting glow inside the scalloped circle
-            drawCircle(
-                brush = Brush.radialGradient(
-                    colors = listOf(
-                        primaryColor.copy(alpha = 0.24f * pulse),
-                        tertiaryColor.copy(alpha = 0.14f * pulse),
-                        Color.Transparent
-                    ),
-                    center = Offset(cx, cy),
-                    radius = baseR * 1.35f
-                ),
-                center = Offset(cx, cy),
-                radius = baseR * 1.35f
-            )
-
-            buildScallopedRingPath(ringPath1, cx, cy, baseR, amp = baseR * 0.055f, lobes = 12)
-            buildScallopedRingPath(ringPath2, cx, cy, baseR * 0.94f, amp = baseR * 0.048f, lobes = 12)
-            buildScallopedRingPath(ringPath3, cx, cy, baseR * 0.88f, amp = baseR * 0.041f, lobes = 12)
-
-            drawPath(
-                path = ringPath1,
-                brush = Brush.sweepGradient(
-                    colors = listOf(
-                        primaryColor.copy(alpha = 0.88f),
-                        tertiaryColor.copy(alpha = 0.88f),
-                        Color(0xFF38BDF8).copy(alpha = 0.78f),
-                        primaryColor.copy(alpha = 0.88f)
-                    ),
-                    center = Offset(cx, cy)
-                ),
-                style = Stroke(width = 2.0.dp.toPx(), cap = StrokeCap.Round)
-            )
-            drawPath(
-                path = ringPath2,
-                color = primaryColor.copy(alpha = 0.48f + 0.20f * pulse),
-                style = Stroke(width = 1.4.dp.toPx(), cap = StrokeCap.Round)
-            )
-            drawPath(
-                path = ringPath3,
-                color = tertiaryColor.copy(alpha = 0.34f + 0.16f * pulse),
-                style = Stroke(width = 1.1.dp.toPx(), cap = StrokeCap.Round)
-            )
-        }
-
-        // Sweeping Pixel-style double horizon curve under the halo
         Canvas(modifier = Modifier.fillMaxSize()) {
             val w = size.width
             val h = size.height
-            val horizonY = h * 0.90f
+            val cx = w / 2f
+            val cy = h / 2f
+            val t = entrance.value
 
-            arcPath1.reset()
-            arcPath1.moveTo(-w * 0.06f, horizonY + 18.dp.toPx())
-            arcPath1.quadraticTo(w * 0.50f, horizonY - 44.dp.toPx(), w * 1.06f, horizonY + 18.dp.toPx())
-            drawPath(
-                path = arcPath1,
-                brush = Brush.horizontalGradient(
-                    listOf(
-                        primaryColor.copy(alpha = 0.25f),
-                        primaryColor.copy(alpha = 0.78f),
-                        tertiaryColor.copy(alpha = 0.65f),
-                        primaryColor.copy(alpha = 0.25f)
-                    )
+            // Kinetic outer expanding light rays (unframed)
+            drawCircle(
+                brush = Brush.radialGradient(
+                    colors = listOf(
+                        primaryColor.copy(alpha = 0.32f * t),
+                        tertiaryColor.copy(alpha = 0.16f * t),
+                        Color.Transparent
+                    ),
+                    center = Offset(cx, cy),
+                    radius = w * 0.55f
                 ),
-                style = Stroke(width = 1.8.dp.toPx(), cap = StrokeCap.Round)
+                center = Offset(cx, cy),
+                radius = w * 0.55f
             )
 
-            arcPath2.reset()
-            arcPath2.moveTo(-w * 0.04f, horizonY + 28.dp.toPx())
-            arcPath2.quadraticTo(w * 0.50f, horizonY - 34.dp.toPx(), w * 1.04f, horizonY + 28.dp.toPx())
-            drawPath(
-                path = arcPath2,
-                color = primaryColor.copy(alpha = 0.35f),
-                style = Stroke(width = 1.2.dp.toPx(), cap = StrokeCap.Round)
+            // Pixel corner sparkles
+            val sparkOffsets = listOf(
+                Offset(w * 0.14f, h * 0.22f),
+                Offset(w * 0.86f, h * 0.24f),
+                Offset(w * 0.82f, h * 0.78f),
+                Offset(w * 0.18f, h * 0.76f)
             )
+            sparkOffsets.forEachIndexed { idx, pos ->
+                val sz = (5.dp.toPx() + (idx % 2) * 2.dp.toPx()) * (0.65f + 0.35f * pulse)
+                drawRect(
+                    color = if (idx % 2 == 0) primaryColor else tertiaryColor,
+                    topLeft = Offset(pos.x - sz / 2f, pos.y - sz / 2f),
+                    size = Size(sz, sz),
+                    alpha = 0.74f * t
+                )
+            }
         }
 
-        // Breathing Noviq logo centered smoothly with gentle floating motion + launch zoom
-        Box(
+        NoviqOriginalEmblemVector(
+            color = emblemColor,
+            accentColor = primaryColor,
+            dotColor = emblemColor,
+            shadowColor = if (isDark) primaryColor.copy(alpha = 0.28f) else primaryColor.copy(alpha = 0.18f),
+            shadowOffsetDp = 2.5.dp,
+            animateEntrance = true,
+            animateLoop = !reduceMotion,
+            isThinking = true,
+            reduceMotion = reduceMotion,
+            enableGlowAura = true,
+            enableShimmerSweep = true,
+            contentDescriptionText = "Isotipo oficial animado de NOVIQ",
             modifier = Modifier
-                .padding(bottom = 14.dp)
-                .graphicsLayer {
-                    translationY = if (effectiveReduce) 0f else (pulse - 0.5f) * -10f
-                    scaleX = heroZoom
-                    scaleY = heroZoom
-                },
-            contentAlignment = Alignment.Center
-        ) {
-            BreathingNoviqLogo(
-                variant = visualVariant,
-                iconStyle = iconStyle,
-                reduceMotion = reduceMotion,
-                size = 78.dp,
-                cornerRadius = 22.dp
-            )
-        }
+                .fillMaxSize()
+                .padding(horizontal = 24.dp, vertical = 32.dp)
+        )
     }
 }
 
-private fun buildScallopedRingPath(
-    path: Path,
-    cx: Float,
-    cy: Float,
-    radius: Float,
-    amp: Float,
-    lobes: Int
+@Composable
+private fun FluidGeometricStudyBackdrop(
+    reduceMotion: Boolean,
+    primaryColor: Color,
+    tertiaryColor: Color,
+    isDark: Boolean
 ) {
-    path.reset()
-    val steps = 144
-    for (i in 0..steps) {
-        val theta = (i.toFloat() / steps) * (2f * PI.toFloat())
-        val r = radius + amp * sin(lobes * theta)
-        val x = cx + r * cos(theta)
-        val y = cy + r * sin(theta)
-        if (i == 0) path.moveTo(x, y) else path.lineTo(x, y)
+    val auroraPhase = if (reduceMotion) 0f else {
+        val trans = rememberInfiniteTransition(label = "auth_aurora")
+        val valAnim by trans.animateFloat(
+            initialValue = 0f,
+            targetValue = 2f * PI.toFloat(),
+            animationSpec = infiniteRepeatable(tween(15000, easing = LinearEasing), RepeatMode.Restart),
+            label = "aurora_phase"
+        )
+        valAnim
     }
-    path.close()
+
+    AuroraDynamicBackdropCanvas(
+        phase = auroraPhase,
+        isDark = isDark,
+        primary = primaryColor,
+        tertiary = tertiaryColor,
+        isModerate = false,
+        modifier = Modifier.fillMaxSize()
+    )
 }

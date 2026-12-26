@@ -254,7 +254,7 @@ class BackupRepository(
                 }
             }
             preferencesRepository.setLastBackupSummary(
-                "Drive (${stats.timestampLabel}): ${stats.sessionsCount} chats, ${stats.libraryCount} apuntes"
+                "Nube de Google (${stats.timestampLabel}): ${stats.sessionsCount} chats, ${stats.libraryCount} apuntes"
             )
             Result.success(stats)
         } catch (e: Exception) {
@@ -269,7 +269,7 @@ class BackupRepository(
         try {
             val fileId = findExistingDriveBackupId(accessToken)
                 ?: return@withContext Result.failure(
-                    IllegalStateException("No encontramos una copia previa de Noviq en tu Google Drive.")
+                    IllegalStateException("No encontramos una copia previa de Noviq en el almacenamiento en la nube de tu cuenta de Google.")
                 )
 
             val downloadReq = Request.Builder()

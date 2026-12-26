@@ -17,6 +17,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.MenuBook
 import androidx.compose.material.icons.automirrored.rounded.Send
+import androidx.compose.material.icons.rounded.Biotech
 import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.Calculate
 import androidx.compose.material.icons.rounded.Close
@@ -46,9 +47,12 @@ import androidx.compose.ui.unit.dp
 import com.example.core.haptics.LocalNoviqHaptics
 import com.example.data.model.SubjectArea
 import com.example.ui.components.whiteboard.CommunicationWhiteboardPane
+import com.example.ui.components.whiteboard.GradeLevel
 import com.example.ui.components.whiteboard.MathWhiteboardPane
 import com.example.ui.components.whiteboard.PhysicsWhiteboardPane
-import com.example.ui.components.whiteboard.ScienceWhiteboardPane
+import com.example.ui.components.whiteboard.ScienceBiologyPane
+import com.example.ui.components.whiteboard.ScienceChemistryPane
+import com.example.ui.components.whiteboard.WhiteboardInteractiveLabCard
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -63,7 +67,11 @@ fun InteractiveSubjectBoardSheet(
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
-        containerColor = MaterialTheme.colorScheme.surface
+        shape = NoviqSheetDefaults.shape,
+        containerColor = NoviqSheetDefaults.containerColor(),
+        contentColor = NoviqSheetDefaults.contentColor(),
+        scrimColor = NoviqSheetDefaults.scrimColor(),
+        dragHandle = { NoviqSheetDefaults.DragHandle() }
     ) {
         InteractiveSubjectBoard(
             initialSubject = initialSubject,
@@ -137,10 +145,11 @@ fun InteractiveSubjectBoard(
                     .horizontalScroll(subjectScroll),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                SubjectArea.entries.forEach { subject ->
+                SubjectArea.availableForGrade(studentGradeLevel).forEach { subject ->
                     val icon = when (subject) {
                         SubjectArea.MATEMATICA -> Icons.Rounded.Calculate
-                        SubjectArea.CIENCIA_TECNOLOGIA -> Icons.Rounded.Science
+                        SubjectArea.BIOLOGIA -> Icons.Rounded.Biotech
+                        SubjectArea.QUIMICA -> Icons.Rounded.Science
                         SubjectArea.FISICA -> Icons.Rounded.Bolt
                         SubjectArea.COMUNICACION -> Icons.AutoMirrored.Rounded.MenuBook
                     }
@@ -170,8 +179,14 @@ fun InteractiveSubjectBoard(
                     onPromptChanged = { currentPromptToSend = it }
                 )
 
-                SubjectArea.CIENCIA_TECNOLOGIA -> ScienceWhiteboardPane(
-                    studentGradeLevel = studentGradeLevel,
+                SubjectArea.BIOLOGIA -> ScienceBiologyPane(
+                    grade = GradeLevel.fromRaw(studentGradeLevel),
+                    reduceMotion = reduceMotion,
+                    onPromptChanged = { currentPromptToSend = it }
+                )
+
+                SubjectArea.QUIMICA -> ScienceChemistryPane(
+                    grade = GradeLevel.fromRaw(studentGradeLevel),
                     reduceMotion = reduceMotion,
                     onPromptChanged = { currentPromptToSend = it }
                 )
@@ -188,6 +203,14 @@ fun InteractiveSubjectBoard(
                 )
             }
         }
+
+        WhiteboardInteractiveLabCard(
+            accentColor = MaterialTheme.colorScheme.primary,
+            reduceMotion = reduceMotion,
+            onSendExpressionToChat = { prompt ->
+                onExplainInChat(activeSubject, prompt)
+            }
+        )
 
         Button(
             onClick = {

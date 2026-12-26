@@ -36,12 +36,15 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.BaselineShift
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.withLink
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.ui.theme.LocalIsDarkTheme
+import com.example.ui.theme.LocalLiquidGlassConfig
 
 private sealed interface RichBlock {
     data class Heading(val level: Int, val text: String) : RichBlock
@@ -91,7 +94,13 @@ fun StudyRichText(
         modifier = modifier,
         verticalArrangement = Arrangement.spacedBy(7.dp)
     ) {
-        blocks.forEach { block ->
+        blocks.forEachIndexed { blockIndex, block ->
+            LyricRevealBlock(
+                key = "${blockIndex}_${block.hashCode()}",
+                delayMillis = (blockIndex * 55).coerceAtMost(480),
+                durationMillis = 420,
+                risePx = 12f
+            ) {
             when (block) {
                 is RichBlock.Heading -> {
                     val style = when (block.level) {
@@ -126,7 +135,9 @@ fun StudyRichText(
                             onLinkClick = handleLink
                         ),
                         style = bodyStyle,
-                        color = textColor
+                        color = textColor,
+                        textAlign = TextAlign.Justify,
+                        modifier = Modifier.fillMaxWidth()
                     )
                 }
 
@@ -153,6 +164,7 @@ fun StudyRichText(
                             ),
                             style = bodyStyle,
                             color = textColor,
+                            textAlign = TextAlign.Justify,
                             modifier = Modifier.weight(1f)
                         )
                     }
@@ -187,6 +199,7 @@ fun StudyRichText(
                             ),
                             style = bodyStyle,
                             color = textColor,
+                            textAlign = TextAlign.Justify,
                             modifier = Modifier.weight(1f)
                         )
                     }
@@ -224,7 +237,9 @@ fun StudyRichText(
                                             onLinkClick = handleLink
                                         ),
                                         style = bodyStyle,
-                                        color = textColor
+                                        color = textColor,
+                                        textAlign = TextAlign.Justify,
+                                        modifier = Modifier.fillMaxWidth()
                                     )
                                 }
                             }
@@ -233,47 +248,61 @@ fun StudyRichText(
                 }
 
                 is RichBlock.MathBlock -> {
+                    val glassConfig = LocalLiquidGlassConfig.current
+                    val isDark = LocalIsDarkTheme.current
+                    val resolvedMathBg = if (glassConfig.enabled) {
+                        if (isDark) Color(0xFF0F1D3A).copy(alpha = 0.50f) else Color.White.copy(alpha = 0.72f)
+                    } else {
+                        mathBg
+                    }
+                    val resolvedMathBorder = if (glassConfig.enabled) {
+                        accentColor.copy(alpha = if (isDark) 0.45f else 0.38f)
+                    } else {
+                        mathBorder
+                    }
                     Surface(
-                        shape = RoundedCornerShape(14.dp),
-                        color = mathBg,
-                        border = BorderStroke(0.85.dp, mathBorder),
+                        shape = RoundedCornerShape(16.dp),
+                        color = resolvedMathBg,
+                        border = BorderStroke(1.dp, resolvedMathBorder),
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Column(
-                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 11.dp),
                             verticalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
-                            Surface(
-                                shape = RoundedCornerShape(50),
-                                color = accentColor.copy(alpha = 0.14f)
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
                             ) {
-                                Text(
-                                    text = "Fórmula",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    fontWeight = FontWeight.Bold,
-                                    color = accentColor,
-                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
-                                )
+                                Surface(
+                                    shape = RoundedCornerShape(50),
+                                    color = accentColor.copy(alpha = 0.16f)
+                                ) {
+                                    Text(
+                                        text = if (block.formula.contains("\\ce{") || block.formula.contains("->") || block.formula.contains("\\rightleftharpoons")) {
+                                            "Ecuación"
+                                        } else {
+                                            "Fórmula"
+                                        },
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontWeight = FontWeight.Bold,
+                                        color = accentColor,
+                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
+                                    )
+                                }
                             }
                             Column(
                                 modifier = Modifier.horizontalScroll(rememberScrollState()),
-                                verticalArrangement = Arrangement.spacedBy(4.dp)
+                                verticalArrangement = Arrangement.spacedBy(6.dp)
                             ) {
                                 block.formula
                                     .lines()
                                     .filter { it.isNotBlank() }
                                     .forEach { formulaLine ->
-                                        Text(
-                                            text = formatMathExpression(
-                                                expr = formulaLine.trim(),
-                                                baseFontSize = 16.sp,
-                                                accentColor = accentColor
-                                            ),
-                                            style = MaterialTheme.typography.bodyLarge.copy(
-                                                fontFamily = FontFamily.Serif,
-                                                fontWeight = FontWeight.Medium
-                                            ),
-                                            color = textColor
+                                        MathFormulaLineView(
+                                            formulaLine = formulaLine.trim(),
+                                            textColor = textColor,
+                                            accentColor = accentColor
                                         )
                                     }
                             }
@@ -360,6 +389,7 @@ fun StudyRichText(
                         modifier = Modifier.padding(vertical = 2.dp)
                     )
                 }
+            }
             }
         }
     }
@@ -862,10 +892,131 @@ private fun formatMathExpression(
     }
 }
 
+@Composable
+private fun MathFormulaLineView(
+    formulaLine: String,
+    textColor: Color,
+    accentColor: Color
+) {
+    // Visual stacked fraction rendering when a display line has a top-level \frac{num}{den}
+    val fracMatch = Regex("""^(.*?)\\frac\{([^{}]+)\}\{([^{}]+)\}(.*)$""").find(formulaLine)
+    if (fracMatch != null && !formulaLine.contains("\\begin{cases}")) {
+        val prefix = fracMatch.groupValues[1].trim()
+        val num = fracMatch.groupValues[2].trim()
+        val den = fracMatch.groupValues[3].trim()
+        val suffix = fracMatch.groupValues[4].trim()
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            if (prefix.isNotEmpty()) {
+                Text(
+                    text = formatMathExpression(prefix, 16.sp, accentColor),
+                    style = MaterialTheme.typography.bodyLarge.copy(
+                        fontFamily = FontFamily.Serif,
+                        fontWeight = FontWeight.Medium
+                    ),
+                    color = textColor
+                )
+            }
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                modifier = Modifier.padding(horizontal = 2.dp)
+            ) {
+                Text(
+                    text = formatMathExpression(num, 14.sp, accentColor),
+                    style = MaterialTheme.typography.bodyMedium.copy(
+                        fontFamily = FontFamily.Serif,
+                        fontWeight = FontWeight.SemiBold
+                    ),
+                    color = textColor,
+                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp)
+                )
+                Box(
+                    modifier = Modifier
+                        .width(maxOf(num.length, den.length).coerceIn(3, 28).times(8).dp)
+                        .height(1.4.dp)
+                        .background(accentColor.copy(alpha = 0.85f))
+                )
+                Text(
+                    text = formatMathExpression(den, 14.sp, accentColor),
+                    style = MaterialTheme.typography.bodyMedium.copy(
+                        fontFamily = FontFamily.Serif,
+                        fontWeight = FontWeight.SemiBold
+                    ),
+                    color = textColor,
+                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp)
+                )
+            }
+            if (suffix.isNotEmpty()) {
+                MathFormulaLineView(
+                    formulaLine = suffix,
+                    textColor = textColor,
+                    accentColor = accentColor
+                )
+            }
+        }
+    } else {
+        Text(
+            text = formatMathExpression(
+                expr = formulaLine,
+                baseFontSize = 16.sp,
+                accentColor = accentColor
+            ),
+            style = MaterialTheme.typography.bodyLarge.copy(
+                fontFamily = FontFamily.Serif,
+                fontWeight = FontWeight.Medium
+            ),
+            color = textColor
+        )
+    }
+}
+
 private fun replaceLatexTokens(input: String): String {
     var out = input.trim()
-    // Expand \frac{a}{b} (supports nested single level cleanly)
-    val fracRegex = Regex("""\\frac\{([^{}]+)\}\{([^{}]+)\}""")
+
+    // Chemistry \ce{...} notation: auto-convert arrows and numbers after elements into subscripts
+    val ceRegex = Regex("""\\ce\{([^{}]+)\}""")
+    out = ceRegex.replace(out) { match ->
+        val chem = match.groupValues[1]
+            .replace("<=>", "⇌")
+            .replace("<->", "⇌")
+            .replace("->", "→")
+            .replace("^", "")
+        chem.replace(Regex("""([A-Za-z)\]])(\d+)""")) { m -> "${m.groupValues[1]}_${m.groupValues[2]}" }
+    }
+
+    // \begin{cases} ... \end{cases}
+    val casesRegex = Regex("""\\begin\{cases\}([\s\S]*?)\\end\{cases\}""")
+    out = casesRegex.replace(out) { match ->
+        val rows = match.groupValues[1].split("\\\\").map { row ->
+            row.replace("&", " ").trim()
+        }.filter { it.isNotEmpty() }
+        "{ " + rows.joinToString(" ;  ") + " }"
+    }
+
+    // \xrightarrow{cond}
+    val xarrowRegex = Regex("""\\xrightarrow\{([^{}]+)\}""")
+    out = xarrowRegex.replace(out) { " —[${it.groupValues[1].trim()}]→ " }
+
+    // \binom{n}{k}
+    val binomRegex = Regex("""\\binom\{([^{}]+)\}\{([^{}]+)\}""")
+    out = binomRegex.replace(out) { "C(${it.groupValues[1].trim()}, ${it.groupValues[2].trim()})" }
+
+    // \lim_{...}
+    val limRegex = Regex("""\\lim_\{([^{}]+)\}""")
+    out = limRegex.replace(out) { "lím[${it.groupValues[1].trim()}]" }
+
+    // \int_{a}^{b} and \sum_{a}^{b}
+    val intBoundsRegex = Regex("""\\int_\{([^{}]+)\}\^\{([^{}]+)\}""")
+    out = intBoundsRegex.replace(out) { "∫[${it.groupValues[1].trim()}→${it.groupValues[2].trim()}]" }
+    val sumBoundsRegex = Regex("""\\sum_\{([^{}]+)\}\^\{([^{}]+)\}""")
+    out = sumBoundsRegex.replace(out) { "∑[${it.groupValues[1].trim()}→${it.groupValues[2].trim()}]" }
+    val prodBoundsRegex = Regex("""\\prod_\{([^{}]+)\}\^\{([^{}]+)\}""")
+    out = prodBoundsRegex.replace(out) { "∏[${it.groupValues[1].trim()}→${it.groupValues[2].trim()}]" }
+
+    // Expand \frac{a}{b} (supports nested levels cleanly)
+    val fracRegex = Regex("""\\d?frac\{([^{}]+)\}\{([^{}]+)\}""")
     var prev: String
     do {
         prev = out
@@ -878,6 +1029,9 @@ private fun replaceLatexTokens(input: String): String {
         }
     } while (out != prev)
 
+    val nthRootRegex = Regex("""\\sqrt\[([^\[\]]+)\]\{([^{}]+)\}""")
+    out = nthRootRegex.replace(out) { "${it.groupValues[1].trim()}√(${it.groupValues[2].trim()})" }
+
     val sqrtRegex = Regex("""\\sqrt\{([^{}]+)\}""")
     out = sqrtRegex.replace(out) { "√(${it.groupValues[1].trim()})" }
 
@@ -887,17 +1041,22 @@ private fun replaceLatexTokens(input: String): String {
     val overlineRegex = Regex("""\\overline\{([^{}]+)\}""")
     out = overlineRegex.replace(out) { "${it.groupValues[1].trim()}\u0304" }
 
+    val barRegex = Regex("""\\bar\{([^{}]+)\}""")
+    out = barRegex.replace(out) { "${it.groupValues[1].trim()}\u0304" }
+
     val hatRegex = Regex("""\\hat\{([^{}]+)\}""")
     out = hatRegex.replace(out) { "${it.groupValues[1].trim()}\u0302" }
 
-    val textRegex = Regex("""\\text\{([^{}]+)\}""")
-    out = textRegex.replace(out) { it.groupValues[1] }
+    val stylingRegex = Regex("""\\(?:text|mathrm|mathbf|mathit|operatorname|mathbb)\{([^{}]+)\}""")
+    out = stylingRegex.replace(out) { it.groupValues[1] }
 
     val replacements = listOf(
         "\\rightleftharpoons" to "⇌",
         "\\longrightarrow" to "→",
         "\\rightarrow" to "→",
         "\\leftarrow" to "←",
+        "\\Rightarrow" to "⇒",
+        "\\Leftrightarrow" to "⇔",
         "\\implies" to "⇒",
         "\\iff" to "⇔",
         "\\times" to "×",
@@ -907,11 +1066,29 @@ private fun replaceLatexTokens(input: String): String {
         "\\mp" to "∓",
         "\\leq" to "≤",
         "\\geq" to "≥",
+        "\\le" to "≤",
+        "\\ge" to "≥",
         "\\neq" to "≠",
+        "\\ne" to "≠",
         "\\approx" to "≈",
         "\\equiv" to "≡",
+        "\\cong" to "≅",
+        "\\sim" to "∼",
         "\\propto" to "∝",
         "\\infty" to "∞",
+        "\\perp" to "⊥",
+        "\\parallel" to "∥",
+        "\\notin" to "∉",
+        "\\in" to "∈",
+        "\\subseteq" to "⊆",
+        "\\subset" to "⊂",
+        "\\cup" to "∪",
+        "\\cap" to "∩",
+        "\\emptyset" to "∅",
+        "\\forall" to "∀",
+        "\\exists" to "∃",
+        "\\nabla" to "∇",
+        "\\hbar" to "ℏ",
         "\\circ" to "°",
         "\\degree" to "°",
         "\\angle" to "∠",
@@ -919,29 +1096,53 @@ private fun replaceLatexTokens(input: String): String {
         "\\Delta" to "Δ",
         "\\Sigma" to "Σ",
         "\\Omega" to "Ω",
+        "\\Gamma" to "Γ",
+        "\\Theta" to "Θ",
+        "\\Lambda" to "Λ",
+        "\\Pi" to "Π",
+        "\\Phi" to "Φ",
+        "\\Psi" to "Ψ",
         "\\alpha" to "α",
         "\\beta" to "β",
         "\\gamma" to "γ",
         "\\delta" to "δ",
+        "\\varepsilon" to "ε",
+        "\\epsilon" to "ε",
+        "\\zeta" to "ζ",
+        "\\eta" to "η",
         "\\theta" to "θ",
+        "\\kappa" to "κ",
         "\\lambda" to "λ",
         "\\mu" to "μ",
+        "\\nu" to "ν",
+        "\\xi" to "ξ",
         "\\pi" to "π",
         "\\rho" to "ρ",
         "\\sigma" to "σ",
-        "\\omega" to "ω",
+        "\\tau" to "τ",
+        "\\varphi" to "φ",
         "\\phi" to "φ",
+        "\\psi" to "ψ",
+        "\\omega" to "ω",
         "\\sum" to "∑",
+        "\\prod" to "∏",
         "\\int" to "∫",
         "\\partial" to "∂",
+        "\\ldots" to "…",
+        "\\cdots" to "⋯",
         "\\left(" to "(",
         "\\right)" to ")",
         "\\left[" to "[",
         "\\right]" to "]",
         "\\left\\{" to "{",
         "\\right\\}" to "}",
+        "\\left|" to "|",
+        "\\right|" to "|",
+        "\\{" to "{",
+        "\\}" to "}",
         "\\," to " ",
         "\\;" to " ",
+        "\\quad" to "  ",
         "\\!" to ""
     )
     replacements.forEach { (token, symbol) ->

@@ -105,7 +105,8 @@ class ProgressRepository(
 
         val dateKey = todayDateKey()
         val addMath = if (subject == SubjectArea.MATEMATICA) safeSec else 0L
-        val addScience = if (subject == SubjectArea.CIENCIA_TECNOLOGIA) safeSec else 0L
+        val addScience = if (subject == SubjectArea.BIOLOGIA) safeSec else 0L
+        val addChemistry = if (subject == SubjectArea.QUIMICA) safeSec else 0L
         val addPhysics = if (subject == SubjectArea.FISICA) safeSec else 0L
         val addComm = if (subject == SubjectArea.COMUNICACION) safeSec else 0L
 
@@ -118,6 +119,7 @@ class ProgressRepository(
                 list[idx] = cur.copy(
                     mathSeconds = (cur.mathSeconds + addMath).coerceAtMost(86400L),
                     scienceSeconds = (cur.scienceSeconds + addScience).coerceAtMost(86400L),
+                    chemistrySeconds = (cur.chemistrySeconds + addChemistry).coerceAtMost(86400L),
                     physicsSeconds = (cur.physicsSeconds + addPhysics).coerceAtMost(86400L),
                     communicationSeconds = (cur.communicationSeconds + addComm).coerceAtMost(86400L),
                     messagesCount = (cur.messagesCount + safeMsg).coerceAtMost(5000L),
@@ -132,6 +134,7 @@ class ProgressRepository(
                         dateKey = dateKey,
                         mathSeconds = addMath.coerceAtMost(86400L),
                         scienceSeconds = addScience.coerceAtMost(86400L),
+                        chemistrySeconds = addChemistry.coerceAtMost(86400L),
                         physicsSeconds = addPhysics.coerceAtMost(86400L),
                         communicationSeconds = addComm.coerceAtMost(86400L),
                         messagesCount = safeMsg.coerceAtMost(5000L),
@@ -161,6 +164,7 @@ class ProgressRepository(
                         "dateKey" to dateKey,
                         "mathSeconds" to addMath.coerceAtMost(86400L),
                         "scienceSeconds" to addScience.coerceAtMost(86400L),
+                        "chemistrySeconds" to addChemistry.coerceAtMost(86400L),
                         "physicsSeconds" to addPhysics.coerceAtMost(86400L),
                         "communicationSeconds" to addComm.coerceAtMost(86400L),
                         "messagesCount" to safeMsg.coerceAtMost(5000L),
@@ -173,6 +177,7 @@ class ProgressRepository(
                 } else {
                     val curMath = snapshot.getLong("mathSeconds") ?: 0L
                     val curScience = snapshot.getLong("scienceSeconds") ?: 0L
+                    val curChemistry = snapshot.getLong("chemistrySeconds") ?: 0L
                     val curPhysics = snapshot.getLong("physicsSeconds") ?: 0L
                     val curComm = snapshot.getLong("communicationSeconds") ?: 0L
                     val curMsgs = snapshot.getLong("messagesCount") ?: 0L
@@ -182,6 +187,7 @@ class ProgressRepository(
                     val updateMap = mapOf(
                         "mathSeconds" to (curMath + addMath).coerceAtMost(86400L),
                         "scienceSeconds" to (curScience + addScience).coerceAtMost(86400L),
+                        "chemistrySeconds" to (curChemistry + addChemistry).coerceAtMost(86400L),
                         "physicsSeconds" to (curPhysics + addPhysics).coerceAtMost(86400L),
                         "communicationSeconds" to (curComm + addComm).coerceAtMost(86400L),
                         "messagesCount" to (curMsgs + safeMsg).coerceAtMost(5000L),
@@ -211,7 +217,10 @@ class ProgressRepository(
                 recordStudyActivity(userId, SubjectArea.MATEMATICA, additionalSeconds = day.mathSeconds)
             }
             if (day.scienceSeconds > 0L) {
-                recordStudyActivity(userId, SubjectArea.CIENCIA_TECNOLOGIA, additionalSeconds = day.scienceSeconds)
+                recordStudyActivity(userId, SubjectArea.BIOLOGIA, additionalSeconds = day.scienceSeconds)
+            }
+            if (day.chemistrySeconds > 0L) {
+                recordStudyActivity(userId, SubjectArea.QUIMICA, additionalSeconds = day.chemistrySeconds)
             }
             if (day.physicsSeconds > 0L) {
                 recordStudyActivity(userId, SubjectArea.FISICA, additionalSeconds = day.physicsSeconds)
@@ -241,9 +250,10 @@ class ProgressRepository(
 
         val mathTotal = stats.sumOf { it.mathSeconds }
         val scienceTotal = stats.sumOf { it.scienceSeconds }
+        val chemistryTotal = stats.sumOf { it.chemistrySeconds }
         val physicsTotal = stats.sumOf { it.physicsSeconds }
         val commTotal = stats.sumOf { it.communicationSeconds }
-        val grandTotalSeconds = mathTotal + scienceTotal + physicsTotal + commTotal
+        val grandTotalSeconds = mathTotal + scienceTotal + chemistryTotal + physicsTotal + commTotal
 
         val totalMessages = stats.sumOf { it.messagesCount }
         val totalVoiceTurns = stats.sumOf { it.voiceTurnsCount }
@@ -252,7 +262,8 @@ class ProgressRepository(
         val denom = grandTotalSeconds.coerceAtLeast(1L).toFloat()
         val slices = listOf(
             SubjectProgressSlice(SubjectArea.MATEMATICA, mathTotal, mathTotal / denom),
-            SubjectProgressSlice(SubjectArea.CIENCIA_TECNOLOGIA, scienceTotal, scienceTotal / denom),
+            SubjectProgressSlice(SubjectArea.BIOLOGIA, scienceTotal, scienceTotal / denom),
+            SubjectProgressSlice(SubjectArea.QUIMICA, chemistryTotal, chemistryTotal / denom),
             SubjectProgressSlice(SubjectArea.FISICA, physicsTotal, physicsTotal / denom),
             SubjectProgressSlice(SubjectArea.COMUNICACION, commTotal, commTotal / denom)
         )
@@ -274,6 +285,7 @@ class ProgressRepository(
                 shortDayLabel = label,
                 mathMinutes = (day?.mathSeconds ?: 0L) / 60f,
                 scienceMinutes = (day?.scienceSeconds ?: 0L) / 60f,
+                chemistryMinutes = (day?.chemistrySeconds ?: 0L) / 60f,
                 physicsMinutes = (day?.physicsSeconds ?: 0L) / 60f,
                 communicationMinutes = (day?.communicationSeconds ?: 0L) / 60f
             )
@@ -284,7 +296,7 @@ class ProgressRepository(
         }.map { it.dateKey }.toSet()
 
         val (currentStreak, bestStreak) = computeStreaks(activeDates, dateFmt)
-        val subjectsExplored = listOf(mathTotal, scienceTotal, physicsTotal, commTotal).count { it >= 60L }
+        val subjectsExplored = listOf(mathTotal, scienceTotal, chemistryTotal, physicsTotal, commTotal).count { it >= 60L }
         val totalMinutes = (grandTotalSeconds / 60L).toInt()
 
         val badges = listOf(
@@ -315,10 +327,10 @@ class ProgressRepository(
             AchievementBadge(
                 id = "all_subjects",
                 title = "Explorador Integral",
-                description = "Dedica al menos 1 min a las 4 áreas de estudio.",
-                unlocked = subjectsExplored >= 4,
-                progressRatio = (subjectsExplored.toFloat() / 4f).coerceIn(0f, 1f),
-                progressLabel = "$subjectsExplored/4 áreas"
+                description = "Dedica al menos 1 min a las 5 áreas de estudio.",
+                unlocked = subjectsExplored >= 5,
+                progressRatio = (subjectsExplored.toFloat() / 5f).coerceIn(0f, 1f),
+                progressLabel = "$subjectsExplored/5 áreas"
             ),
             AchievementBadge(
                 id = "marathon_60",

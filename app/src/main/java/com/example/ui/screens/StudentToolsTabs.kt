@@ -53,7 +53,6 @@ import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Style
 import androidx.compose.material.icons.rounded.Summarize
 import androidx.compose.material.icons.rounded.TaskAlt
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
@@ -95,6 +94,7 @@ import com.example.data.model.StudyTaskItem
 import com.example.data.model.SubjectArea
 import com.example.ui.components.ExpressiveWavyLinearProgressBar
 import com.example.ui.components.HorizontalScrollFadeRow
+import com.example.ui.components.NoviqAnimatedDialog
 import com.example.ui.components.SoftReliefSurface
 
 @Composable
@@ -131,7 +131,7 @@ internal fun QuickSummariesTabContent(
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Column(
-                    modifier = Modifier.padding(14.dp),
+                    modifier = Modifier.padding(16.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     Row(
@@ -187,6 +187,50 @@ internal fun QuickSummariesTabContent(
                                     },
                                     label = { Text(format.label, maxLines = 1, softWrap = false) }
                                 )
+                            }
+                        }
+                    }
+
+                    val subjectExamples = remember(selectedSubject) {
+                        summaryExamplesForSubject(selectedSubject)
+                    }
+                    val examplesScroll = rememberScrollState()
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text(
+                            text = "Ejemplos dinámicos (${selectedSubject.shortName}) · Toca para probar:",
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                        HorizontalScrollFadeRow(scrollState = examplesScroll) {
+                            Row(
+                                modifier = Modifier.horizontalScroll(examplesScroll),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                subjectExamples.forEachIndexed { idx, example ->
+                                    FilterChip(
+                                        selected = inputText.trim() == example.sampleNotes.trim(),
+                                        onClick = {
+                                            haptics.tap()
+                                            onInputChange(example.sampleNotes)
+                                        },
+                                        leadingIcon = {
+                                            Icon(
+                                                imageVector = Icons.Rounded.AutoAwesome,
+                                                contentDescription = null,
+                                                modifier = Modifier.size(14.dp)
+                                            )
+                                        },
+                                        label = {
+                                            Text(
+                                                text = example.label,
+                                                maxLines = 1,
+                                                softWrap = false
+                                            )
+                                        },
+                                        modifier = Modifier.testTag("summary_example_chip_${selectedSubject.name.lowercase()}_$idx")
+                                    )
+                                }
                             }
                         }
                     }
@@ -575,16 +619,22 @@ internal fun StudyTasksTabContent(
                         reduceMotion = reduceMotion
                     )
 
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        StudyTaskFilter.entries.forEach { filter ->
-                            FilterChip(
-                                selected = activeFilter == filter,
-                                onClick = {
-                                    haptics.tap()
-                                    onSelectFilter(filter)
-                                },
-                                label = { Text(filter.label, maxLines = 1, softWrap = false) }
-                            )
+                    val filterScroll = rememberScrollState()
+                    HorizontalScrollFadeRow(scrollState = filterScroll) {
+                        Row(
+                            modifier = Modifier.horizontalScroll(filterScroll),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            StudyTaskFilter.entries.forEach { filter ->
+                                FilterChip(
+                                    selected = activeFilter == filter,
+                                    onClick = {
+                                        haptics.tap()
+                                        onSelectFilter(filter)
+                                    },
+                                    label = { Text(filter.label, maxLines = 1, softWrap = false) }
+                                )
+                            }
                         }
                     }
                 }
@@ -747,27 +797,27 @@ internal fun StudyTasksTabContent(
         }
     }
 
-    if (showAddDialog) {
-        AddStudyTaskDialog(
-            onDismiss = { showAddDialog = false },
-            onConfirm = { title, subject, category, dueLabel, notes, reminder ->
-                showAddDialog = false
-                onAddTask(title, subject, category, dueLabel, notes, reminder)
-                if (reminder && StudyNotificationManager.hasNotificationPermission(context)) {
-                    StudyNotificationManager.showStudyTaskReminderNotification(
-                        context = context,
-                        taskTitle = title,
-                        subjectName = subject.displayName,
-                        dueLabel = dueLabel
-                    )
-                }
+    AddStudyTaskDialog(
+        visible = showAddDialog,
+        onDismiss = { showAddDialog = false },
+        onConfirm = { title, subject, category, dueLabel, notes, reminder ->
+            showAddDialog = false
+            onAddTask(title, subject, category, dueLabel, notes, reminder)
+            if (reminder && StudyNotificationManager.hasNotificationPermission(context)) {
+                StudyNotificationManager.showStudyTaskReminderNotification(
+                    context = context,
+                    taskTitle = title,
+                    subjectName = subject.displayName,
+                    dueLabel = dueLabel
+                )
             }
-        )
-    }
+        }
+    )
 }
 
 @Composable
 private fun AddStudyTaskDialog(
+    visible: Boolean,
     onDismiss: () -> Unit,
     onConfirm: (String, SubjectArea, StudyTaskCategory, String, String, Boolean) -> Unit
 ) {
@@ -778,7 +828,8 @@ private fun AddStudyTaskDialog(
     var notes by remember { mutableStateOf("") }
     var reminderEnabled by remember { mutableStateOf(false) }
 
-    AlertDialog(
+    NoviqAnimatedDialog(
+        visible = visible,
         onDismissRequest = onDismiss,
         title = { Text("Nueva tarea de estudio", fontWeight = FontWeight.Bold) },
         text = {
@@ -939,7 +990,7 @@ internal fun FlashcardsGlossaryTabContent(
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Column(
-                    modifier = Modifier.padding(14.dp),
+                    modifier = Modifier.padding(16.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     Row(
@@ -990,29 +1041,32 @@ internal fun FlashcardsGlossaryTabContent(
                         modifier = Modifier.fillMaxWidth()
                     )
 
-                    Row(
-                        modifier = Modifier.horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        FilterChip(
-                            selected = subjectFilter == null,
-                            onClick = {
-                                currentDeckIndex = 0
-                                isFlipped = false
-                                onSelectSubjectFilter(null)
-                            },
-                            label = { Text("Todas", maxLines = 1, softWrap = false) }
-                        )
-                        SubjectArea.entries.forEach { area ->
+                    val flashcardFilterScroll = rememberScrollState()
+                    HorizontalScrollFadeRow(scrollState = flashcardFilterScroll) {
+                        Row(
+                            modifier = Modifier.horizontalScroll(flashcardFilterScroll),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
                             FilterChip(
-                                selected = subjectFilter == area,
+                                selected = subjectFilter == null,
                                 onClick = {
                                     currentDeckIndex = 0
                                     isFlipped = false
-                                    onSelectSubjectFilter(area)
+                                    onSelectSubjectFilter(null)
                                 },
-                                label = { Text(area.shortName, maxLines = 1, softWrap = false) }
+                                label = { Text("Todas", maxLines = 1, softWrap = false) }
                             )
+                            SubjectArea.entries.forEach { area ->
+                                FilterChip(
+                                    selected = subjectFilter == area,
+                                    onClick = {
+                                        currentDeckIndex = 0
+                                        isFlipped = false
+                                        onSelectSubjectFilter(area)
+                                    },
+                                    label = { Text(area.shortName, maxLines = 1, softWrap = false) }
+                                )
+                            }
                         }
                     }
                 }
@@ -1308,19 +1362,19 @@ internal fun FlashcardsGlossaryTabContent(
         }
     }
 
-    if (showAddDialog) {
-        AddFlashcardDialog(
-            onDismiss = { showAddDialog = false },
-            onConfirm = { term, def, example, subject ->
-                showAddDialog = false
-                onAddFlashcard(term, def, example, subject)
-            }
-        )
-    }
+    AddFlashcardDialog(
+        visible = showAddDialog,
+        onDismiss = { showAddDialog = false },
+        onConfirm = { term, def, example, subject ->
+            showAddDialog = false
+            onAddFlashcard(term, def, example, subject)
+        }
+    )
 }
 
 @Composable
 private fun AddFlashcardDialog(
+    visible: Boolean,
     onDismiss: () -> Unit,
     onConfirm: (String, String, String, SubjectArea) -> Unit
 ) {
@@ -1329,7 +1383,8 @@ private fun AddFlashcardDialog(
     var example by remember { mutableStateOf("") }
     var subject by remember { mutableStateOf(SubjectArea.MATEMATICA) }
 
-    AlertDialog(
+    NoviqAnimatedDialog(
+        visible = visible,
         onDismissRequest = onDismiss,
         title = { Text("Nueva ficha de glosario", fontWeight = FontWeight.Bold) },
         text = {
@@ -1398,3 +1453,82 @@ private fun AddFlashcardDialog(
         modifier = Modifier.testTag("add_flashcard_dialog")
     )
 }
+
+internal data class SubjectSummaryExample(
+    val label: String,
+    val sampleNotes: String
+)
+
+internal fun summaryExamplesForSubject(subject: SubjectArea): List<SubjectSummaryExample> = when (subject) {
+    SubjectArea.MATEMATICA -> listOf(
+        SubjectSummaryExample(
+            label = "Ecuación cuadrática",
+            sampleNotes = "Una ecuación cuadrática tiene forma ax² + bx + c = 0 con a ≠ 0. El discriminante Δ = b² - 4ac indica si hay 2 raíces reales (Δ > 0), 1 raíz doble (Δ = 0) o raíces complejas (Δ < 0). Fórmula general: x = (-b ± √Δ) / 2a."
+        ),
+        SubjectSummaryExample(
+            label = "Teorema de Pitágoras",
+            sampleNotes = "En todo triángulo rectángulo el cuadrado de la hipotenusa c es igual a la suma de los cuadrados de los catetos a y b: c² = a² + b². Las razones trigonométricas básicas son seno = opuesto/hipotenusa, coseno = adyacente/hipotenusa y tangente = opuesto/adyacente."
+        ),
+        SubjectSummaryExample(
+            label = "Funciones lineales",
+            sampleNotes = "Una función lineal f(x) = mx + b representa una recta donde m es la pendiente (tasa de cambio Δy/Δx) y b es el intercepto con el eje Y. Si m > 0 es creciente y si m < 0 es decreciente."
+        )
+    )
+    SubjectArea.FISICA -> listOf(
+        SubjectSummaryExample(
+            label = "Leyes de Newton",
+            sampleNotes = "1ra Ley (Inercia): un cuerpo mantiene su reposo o MRU si la fuerza neta es cero. 2da Ley: ΣF = m·a, la aceleración es proporcional a la fuerza neta e inversa a la masa. 3ra Ley: toda acción genera una reacción de igual magnitud y dirección opuesta."
+        ),
+        SubjectSummaryExample(
+            label = "MRUV y caída libre",
+            sampleNotes = "En el MRUV la aceleración es constante: v = v₀ + a·t, d = v₀·t + ½a·t² y v² = v₀² + 2a·d. En caída libre vertical actúa g ≈ 9.8 m/s² hacia abajo."
+        ),
+        SubjectSummaryExample(
+            label = "Energía mecánica",
+            sampleNotes = "La energía cinética Ec = ½mv² depende de la rapidez, y la energía potencial gravitatoria Ep = mgh de la altura. Sin rozamiento la energía mecánica total Em = Ec + Ep se conserva constante."
+        )
+    )
+    SubjectArea.BIOLOGIA -> listOf(
+        SubjectSummaryExample(
+            label = "Célula eucariota",
+            sampleNotes = "La célula eucariota posee núcleo definido rodeado por membrana nuclear donde guarda el ADN, mitocondrias para respiración celular y ATP, ribosomas para síntesis de proteínas y retículo endoplasmático."
+        ),
+        SubjectSummaryExample(
+            label = "Fotosíntesis",
+            sampleNotes = "Proceso anabólico en cloroplastos donde plantas y algas usan luz solar, CO₂ y H₂O para producir glucosa (C₆H₁₂O₆) y liberar O₂. Tiene fase luminosa en tilacoides y ciclo de Calvin en el estroma."
+        ),
+        SubjectSummaryExample(
+            label = "Genética mendeliana",
+            sampleNotes = "Los alelos dominantes (A) enmascaran a los recesivos (a) en heterocigotos (Aa). En el cruce Aa × Aa la proporción genotípica es 1 AA : 2 Aa : 1 aa y la fenotípica 3 : 1."
+        )
+    )
+    SubjectArea.QUIMICA -> listOf(
+        SubjectSummaryExample(
+            label = "Enlace químico",
+            sampleNotes = "El enlace iónico transfiere electrones entre metal y no metal formando iones; el enlace covalente comparte pares de electrones entre no metales (H₂O, CO₂) para completar la regla del octeto."
+        ),
+        SubjectSummaryExample(
+            label = "Molaridad y dilución",
+            sampleNotes = "La molaridad M = n / V mide moles de soluto por litro de disolución. Al diluir una solución se conserva la cantidad de soluto: C₁·V₁ = C₂·V₂."
+        ),
+        SubjectSummaryExample(
+            label = "Gases ideales",
+            sampleNotes = "La ecuación de estado P·V = n·R·T relaciona presión (atm), volumen (L), moles (mol) y temperatura absoluta (K) usando R = 0.0821 atm·L/mol·K."
+        )
+    )
+    SubjectArea.COMUNICACION -> listOf(
+        SubjectSummaryExample(
+            label = "Texto argumentativo",
+            sampleNotes = "El texto argumentativo busca defender una tesis mediante razones y evidencias. Se estructura en introducción con tesis, cuerpo argumentativo (ejemplos, citas, contraargumentos) y conclusión que sintetiza la postura."
+        ),
+        SubjectSummaryExample(
+            label = "Figuras literarias",
+            sampleNotes = "La metáfora identifica dos elementos sin nexo ('tus ojos son luceros'); el símil compara usando 'como' o 'cual'; la hipérbole exagera una idea y la personificación atribuye cualidades humanas a objetos."
+        ),
+        SubjectSummaryExample(
+            label = "Reglas de tildación",
+            sampleNotes = "Las agudas llevan tilde si terminan en n, s o vocal; las graves si no terminan en n, s o vocal; las esdrújulas y sobresdrújulas siempre llevan tilde. La tilde diacrítica distingue monosílabos como tú/tu o él/el."
+        )
+    )
+}
+

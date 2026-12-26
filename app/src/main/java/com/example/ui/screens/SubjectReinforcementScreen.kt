@@ -36,6 +36,7 @@ import androidx.compose.material.icons.automirrored.rounded.ArrowForward
 import androidx.compose.material.icons.automirrored.rounded.MenuBook
 import androidx.compose.material.icons.automirrored.rounded.Send
 import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.Biotech
 import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.Calculate
 import androidx.compose.material.icons.rounded.CheckCircle
@@ -72,8 +73,10 @@ import com.example.data.model.SubjectArea
 import com.example.data.remote.ErrorDiagnosticCategory
 import com.example.data.remote.ReinforcementExercise
 import com.example.ui.components.ExpressiveFloatingPillBar
+import com.example.ui.components.ExpressiveMotion
 import com.example.ui.components.ExpressiveWavyLinearProgressBar
 import com.example.ui.components.HorizontalScrollFadeRow
+import com.example.ui.components.NoviqFluidLoader
 import com.example.ui.components.NoviqHighlightedTitle
 import com.example.ui.components.SoftReliefSurface
 import com.example.ui.components.StudyRichText
@@ -107,14 +110,10 @@ fun SubjectReinforcementScreen(
         AnimatedContent(
             targetState = state.hasStartedSession,
             transitionSpec = {
-                if (reduceMotion) {
-                    fadeIn(tween(0)) togetherWith fadeOut(tween(0))
-                } else {
-                    (fadeIn(tween(260)) + scaleIn(
-                        initialScale = 0.96f,
-                        animationSpec = spring(stiffness = Spring.StiffnessMediumLow)
-                    )) togetherWith fadeOut(tween(170))
-                }
+                ExpressiveMotion.sharedAxisHorizontal<Boolean>(
+                    forward = targetState,
+                    reduceMotion = reduceMotion
+                )
             },
             label = "reinforcement_mode_transition",
             modifier = Modifier
@@ -193,8 +192,9 @@ private fun ReinforcementSetupHub(
 ) {
     val orderedSubjects = listOf(
         SubjectArea.MATEMATICA,
+        SubjectArea.BIOLOGIA,
+        SubjectArea.QUIMICA,
         SubjectArea.FISICA,
-        SubjectArea.CIENCIA_TECNOLOGIA,
         SubjectArea.COMUNICACION
     )
 
@@ -274,14 +274,16 @@ private fun ReinforcementSetupHub(
             val count = state.perSubjectQuestionCounts[subject] ?: ReinforcementViewModel.MIN_QUESTIONS
             val icon = when (subject) {
                 SubjectArea.MATEMATICA -> Icons.Rounded.Calculate
+                SubjectArea.BIOLOGIA -> Icons.Rounded.Biotech
+                SubjectArea.QUIMICA -> Icons.Rounded.Science
                 SubjectArea.FISICA -> Icons.Rounded.Bolt
-                SubjectArea.CIENCIA_TECNOLOGIA -> Icons.Rounded.Science
                 SubjectArea.COMUNICACION -> Icons.AutoMirrored.Rounded.MenuBook
             }
             val summary = when (subject) {
                 SubjectArea.MATEMATICA -> "Ecuaciones, parábolas, geometría y razonamiento numérico."
+                SubjectArea.BIOLOGIA -> "Célula, ADN, genética mendeliana, fotosíntesis y ecología."
+                SubjectArea.QUIMICA -> "Estructura atómica, enlaces, estequiometría, molaridad y pH."
                 SubjectArea.FISICA -> "MRU, MRUV, leyes de Newton, vectores y conversiones SI."
-                SubjectArea.CIENCIA_TECNOLOGIA -> "Biología celular, química, estructura atómica e indagación."
                 SubjectArea.COMUNICACION -> "Comprensión lectora, tesis, conectores lógicos y ortografía."
             }
 
@@ -576,11 +578,9 @@ private fun ReinforcementActiveQuiz(
                             horizontalAlignment = Alignment.CenterHorizontally,
                             verticalArrangement = Arrangement.spacedBy(12.dp)
                         ) {
-                            CircularProgressIndicator()
-                            Text(
-                                text = "Generando preguntas únicas de ${state.selectedSubject.displayName}…",
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            NoviqFluidLoader(
+                                label = "Generando preguntas únicas de ${state.selectedSubject.displayName}…",
+                                reduceMotion = state.isLoadingBatch && false
                             )
                         }
                     }

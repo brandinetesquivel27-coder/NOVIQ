@@ -188,9 +188,15 @@
         "content": { "type": "string" },
         "pedagogicalMode": {
           "type": "string",
-          "enum": ["STEP_BY_STEP", "HINT", "REASONING_CHECK", "VOICE_TURN", "GENERAL"]
+          "enum": ["STEP_BY_STEP", "HINT", "REASONING_CHECK", "GUIDED_LEARNING", "VOICE_TURN", "GENERAL"]
         },
         "hasImageAttachment": { "type": "boolean" },
+        "isEdited": { "type": "boolean" },
+        "wasVoiceInput": { "type": "boolean" },
+        "visualGuidePath": { "type": "string" },
+        "visualGuideCaption": { "type": "string" },
+        "visualGuideError": { "type": "string" },
+        "visualGuideSvg": { "type": "string" },
         "createdAt": { "type": "string", "format": "date-time" }
       },
       "required": ["userId", "sender", "content", "pedagogicalMode", "hasImageAttachment", "createdAt"]
@@ -211,6 +217,38 @@
         "createdAt": { "type": "string", "format": "date-time" }
       },
       "required": ["userId", "title", "content", "subject", "sourceSessionId", "createdAt"]
+    },
+    "TutorMemoryItem": {
+      "title": "TutorMemoryItem",
+      "description": "Persistent long-term study memory extracted from tutoring turns or saved by the student",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "topic": { "type": "string" },
+        "summary": { "type": "string" },
+        "subject": {
+          "type": "string",
+          "enum": ["MATEMATICA", "CIENCIA_TECNOLOGIA", "FISICA", "COMUNICACION"]
+        },
+        "masteryHint": { "type": "string" },
+        "isPinned": { "type": "boolean" },
+        "sourceSessionId": { "type": "string" },
+        "updatedAtMillis": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "userId",
+        "topic",
+        "summary",
+        "subject",
+        "masteryHint",
+        "isPinned",
+        "sourceSessionId",
+        "updatedAtMillis",
+        "createdAt",
+        "updatedAt"
+      ]
     }
   },
   "firestore": {
@@ -241,6 +279,10 @@
     "/users/{userId}/library_items/{itemId}": {
       "schema": { "$ref": "#/entities/LibraryItem" },
       "description": "Saved study resources and explanations bookmarked by the student"
+    },
+    "/users/{userId}/tutor_memories/{memoryId}": {
+      "schema": { "$ref": "#/entities/TutorMemoryItem" },
+      "description": "Long-term study memories owned exclusively by userId"
     }
   }
 }

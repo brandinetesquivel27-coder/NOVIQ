@@ -115,7 +115,7 @@ class ImagesViewModel(
 
     fun generateFromChatTopic(
         topicPrompt: String,
-        subject: SubjectArea = SubjectArea.CIENCIA_TECNOLOGIA,
+        subject: SubjectArea = SubjectArea.BIOLOGIA,
         aiBillingActive: Boolean = false
     ) {
         val clean = topicPrompt.trim()

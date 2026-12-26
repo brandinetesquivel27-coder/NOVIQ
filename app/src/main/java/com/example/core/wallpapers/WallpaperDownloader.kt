@@ -30,9 +30,9 @@ enum class NoviqWallpaperDesign(
 ) {
     ONYX_ONDAS(
         id = "onyx_ondas",
-        title = "Onyx Ondas Nocturnas",
+        title = "Noviq Ondas Nocturnas",
         subtitle = "Ondas sonoras luminosas sobre negro profundo",
-        badge = "Onyx 17.6.4",
+        badge = "Noviq 17.6.5",
         isLightVariant = false
     ),
     GEOMETRIA_CUANTICA(
@@ -72,7 +72,7 @@ enum class NoviqWallpaperDesign(
     ),
     AURORA_ONYX(
         id = "aurora_onyx",
-        title = "Aurora 17.6.4 Onyx",
+        title = "Aurora 17.6.5",
         subtitle = "Gradiente cian–índigo con destello emblemático",
         badge = "Edición Especial",
         isLightVariant = false
@@ -98,7 +98,7 @@ object WallpaperDownloader {
     ): Result<String> = withContext(Dispatchers.IO) {
         runCatching {
             val bitmap = renderWallpaperBitmap(design, width = 1080, height = 2400)
-            val fileName = "Noviq_${design.id}_v17_6_4_Onyx.png"
+            val fileName = "Noviq_${design.id}_v17_6_5.png"
 
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                 val resolver = context.contentResolver
@@ -325,7 +325,7 @@ object WallpaperDownloader {
             textAlign = Paint.Align.CENTER
             isFakeBoldText = true
         }
-        canvas.drawText("NOVIQ · 17.6.4 ONYX", w * 0.5f, h * 0.92f, brandPaint)
+        canvas.drawText("NOVIQ · 17.6.5", w * 0.5f, h * 0.92f, brandPaint)
         return bmp
     }
 }

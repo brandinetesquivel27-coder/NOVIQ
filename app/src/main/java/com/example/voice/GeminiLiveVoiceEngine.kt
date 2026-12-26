@@ -31,7 +31,7 @@ import kotlinx.coroutines.withTimeout
 private const val TAG = "GeminiLiveVoiceEngine"
 private const val LIVE_PRIMARY_MODEL = "gemini-3.1-flash-live-preview"
 private const val LIVE_SECONDARY_MODEL = "gemini-2.5-flash-native-audio-preview-12-2025"
-private const val LIVE_CONNECT_TIMEOUT_MS = 12_000L
+private const val LIVE_CONNECT_TIMEOUT_MS = 9_000L
 
 enum class LiveConnectionState {
     DISCONNECTED,
@@ -155,7 +155,7 @@ class GeminiLiveVoiceEngine(
                             onStateChanged(LiveConnectionState.DISCONNECTED, "Sesión finalizada")
                         }
                     },
-                    enableInterruptions = false
+                    enableInterruptions = true
                 )
             } catch (e: CancellationException) {
                 throw e
@@ -279,7 +279,7 @@ class GeminiLiveVoiceEngine(
                 withContext(Dispatchers.Main.immediate) {
                     onWaveAmplitude(level)
                 }
-                delay(110L)
+                delay(85L)
             }
         }
     }

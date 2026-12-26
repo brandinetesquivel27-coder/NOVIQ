@@ -124,6 +124,49 @@ object NoviqAudioFeedback {
         }
     }
 
+    suspend fun playPixelSparkTone() = withContext(Dispatchers.Default) {
+        runCatching {
+            val totalSec = 0.28
+            val numSamples = (SAMPLE_RATE * totalSec).toInt()
+            val pcm = ShortArray(numSamples)
+            val notes = listOf(
+                Triple(0.00, 0.14, 783.99), // G5
+                Triple(0.11, 0.28, 1046.50) // C6
+            )
+            for (i in 0 until numSamples) {
+                val t = i.toDouble() / SAMPLE_RATE
+                var mixed = 0.0
+                for ((start, end, freq) in notes) {
+                    if (t in start..end) {
+                        val lt = t - start
+                        val env = (lt / 0.008).coerceIn(0.0, 1.0) * exp(-lt * 16.0)
+                        mixed += (0.82 * sin(2.0 * PI * freq * lt) + 0.18 * sin(2.0 * PI * freq * 1.5 * lt)) * env
+                    }
+                }
+                pcm[i] = ((mixed * 0.16).coerceIn(-0.9, 0.9) * Short.MAX_VALUE).toInt().toShort()
+            }
+            playPcmBuffer(pcm, 290L)
+        }
+    }
+
+    suspend fun playPageFlipCue() = withContext(Dispatchers.Default) {
+        runCatching {
+            val durationSec = 0.11
+            val numSamples = (SAMPLE_RATE * durationSec).toInt()
+            val pcm = ShortArray(numSamples)
+            var phase = 0.0
+            for (i in 0 until numSamples) {
+                val t = i.toDouble() / SAMPLE_RATE
+                val p = i.toDouble() / numSamples
+                val freq = 360.0 + 260.0 * p
+                phase += (2.0 * PI * freq) / SAMPLE_RATE
+                val env = (t / 0.01).coerceIn(0.0, 1.0) * exp(-t * 24.0)
+                pcm[i] = (sin(phase) * env * 0.12 * Short.MAX_VALUE).toInt().toShort()
+            }
+            playPcmBuffer(pcm, 120L)
+        }
+    }
+
     private suspend fun playPcmBuffer(pcm: ShortArray, holdMillis: Long) {
         val minBuffer = AudioTrack.getMinBufferSize(
             SAMPLE_RATE,

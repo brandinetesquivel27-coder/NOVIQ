@@ -1,5 +1,11 @@
 package com.example.ui.components
 
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -58,6 +64,8 @@ import androidx.compose.ui.unit.sp
 import com.example.core.haptics.LocalNoviqHaptics
 import com.example.core.wallpapers.NoviqWallpaperDesign
 import com.example.core.wallpapers.WallpaperDownloader
+import com.example.data.repository.MotionLevel
+import com.example.ui.theme.LocalLiquidGlassConfig
 import kotlinx.coroutines.launch
 import kotlin.math.PI
 import kotlin.math.cos
@@ -111,7 +119,7 @@ fun NoviqWallpapersSection(
                     color = MaterialTheme.colorScheme.primary.copy(alpha = 0.14f)
                 ) {
                     Text(
-                        text = "Onyx HD",
+                        text = "Noviq HD",
                         style = MaterialTheme.typography.labelSmall,
                         fontWeight = FontWeight.Bold,
                         color = MaterialTheme.colorScheme.primary,
@@ -332,7 +340,7 @@ private fun NoviqWallpaperPhoneMockup(
                         color = contentTint
                     )
                     Text(
-                        text = "Miércoles · Noviq 17.6.4",
+                        text = "Miércoles · Noviq 17.6.5",
                         style = MaterialTheme.typography.labelSmall,
                         color = contentTint.copy(alpha = 0.85f)
                     )
@@ -410,6 +418,23 @@ private fun NoviqWallpaperArtwork(
     modifier: Modifier = Modifier
 ) {
     val wavePath = remember { Path() }
+    val reduceMotion = LocalLiquidGlassConfig.current.motionLevel == MotionLevel.REDUCED
+    val phase = if (reduceMotion) {
+        0f
+    } else {
+        val transition = rememberInfiniteTransition(label = "noviq_wallpaper_art_${design.id}")
+        val animated by transition.animateFloat(
+            initialValue = 0f,
+            targetValue = (2f * PI).toFloat(),
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 12000, easing = LinearEasing),
+                repeatMode = RepeatMode.Restart
+            ),
+            label = "wallpaper_art_phase"
+        )
+        animated
+    }
+
     val bgColors = when (design) {
         NoviqWallpaperDesign.ONYX_ONDAS -> listOf(Color(0xFF060913), Color(0xFF0E172A), Color(0xFF071124))
         NoviqWallpaperDesign.GEOMETRIA_CUANTICA -> listOf(Color(0xFF0B1020), Color(0xFF151E3A), Color(0xFF090D18))
@@ -437,8 +462,8 @@ private fun NoviqWallpaperArtwork(
         drawRect(brush = Brush.verticalGradient(bgColors))
         val w = size.width
         val h = size.height
-        val cx = w * 0.5f
-        val cy = h * 0.45f
+        val cx = w * (0.5f + 0.04f * cos(phase))
+        val cy = h * (0.45f + 0.04f * sin(phase))
 
         drawCircle(
             brush = Brush.radialGradient(
@@ -459,7 +484,7 @@ private fun NoviqWallpaperArtwork(
                         val u = s / 40f
                         val x = u * w
                         val env = sin(u * PI).toFloat()
-                        val y = wy + sin((u * 3.2f + wave * 0.5f) * 2f * PI).toFloat() * (h * 0.08f * env)
+                        val y = wy + sin(((u * 3.2f + wave * 0.5f) * 2f * PI) + phase).toFloat() * (h * 0.08f * env)
                         if (s == 0) wavePath.moveTo(x, y) else wavePath.lineTo(x, y)
                     }
                     drawPath(
@@ -477,7 +502,7 @@ private fun NoviqWallpaperArtwork(
                         val u = s / 45f
                         val x = u * w
                         val env = sin(u * PI).toFloat()
-                        val y = cy + sin(u * harmonic * 2.4f * PI).toFloat() * (h * 0.12f / harmonic * env)
+                        val y = cy + sin((u * harmonic * 2.4f * PI) + phase * harmonic).toFloat() * (h * 0.12f / harmonic * env)
                         if (s == 0) wavePath.moveTo(x, y) else wavePath.lineTo(x, y)
                     }
                     drawPath(
@@ -498,9 +523,10 @@ private fun NoviqWallpaperArtwork(
             NoviqWallpaperDesign.COMUNICACION_ORATORIA -> {
                 for (ring in 1..3) {
                     val r = size.minDimension * (0.12f * ring)
+                    val angleShift = (phase * (180.0 / PI)).toFloat() * if (ring % 2 == 0) 0.5f else -0.4f
                     drawArc(
                         color = if (ring % 2 == 1) accentA.copy(alpha = 0.72f) else accentB.copy(alpha = 0.62f),
-                        startAngle = -150f + ring * 20f,
+                        startAngle = -150f + ring * 20f + angleShift,
                         sweepAngle = 240f,
                         useCenter = false,
                         topLeft = Offset(cx - r, cy - r * 0.78f),
@@ -511,7 +537,7 @@ private fun NoviqWallpaperArtwork(
                 for (i in -1..1) {
                     drawCircle(
                         color = accentB.copy(alpha = 0.85f),
-                        radius = 3.dp.toPx(),
+                        radius = (3f + 0.6f * sin(phase + i)).dp.toPx(),
                         center = Offset(cx + i * 8.dp.toPx(), cy)
                     )
                 }
@@ -521,8 +547,9 @@ private fun NoviqWallpaperArtwork(
                 for (r in 1..2) {
                     val radius = size.minDimension * (0.20f * r)
                     wavePath.reset()
+                    val rot = phase * (if (r == 1) 0.25f else -0.2f)
                     for (k in 0..6) {
-                        val ang = (k * 60f - 30f) * PI / 180.0
+                        val ang = ((k * 60f - 30f) * PI / 180.0) + rot
                         val px = cx + radius * cos(ang).toFloat()
                         val py = cy + radius * sin(ang).toFloat()
                         if (k == 0) wavePath.moveTo(px, py) else wavePath.lineTo(px, py)
@@ -533,11 +560,18 @@ private fun NoviqWallpaperArtwork(
 
             NoviqWallpaperDesign.ORBITA_CIENCIA, NoviqWallpaperDesign.PIZARRA_MINIMAL -> {
                 for (r in 1..3) {
+                    val ringRadius = size.minDimension * (0.14f * r)
                     drawCircle(
                         color = accentA.copy(alpha = 0.50f),
-                        radius = size.minDimension * (0.14f * r),
+                        radius = ringRadius,
                         center = Offset(cx, cy),
                         style = Stroke(width = 1.6.dp.toPx())
+                    )
+                    val satAngle = phase * (0.8f + r * 0.35f)
+                    drawCircle(
+                        color = accentB.copy(alpha = 0.85f),
+                        radius = 2.5.dp.toPx(),
+                        center = Offset(cx + ringRadius * cos(satAngle), cy + ringRadius * sin(satAngle))
                     )
                 }
                 drawRoundRect(

@@ -2,39 +2,54 @@ package com.example.ui.components
 
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.MutableTransitionState
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
 import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.ScrollState
-import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
-import androidx.compose.material3.Icon
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ProvideTextStyle
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.contentColorFor
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -42,12 +57,16 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.StrokeCap
@@ -56,11 +75,15 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.takeOrElse
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import com.example.R
 import com.example.data.repository.IconMonochromeStyle
 import com.example.data.repository.MotionLevel
@@ -70,8 +93,8 @@ import com.example.ui.theme.LocalLiquidGlassConfig
 import kotlinx.coroutines.delay
 
 /**
- * Clean, GPU-optimized Material 3 3D elevated surface with soft drop shadow,
- * subtle beveled rim light, and guaranteed adaptive text/icon contrast.
+ * Adaptive surface switching cleanly between Material 3 Expressive (default clean elevated surface)
+ * and Liquid Glass (frosted Glassmorphism with luminous rim highlight across the entire UI & Settings).
  */
 @Composable
 fun SoftReliefSurface(
@@ -83,24 +106,69 @@ fun SoftReliefSurface(
     content: @Composable BoxScope.() -> Unit
 ) {
     val isDark = LocalIsDarkTheme.current
-    val effectiveColor = if (containerColor.alpha < 0.99f) {
-        containerColor
+    val glassEnabled = LocalLiquidGlassConfig.current.enabled
+    val isCustomTint = containerColor != MaterialTheme.colorScheme.surfaceContainerLow &&
+        containerColor != MaterialTheme.colorScheme.surface
+
+    val effectiveColor = if (glassEnabled) {
+        when {
+            isCustomTint && containerColor.alpha < 0.98f -> containerColor
+            isCustomTint -> containerColor.copy(alpha = if (isDark) 0.72f else 0.88f)
+            isDark -> Color(0xFF0B1C3D).copy(alpha = 0.46f)
+            else -> Color.White.copy(alpha = 0.66f)
+        }
     } else {
-        containerColor.copy(alpha = 0.95f)
+        if (containerColor.alpha < 0.99f) containerColor else containerColor.copy(alpha = 0.95f)
     }
 
-    val resolvedContentColor = MaterialTheme.colorScheme.contentColorFor(containerColor).takeOrElse {
-        if (effectiveColor.alpha >= 0.72f) {
-            if (effectiveColor.luminance() > 0.45f) Color.Black else Color.White
+    val resolvedContentColor = if (glassEnabled) {
+        if (isCustomTint) {
+            MaterialTheme.colorScheme.contentColorFor(containerColor).takeOrElse {
+                if (isDark) Color.White else Color.Black
+            }
         } else {
             if (isDark) Color.White else Color.Black
         }
+    } else {
+        MaterialTheme.colorScheme.contentColorFor(containerColor).takeOrElse {
+            if (effectiveColor.alpha >= 0.72f) {
+                if (effectiveColor.luminance() > 0.45f) Color.Black else Color.White
+            } else {
+                if (isDark) Color.White else Color.Black
+            }
+        }
     }
 
-    val specularHighlight = if (isDark) {
-        Color.White.copy(alpha = 0.08f)
+    val rimBorder = if (glassEnabled) {
+        BorderStroke(
+            width = 1.dp,
+            brush = Brush.linearGradient(
+                colors = if (isDark) {
+                    listOf(
+                        Color.White.copy(alpha = 0.28f),
+                        Color(0xFF7DD3FC).copy(alpha = 0.16f),
+                        Color.White.copy(alpha = 0.08f)
+                    )
+                } else {
+                    listOf(
+                        Color.White.copy(alpha = 0.90f),
+                        Color(0xFF93C5FD).copy(alpha = 0.36f),
+                        Color.White.copy(alpha = 0.62f)
+                    )
+                }
+            )
+        )
     } else {
-        Color.White.copy(alpha = 0.55f)
+        BorderStroke(
+            width = 1.dp,
+            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = if (isDark) 0.36f else 0.52f)
+        )
+    }
+
+    val specularHighlight = if (glassEnabled) {
+        if (isDark) Color.White.copy(alpha = 0.16f) else Color.White.copy(alpha = 0.78f)
+    } else {
+        if (isDark) Color.White.copy(alpha = 0.08f) else Color.White.copy(alpha = 0.55f)
     }
 
     Surface(
@@ -109,29 +177,41 @@ fun SoftReliefSurface(
         contentColor = resolvedContentColor,
         tonalElevation = 0.dp,
         shadowElevation = 0.dp,
-        border = BorderStroke(
-            width = 1.dp,
-            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = if (isDark) 0.36f else 0.52f)
-        ),
+        border = rimBorder,
         modifier = modifier
     ) {
         Box(
-            modifier = Modifier.drawBehind {
-                val inset = size.width * 0.08f
-                if (size.width > inset * 2f) {
-                    drawLine(
-                        brush = Brush.horizontalGradient(
-                            colors = listOf(Color.Transparent, specularHighlight, Color.Transparent),
-                            startX = inset,
-                            endX = size.width - inset
-                        ),
-                        start = Offset(inset, 1.dp.toPx()),
-                        end = Offset(size.width - inset, 1.dp.toPx()),
-                        strokeWidth = 1.dp.toPx(),
-                        cap = StrokeCap.Round
-                    )
+            modifier = Modifier
+                .let { m ->
+                    if (glassEnabled) {
+                        m.background(
+                            Brush.verticalGradient(
+                                colors = listOf(
+                                    Color.White.copy(alpha = if (isDark) 0.07f else 0.32f),
+                                    Color.Transparent
+                                )
+                            )
+                        )
+                    } else {
+                        m
+                    }
                 }
-            }
+                .drawBehind {
+                    val inset = size.width * 0.09f
+                    if (size.width > inset * 2f) {
+                        drawLine(
+                            brush = Brush.horizontalGradient(
+                                colors = listOf(Color.Transparent, specularHighlight, Color.Transparent),
+                                startX = inset,
+                                endX = size.width - inset
+                            ),
+                            start = Offset(inset, 1.dp.toPx()),
+                            end = Offset(size.width - inset, 1.dp.toPx()),
+                            strokeWidth = 1.dp.toPx(),
+                            cap = StrokeCap.Round
+                        )
+                    }
+                }
         ) {
             content()
         }
@@ -139,7 +219,8 @@ fun SoftReliefSurface(
 }
 
 /**
- * Lightweight, mid-range-friendly staggered entrance animation respecting MotionLevel and reduceMotion.
+ * Silky, ultra-smooth GPU-layer entrance animation keeping content always composed
+ * for glitch-free scrolling and accessibility.
  */
 @Composable
 fun SmoothStaggerReveal(
@@ -150,28 +231,46 @@ fun SmoothStaggerReveal(
 ) {
     val glass = LocalLiquidGlassConfig.current
     val effectiveReduce = reduceMotion || glass.motionLevel == MotionLevel.REDUCED
-    var visible by remember(effectiveReduce) { mutableStateOf(effectiveReduce || delayMillis <= 0) }
+    var revealed by remember(effectiveReduce) { mutableStateOf(effectiveReduce || delayMillis <= 0) }
 
     LaunchedEffect(delayMillis, effectiveReduce) {
-        if (!effectiveReduce && !visible) {
+        if (!effectiveReduce && !revealed) {
             if (delayMillis > 0) delay(delayMillis.toLong())
-            visible = true
+            revealed = true
         }
     }
 
     if (effectiveReduce) {
         Box(modifier = modifier) { content() }
     } else {
-        AnimatedVisibility(
-            visible = visible,
-            enter = fadeIn(tween(220, easing = FastOutSlowInEasing)) + slideInVertically(
-                initialOffsetY = { (it / 8).coerceAtMost(36) },
-                animationSpec = androidx.compose.animation.core.spring<IntOffset>(
-                    dampingRatio = 0.80f,
-                    stiffness = 460f
-                )
+        val alpha by animateFloatAsState(
+            targetValue = if (revealed) 1f else 0f,
+            animationSpec = tween(420, easing = ExpressiveMotion.EmphasizedDecelerate),
+            label = "stagger_alpha"
+        )
+        val scale by animateFloatAsState(
+            targetValue = if (revealed) 1f else 0.978f,
+            animationSpec = androidx.compose.animation.core.spring(
+                dampingRatio = 0.88f,
+                stiffness = 220f
             ),
-            modifier = modifier
+            label = "stagger_scale"
+        )
+        val offsetY by animateFloatAsState(
+            targetValue = if (revealed) 0f else 14f,
+            animationSpec = androidx.compose.animation.core.spring(
+                dampingRatio = 0.90f,
+                stiffness = 210f
+            ),
+            label = "stagger_offset_y"
+        )
+        Box(
+            modifier = modifier.graphicsLayer {
+                this.alpha = alpha
+                scaleX = scale
+                scaleY = scale
+                translationY = offsetY
+            }
         ) {
             content()
         }
@@ -283,6 +382,8 @@ fun BreathingNoviqLogo(
             iconStyle = iconStyle,
             isSelected = isThinking,
             reduceMotion = effectiveReduce,
+            animateEntrance = true,
+            animateDots = !effectiveReduce,
             size = size,
             cornerRadius = cornerRadius,
             modifier = Modifier
@@ -323,23 +424,23 @@ fun NoviqHighlightedTitle(
             modifier = Modifier.weight(1f, fill = false),
             verticalArrangement = Arrangement.spacedBy(2.dp)
         ) {
-            Text(
+            LyricRevealText(
                 text = title,
                 style = MaterialTheme.typography.titleLarge,
                 fontWeight = FontWeight.ExtraBold,
                 color = MaterialTheme.colorScheme.onBackground,
                 maxLines = 2,
-                softWrap = true,
-                overflow = TextOverflow.Ellipsis
+                overflow = TextOverflow.Ellipsis,
+                delayMillis = 0
             )
             if (!subtitle.isNullOrBlank()) {
-                Text(
+                LyricRevealText(
                     text = subtitle,
                     style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 2,
-                    softWrap = true,
-                    overflow = TextOverflow.Ellipsis
+                    overflow = TextOverflow.Ellipsis,
+                    delayMillis = 85
                 )
             }
         }
@@ -490,51 +591,585 @@ fun GitHubLogoMark(
 }
 
 /**
- * Horizontal carousel wrapper displaying a subtle trailing fade and forward chevron cue
- * whenever more horizontal pills or cards can be scrolled.
+ * Horizontal carousel wrapper displaying a rounded subtle trailing fade and glass chevron cue
+ * whenever more horizontal pills or cards can be scrolled — zero sharp rectangular clipping.
  */
 @Composable
 fun HorizontalScrollFadeRow(
     scrollState: ScrollState,
     modifier: Modifier = Modifier,
-    fadeColor: Color = MaterialTheme.colorScheme.background,
+    fadeColor: Color = Color.Transparent,
     content: @Composable BoxScope.() -> Unit
 ) {
+    val fadeLeft = scrollState.canScrollBackward
+    val fadeRight = scrollState.canScrollForward
     Box(modifier = modifier.fillMaxWidth()) {
-        content()
-        if (scrollState.canScrollForward) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .then(
+                    if (fadeLeft || fadeRight) {
+                        Modifier
+                            .graphicsLayer(compositingStrategy = CompositingStrategy.Offscreen)
+                            .drawWithContent {
+                                drawContent()
+                                val fadeWidthPx = 32.dp.toPx().coerceAtMost(size.width * 0.22f)
+                                if (fadeWidthPx > 1f) {
+                                    val leftStop = (fadeWidthPx / size.width).coerceIn(0.02f, 0.35f)
+                                    val rightStop = ((size.width - fadeWidthPx) / size.width).coerceIn(0.65f, 0.98f)
+                                    val leftAlpha = if (fadeLeft) 0.0f else 1.0f
+                                    val rightAlpha = if (fadeRight) 0.0f else 1.0f
+                                    drawRect(
+                                        brush = Brush.horizontalGradient(
+                                            0f to Color.Black.copy(alpha = leftAlpha),
+                                            leftStop to Color.Black,
+                                            rightStop to Color.Black,
+                                            1f to Color.Black.copy(alpha = rightAlpha)
+                                        ),
+                                        blendMode = BlendMode.DstIn
+                                    )
+                                }
+                            }
+                    } else {
+                        Modifier
+                    }
+                )
+        ) {
+            content()
+        }
+    }
+}
+
+/**
+ * Shared styling tokens so every ModalBottomSheet and Drawer across Noviq adapts seamlessly
+ * between Material 3 Expressive (clean solid container) and Liquid Glass (frosted midnight-blue
+ * or luminous white-celeste glassmorphism with crisp readability and zero muddy bleed-through).
+ */
+object NoviqSheetDefaults {
+    val shape: Shape = RoundedCornerShape(topStart = 32.dp, topEnd = 32.dp)
+
+    @Composable
+    fun containerColor(): Color {
+        val glass = LocalLiquidGlassConfig.current
+        val isDark = LocalIsDarkTheme.current
+        return when {
+            glass.enabled && isDark -> Color(0xFF0A1833).copy(alpha = 0.90f)
+            glass.enabled -> Color(0xFFF4F8FF).copy(alpha = 0.94f)
+            else -> MaterialTheme.colorScheme.surfaceContainerLow
+        }
+    }
+
+    @Composable
+    fun contentColor(): Color {
+        val glass = LocalLiquidGlassConfig.current
+        val isDark = LocalIsDarkTheme.current
+        return when {
+            glass.enabled && isDark -> Color.White
+            glass.enabled -> Color(0xFF0A162E)
+            else -> MaterialTheme.colorScheme.onSurface
+        }
+    }
+
+    @Composable
+    fun scrimColor(): Color {
+        val glass = LocalLiquidGlassConfig.current
+        val isDark = LocalIsDarkTheme.current
+        return when {
+            glass.enabled && isDark -> Color(0xFF020714).copy(alpha = 0.56f)
+            glass.enabled -> Color(0xFF0B1C3D).copy(alpha = 0.24f)
+            else -> Color.Black.copy(alpha = 0.36f)
+        }
+    }
+
+    @Composable
+    fun tileColor(selected: Boolean = false): Color {
+        val glass = LocalLiquidGlassConfig.current
+        val isDark = LocalIsDarkTheme.current
+        return when {
+            glass.enabled && selected && isDark -> Color(0xFF1D66E8).copy(alpha = 0.42f)
+            glass.enabled && selected -> Color(0xFFD8E8FF).copy(alpha = 0.92f)
+            glass.enabled && isDark -> Color.White.copy(alpha = 0.08f)
+            glass.enabled -> Color.White.copy(alpha = 0.72f)
+            selected -> MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.80f)
+            else -> MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.52f)
+        }
+    }
+
+    @Composable
+    fun tileBorder(selected: Boolean = false): BorderStroke? {
+        val glass = LocalLiquidGlassConfig.current
+        val isDark = LocalIsDarkTheme.current
+        if (!glass.enabled) return null
+        return BorderStroke(
+            width = if (selected) 1.4.dp else 0.9.dp,
+            brush = Brush.linearGradient(
+                colors = if (isDark) {
+                    listOf(
+                        Color.White.copy(alpha = if (selected) 0.44f else 0.22f),
+                        Color(0xFF7DD3FC).copy(alpha = if (selected) 0.34f else 0.14f),
+                        Color.White.copy(alpha = 0.06f)
+                    )
+                } else {
+                    listOf(
+                        Color.White.copy(alpha = 0.95f),
+                        Color(0xFF93C5FD).copy(alpha = if (selected) 0.58f else 0.30f)
+                    )
+                }
+            )
+        )
+    }
+
+    @Composable
+    fun DragHandle() {
+        val glass = LocalLiquidGlassConfig.current
+        val isDark = LocalIsDarkTheme.current
+        val handleColor = when {
+            glass.enabled && isDark -> Color(0xFF93C5FD).copy(alpha = 0.48f)
+            glass.enabled -> Color(0xFF1E3A8A).copy(alpha = 0.26f)
+            else -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.40f)
+        }
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(top = 12.dp, bottom = 8.dp),
+            contentAlignment = Alignment.Center
+        ) {
             Box(
                 modifier = Modifier
-                    .align(Alignment.CenterEnd)
-                    .width(30.dp)
-                    .height(38.dp)
-                    .background(
-                        Brush.horizontalGradient(
-                            listOf(
-                                Color.Transparent,
-                                fadeColor.copy(alpha = 0.86f)
-                            )
-                        )
-                    ),
-                contentAlignment = Alignment.CenterEnd
+                    .width(42.dp)
+                    .height(4.dp)
+                    .background(handleColor, CircleShape)
+            )
+        }
+    }
+}
+
+/**
+ * Music-lyrics-inspired subtle GPU reveal wrapper (gentle fade + soft upward settle + slight scale)
+ * that keeps children always composed for instant accessibility and testability.
+ */
+@Composable
+fun LyricRevealBlock(
+    key: Any? = Unit,
+    delayMillis: Int = 0,
+    durationMillis: Int = 440,
+    risePx: Float = 18f,
+    modifier: Modifier = Modifier,
+    content: @Composable () -> Unit
+) {
+    val config = LocalLiquidGlassConfig.current
+    val enabled = config.animatedTextEnabled && config.motionLevel != MotionLevel.REDUCED
+    val speedMult = config.animationSpeed.durationMultiplier
+    val effDuration = (durationMillis * speedMult).toInt().coerceIn(180, 720)
+    val effDelay = (delayMillis * speedMult).toInt().coerceIn(0, 620)
+
+    var revealed by remember(key, enabled) { mutableStateOf(!enabled) }
+    LaunchedEffect(key, enabled) {
+        if (!enabled) {
+            revealed = true
+        } else {
+            revealed = false
+            if (effDelay > 0) delay(effDelay.toLong())
+            revealed = true
+        }
+    }
+
+    val progress by animateFloatAsState(
+        targetValue = if (revealed) 1f else 0f,
+        animationSpec = if (!enabled) tween(0) else tween(effDuration, easing = FastOutSlowInEasing),
+        label = "lyric_reveal_progress"
+    )
+
+    Box(
+        modifier = modifier.graphicsLayer {
+            alpha = if (!enabled) 1f else (0.18f + 0.82f * progress)
+            translationY = if (!enabled) 0f else risePx * (1f - progress)
+            val s = if (!enabled) 1f else (0.985f + 0.015f * progress)
+            scaleX = s
+            scaleY = s
+        }
+    ) {
+        content()
+    }
+}
+
+/**
+ * Keeps the last non-null value alive synchronously so nullable-state dialogs
+ * animate out smoothly without losing their copy mid-transition.
+ */
+@Composable
+fun <T : Any> rememberRetainedValue(value: T?): T? {
+    val holder = remember {
+        object {
+            var last: T? = value
+        }
+    }
+    if (value != null) {
+        holder.last = value
+    }
+    return value ?: holder.last
+}
+
+/**
+ * Unified modal overlay window with edge-to-edge scrim fade and spring/decelerate scale+fade+slide
+ * appear and disappear animations. Renders Liquid Glass frosting when Liquid Glass is active,
+ * and crisp Material 3 Expressive containers otherwise.
+ */
+@Composable
+fun NoviqAnimatedOverlayDialog(
+    visible: Boolean,
+    onDismissRequest: () -> Unit,
+    dismissOnBackPress: Boolean = true,
+    dismissOnClickOutside: Boolean = true,
+    reduceMotion: Boolean = false,
+    content: @Composable (visibleState: MutableTransitionState<Boolean>) -> Unit
+) {
+    val config = LocalLiquidGlassConfig.current
+    val effectiveReduce = reduceMotion || config.motionLevel == MotionLevel.REDUCED
+    val speedMult = config.animationSpeed.durationMultiplier
+
+    val transitionState = remember { MutableTransitionState(false) }
+    LaunchedEffect(visible, effectiveReduce) {
+        transitionState.targetState = visible
+    }
+
+    if (transitionState.currentState || transitionState.targetState) {
+        Dialog(
+            onDismissRequest = onDismissRequest,
+            properties = DialogProperties(
+                usePlatformDefaultWidth = false,
+                decorFitsSystemWindows = false,
+                dismissOnBackPress = dismissOnBackPress,
+                dismissOnClickOutside = dismissOnClickOutside
+            )
+        ) {
+            val scrimFadeIn = if (effectiveReduce) 0 else (200 * speedMult).toInt().coerceIn(90, 320)
+            val scrimFadeOut = if (effectiveReduce) 0 else (180 * speedMult).toInt().coerceIn(80, 280)
+            val dismissInteraction = remember { MutableInteractionSource() }
+
+            Box(
+                modifier = Modifier.fillMaxSize(),
+                contentAlignment = Alignment.Center
             ) {
-                Surface(
-                    shape = CircleShape,
-                    color = MaterialTheme.colorScheme.surface.copy(alpha = 0.92f),
-                    shadowElevation = 0.dp,
-                    border = BorderStroke(0.75.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)),
-                    modifier = Modifier.size(20.dp)
+                AnimatedVisibility(
+                    visibleState = transitionState,
+                    enter = fadeIn(tween(scrimFadeIn, easing = ExpressiveMotion.EmphasizedDecelerate)),
+                    exit = fadeOut(tween(scrimFadeOut, easing = ExpressiveMotion.EmphasizedAccelerate)),
+                    modifier = Modifier.fillMaxSize()
                 ) {
-                    Box(contentAlignment = Alignment.Center) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
-                            contentDescription = "Desliza para ver más opciones",
-                            tint = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.size(14.dp)
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .background(NoviqSheetDefaults.scrimColor())
+                            .clickable(
+                                interactionSource = dismissInteraction,
+                                indication = null,
+                                enabled = dismissOnClickOutside,
+                                onClick = onDismissRequest
+                            )
+                    )
+                }
+
+                content(transitionState)
+            }
+        }
+    }
+}
+
+/**
+ * Adaptive AlertDialog replacement with Liquid Glassmorphism & Material 3 Expressive styling
+ * plus fluid scale+fade+slide appear and disappear animations across all Noviq popups.
+ */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun NoviqAnimatedDialog(
+    visible: Boolean,
+    onDismissRequest: () -> Unit,
+    modifier: Modifier = Modifier,
+    dismissOnBackPress: Boolean = true,
+    dismissOnClickOutside: Boolean = true,
+    reduceMotion: Boolean = false,
+    icon: (@Composable () -> Unit)? = null,
+    title: (@Composable () -> Unit)? = null,
+    text: (@Composable () -> Unit)? = null,
+    confirmButton: @Composable () -> Unit,
+    dismissButton: (@Composable () -> Unit)? = null
+) {
+    val config = LocalLiquidGlassConfig.current
+    val isDark = LocalIsDarkTheme.current
+    val glassEnabled = config.enabled
+    val effectiveReduce = reduceMotion || config.motionLevel == MotionLevel.REDUCED
+    val speedMult = config.animationSpeed.durationMultiplier
+
+    NoviqAnimatedOverlayDialog(
+        visible = visible,
+        onDismissRequest = onDismissRequest,
+        dismissOnBackPress = dismissOnBackPress,
+        dismissOnClickOutside = dismissOnClickOutside,
+        reduceMotion = effectiveReduce
+    ) { transitionState ->
+        val enterDur = if (effectiveReduce) 0 else (260 * speedMult).toInt().coerceIn(120, 420)
+        val exitDur = if (effectiveReduce) 0 else (185 * speedMult).toInt().coerceIn(90, 300)
+
+        val enterAnim = if (effectiveReduce) {
+            fadeIn(tween(0))
+        } else {
+            fadeIn(tween(enterDur, easing = ExpressiveMotion.EmphasizedDecelerate)) +
+                scaleIn(
+                    initialScale = 0.90f,
+                    animationSpec = spring(
+                        dampingRatio = 0.80f,
+                        stiffness = 380f / speedMult.coerceAtLeast(0.65f)
+                    )
+                ) +
+                slideInVertically(
+                    initialOffsetY = { (it / 14).coerceAtMost(48) },
+                    animationSpec = tween(enterDur, easing = ExpressiveMotion.EmphasizedDecelerate)
+                )
+        }
+        val exitAnim = if (effectiveReduce) {
+            fadeOut(tween(0))
+        } else {
+            fadeOut(tween(exitDur, easing = ExpressiveMotion.EmphasizedAccelerate)) +
+                scaleOut(
+                    targetScale = 0.92f,
+                    animationSpec = tween(exitDur, easing = ExpressiveMotion.EmphasizedAccelerate)
+                ) +
+                slideOutVertically(
+                    targetOffsetY = { (it / 16).coerceAtMost(40) },
+                    animationSpec = tween(exitDur, easing = ExpressiveMotion.EmphasizedAccelerate)
+                )
+        }
+
+        val dialogShape = RoundedCornerShape(30.dp)
+        val cardColor = when {
+            glassEnabled && isDark -> Color(0xFF0A1833).copy(alpha = 0.90f)
+            glassEnabled -> Color(0xFFF5F9FF).copy(alpha = 0.95f)
+            else -> MaterialTheme.colorScheme.surfaceContainerHigh
+        }
+        val primaryContentColor = when {
+            glassEnabled && isDark -> Color.White
+            glassEnabled -> Color(0xFF0A162E)
+            else -> MaterialTheme.colorScheme.onSurface
+        }
+        val secondaryContentColor = when {
+            glassEnabled && isDark -> Color(0xFFD6E6FF)
+            glassEnabled -> Color(0xFF28426B)
+            else -> MaterialTheme.colorScheme.onSurfaceVariant
+        }
+        val cardBorder = if (glassEnabled) {
+            BorderStroke(
+                width = 1.2.dp,
+                brush = Brush.linearGradient(
+                    colors = if (isDark) {
+                        listOf(
+                            Color.White.copy(alpha = 0.36f),
+                            Color(0xFF7DD3FC).copy(alpha = 0.24f),
+                            Color.White.copy(alpha = 0.10f)
                         )
+                    } else {
+                        listOf(
+                            Color.White.copy(alpha = 0.98f),
+                            Color(0xFF93C5FD).copy(alpha = 0.48f),
+                            Color.White.copy(alpha = 0.72f)
+                        )
+                    }
+                )
+            )
+        } else {
+            BorderStroke(
+                width = 1.dp,
+                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = if (isDark) 0.38f else 0.50f)
+            )
+        }
+        val topRimHighlight = if (glassEnabled) {
+            if (isDark) Color.White.copy(alpha = 0.22f) else Color.White.copy(alpha = 0.88f)
+        } else {
+            if (isDark) Color.White.copy(alpha = 0.08f) else Color.White.copy(alpha = 0.55f)
+        }
+
+        AnimatedVisibility(
+            visibleState = transitionState,
+            enter = enterAnim,
+            exit = exitAnim,
+            modifier = Modifier
+                .statusBarsPadding()
+                .navigationBarsPadding()
+                .imePadding()
+                .padding(horizontal = 24.dp, vertical = 20.dp)
+        ) {
+            val stopClickBubble = remember { MutableInteractionSource() }
+            Surface(
+                shape = dialogShape,
+                color = cardColor,
+                contentColor = primaryContentColor,
+                tonalElevation = 0.dp,
+                shadowElevation = 0.dp,
+                border = cardBorder,
+                modifier = modifier
+                    .widthIn(min = 280.dp, max = 420.dp)
+                    .fillMaxWidth()
+                    .clip(dialogShape)
+                    .clickable(
+                        interactionSource = stopClickBubble,
+                        indication = null,
+                        onClick = {}
+                    )
+            ) {
+                Box(
+                    modifier = Modifier
+                        .then(
+                            if (glassEnabled) {
+                                Modifier.background(
+                                    Brush.verticalGradient(
+                                        colors = if (isDark) {
+                                            listOf(
+                                                Color(0xFF1E56B5).copy(alpha = 0.22f),
+                                                Color(0xFF0A1833).copy(alpha = 0.04f),
+                                                Color(0xFF071329).copy(alpha = 0.14f)
+                                            )
+                                        } else {
+                                            listOf(
+                                                Color.White.copy(alpha = 0.55f),
+                                                Color(0xFFE0F2FE).copy(alpha = 0.22f),
+                                                Color.White.copy(alpha = 0.36f)
+                                            )
+                                        }
+                                    )
+                                )
+                            } else {
+                                Modifier
+                            }
+                        )
+                        .drawBehind {
+                            val inset = size.width * 0.10f
+                            if (size.width > inset * 2f) {
+                                drawLine(
+                                    brush = Brush.horizontalGradient(
+                                        colors = listOf(Color.Transparent, topRimHighlight, Color.Transparent),
+                                        startX = inset,
+                                        endX = size.width - inset
+                                    ),
+                                    start = Offset(inset, 1.2.dp.toPx()),
+                                    end = Offset(size.width - inset, 1.2.dp.toPx()),
+                                    strokeWidth = 1.2.dp.toPx(),
+                                    cap = StrokeCap.Round
+                                )
+                            }
+                        }
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(24.dp),
+                        verticalArrangement = Arrangement.spacedBy(14.dp)
+                    ) {
+                        if (icon != null) {
+                            Box(
+                                modifier = Modifier.fillMaxWidth(),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                CompositionLocalProvider(
+                                    LocalContentColor provides if (glassEnabled && isDark) {
+                                        Color(0xFF93E5FF)
+                                    } else {
+                                        MaterialTheme.colorScheme.primary
+                                    }
+                                ) {
+                                    icon()
+                                }
+                            }
+                        }
+
+                        if (title != null) {
+                            Box(
+                                modifier = Modifier.fillMaxWidth(),
+                                contentAlignment = if (icon != null) Alignment.Center else Alignment.CenterStart
+                            ) {
+                                CompositionLocalProvider(LocalContentColor provides primaryContentColor) {
+                                    ProvideTextStyle(
+                                        value = MaterialTheme.typography.headlineSmall.copy(
+                                            fontWeight = FontWeight.Bold,
+                                            color = primaryContentColor,
+                                            textAlign = if (icon != null) TextAlign.Center else TextAlign.Start
+                                        ),
+                                        content = title
+                                    )
+                                }
+                            }
+                        }
+
+                        if (text != null) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .weight(1f, fill = false)
+                            ) {
+                                CompositionLocalProvider(LocalContentColor provides secondaryContentColor) {
+                                    ProvideTextStyle(
+                                        value = MaterialTheme.typography.bodyMedium.copy(
+                                            color = secondaryContentColor
+                                        ),
+                                        content = text
+                                    )
+                                }
+                            }
+                        }
+
+                        Spacer(modifier = Modifier.height(2.dp))
+
+                        Box(
+                            modifier = Modifier.fillMaxWidth(),
+                            contentAlignment = Alignment.CenterEnd
+                        ) {
+                            FlowRow(
+                                horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                dismissButton?.invoke()
+                                confirmButton()
+                            }
+                        }
                     }
                 }
             }
         }
     }
 }
+
+/**
+ * Single text line/heading styled with the subtle synced-lyrics-inspired arrival motion.
+ * Remains fully composed on frame 0 so TalkBack and tests always see the complete text.
+ */
+@Composable
+fun LyricRevealText(
+    text: String,
+    style: TextStyle = MaterialTheme.typography.bodyMedium,
+    color: Color = MaterialTheme.colorScheme.onSurface,
+    fontWeight: FontWeight? = null,
+    textAlign: TextAlign? = null,
+    maxLines: Int = Int.MAX_VALUE,
+    overflow: TextOverflow = TextOverflow.Clip,
+    delayMillis: Int = 0,
+    modifier: Modifier = Modifier
+) {
+    LyricRevealBlock(
+        key = text,
+        delayMillis = delayMillis,
+        durationMillis = 460,
+        risePx = 14f,
+        modifier = modifier
+    ) {
+        Text(
+            text = text,
+            style = style,
+            color = color,
+            fontWeight = fontWeight,
+            textAlign = textAlign,
+            maxLines = maxLines,
+            softWrap = true,
+            overflow = overflow
+        )
+    }
+}
+

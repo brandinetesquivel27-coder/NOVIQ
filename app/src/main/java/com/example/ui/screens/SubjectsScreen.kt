@@ -17,6 +17,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.MenuBook
+import androidx.compose.material.icons.rounded.Biotech
 import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.Calculate
 import androidx.compose.material.icons.rounded.Draw
@@ -230,7 +231,8 @@ private fun SubjectDetailCard(
 
 private fun iconForSubject(subject: SubjectArea): ImageVector = when (subject) {
     SubjectArea.MATEMATICA -> Icons.Rounded.Calculate
-    SubjectArea.CIENCIA_TECNOLOGIA -> Icons.Rounded.Science
+    SubjectArea.BIOLOGIA -> Icons.Rounded.Biotech
+    SubjectArea.QUIMICA -> Icons.Rounded.Science
     SubjectArea.FISICA -> Icons.Rounded.Bolt
     SubjectArea.COMUNICACION -> Icons.AutoMirrored.Rounded.MenuBook
 }
