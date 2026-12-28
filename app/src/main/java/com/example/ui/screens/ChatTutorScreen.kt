@@ -1078,6 +1078,7 @@ private fun ChatTutorModalsStage(
                 }
                 args.onCreateDiagramFromChat("Esquema educativo claro sobre: $seed")
             },
+            onSelectAdaptiveLearning = { args.viewModel.selectPedagogicalMode(PedagogicalMode.ADAPTIVE_LEARNING) },
             onSelectGuidedLearning = { args.viewModel.selectPedagogicalMode(PedagogicalMode.GUIDED_LEARNING) },
             onToggleDeepReasoning = { args.viewModel.toggleDeepReasoning() },
             onOpenReinforcement = args.onOpenReinforcement,
@@ -2498,7 +2499,9 @@ private fun resolveChatDocumentDisplayName(context: Context, uri: Uri): String {
 private fun readChatDocumentSnippet(context: Context, uri: Uri): String {
     return runCatching {
         context.contentResolver.openInputStream(uri)?.use { stream ->
-            val bytes = stream.readNBytes(2048)
+            val buffer = ByteArray(2048)
+            val bytesRead = stream.read(buffer)
+            val bytes = if (bytesRead > 0) buffer.copyOf(bytesRead) else ByteArray(0)
             val decoded = String(bytes, Charsets.UTF_8)
             val printable = decoded.count { it.isLetterOrDigit() || it.isWhitespace() || it in ".,;:+-=()/*" }
             if (decoded.isNotEmpty() && printable.toFloat() / decoded.length.toFloat() > 0.72f) {

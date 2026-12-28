@@ -681,12 +681,14 @@ internal fun ChatTutorQuickAccessBar(
                         .testTag("open_student_tools_page_chip")
                 )
                 listOf(
+                    PedagogicalMode.ADAPTIVE_LEARNING,
                     PedagogicalMode.STEP_BY_STEP,
                     PedagogicalMode.GUIDED_LEARNING,
                     PedagogicalMode.HINT,
                     PedagogicalMode.REASONING_CHECK
                 ).forEach { mode ->
                     val icon = when (mode) {
+                        PedagogicalMode.ADAPTIVE_LEARNING -> Icons.Rounded.AutoAwesome
                         PedagogicalMode.STEP_BY_STEP -> Icons.Rounded.School
                         PedagogicalMode.GUIDED_LEARNING -> Icons.AutoMirrored.Rounded.MenuBook
                         PedagogicalMode.HINT -> Icons.Rounded.Lightbulb
@@ -1226,6 +1228,7 @@ internal fun ChatTutorMediaToolsSheet(
     onOpenScreenShare: () -> Unit,
     onOpenSubjectBoard: () -> Unit,
     onCreateDiagram: () -> Unit,
+    onSelectAdaptiveLearning: () -> Unit,
     onSelectGuidedLearning: () -> Unit,
     onToggleDeepReasoning: () -> Unit,
     onOpenReinforcement: () -> Unit,
@@ -1301,6 +1304,17 @@ internal fun ChatTutorMediaToolsSheet(
                 color = tileBg,
                 border = tileBorder
             ) { haptics.tap(); onDismiss(); onCreateDiagram() }
+
+            val adaptiveSelected = selectedMode == PedagogicalMode.ADAPTIVE_LEARNING
+            MediaToolRow(
+                icon = Icons.Rounded.AutoAwesome,
+                title = "Aprendizaje adaptable",
+                subtitle = "Se ajusta a tu ritmo, estilo personal y si comprendes el tema",
+                color = NoviqSheetDefaults.tileColor(selected = adaptiveSelected),
+                border = NoviqSheetDefaults.tileBorder(selected = adaptiveSelected),
+                contentColor = if (adaptiveSelected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface,
+                testTag = "sheet_adaptive_learning_button"
+            ) { haptics.tap(); onSelectAdaptiveLearning(); onDismiss() }
 
             val guidedSelected = selectedMode == PedagogicalMode.GUIDED_LEARNING
             MediaToolRow(

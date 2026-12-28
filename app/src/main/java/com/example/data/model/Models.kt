@@ -220,6 +220,10 @@ enum class PedagogicalMode(
         label = "Aprendizaje guiado",
         instructionHint = "Descompón el tema en etapas socráticas cortas, confirma qué comprende el estudiante en cada paso y adapta tus pistas antes de avanzar."
     ),
+    ADAPTIVE_LEARNING(
+        label = "Aprendizaje adaptable",
+        instructionHint = "Ajusta continuamente tu ritmo, tono y personalidad docente al estilo y comprensión del estudiante: si notas duda o que no comprende, baja el ritmo con ejemplos cotidianos y micro-pasos; si avanza con soltura, profundiza y plantea un reto acorde."
+    ),
     VOICE_TURN(
         label = "Voz en vivo",
         instructionHint = "Responde como en una llamada de estudio natural en español claro, en 2 a 4 oraciones breves y sin formato markdown complejo ni símbolos difíciles de pronunciar."

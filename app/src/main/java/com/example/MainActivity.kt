@@ -359,7 +359,7 @@ private fun NoviqRootApp() {
                 .putString("name", resolvedAccount.displayName)
                 .putString("email", resolvedAccount.email)
                 .putString("photo", resolvedAccount.photoUrl)
-                .commit()
+                .apply()
             isGuestMode = false
             pendingQuickEntry = null
             showOnboardingGuide = !preferences.onboardingCompleted
@@ -547,7 +547,7 @@ private fun NoviqRootApp() {
                                         .putString("name", account.displayName)
                                         .putString("email", account.email)
                                         .putString("photo", account.photoUrl)
-                                        .commit()
+                                        .apply()
                                     isGuestMode = false
                                     pendingQuickEntry = null
                                     hasEnteredStudySpace = true
@@ -647,7 +647,7 @@ private fun NoviqRootApp() {
                                 },
                                 onSignedOut = {
                                     localGoogleAccount = null
-                                    context.getSharedPreferences("noviq_auth_state", Context.MODE_PRIVATE).edit().clear().commit()
+                                    context.getSharedPreferences("noviq_auth_state", Context.MODE_PRIVATE).edit().clear().apply()
                                     isGuestMode = false
                                     pendingQuickEntry = null
                                     showOnboardingGuide = false
@@ -692,7 +692,7 @@ private fun NoviqRootApp() {
                                     onConsumeQuickEntry = { pendingQuickEntry = null },
                                     onSignedOut = {
                                         localGoogleAccount = null
-                                        context.getSharedPreferences("noviq_auth_state", Context.MODE_PRIVATE).edit().clear().commit()
+                                        context.getSharedPreferences("noviq_auth_state", Context.MODE_PRIVATE).edit().clear().apply()
                                         isGuestMode = false
                                         pendingQuickEntry = null
                                         showOnboardingGuide = false

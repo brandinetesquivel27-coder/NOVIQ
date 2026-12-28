@@ -246,17 +246,22 @@ class ExampleRobolectricTest {
     }
 
     @Test
-    fun `launcher icon manager maps all 13 icon styles to distinct activity aliases`() {
+    fun `launcher icon manager maps all 16 icon styles to distinct activity aliases`() {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val classes = IconMonochromeStyle.entries.map { style ->
             LauncherIconManager.componentNameFor(context, style).className
         }.toSet()
-        assertEquals(13, classes.size)
+        assertEquals(16, classes.size)
+        assertEquals(IconMonochromeStyle.AUTOMATICO, AppPreferences().iconStyle)
+        assertEquals(IconMonochromeStyle.AUTOMATICO, IconMonochromeStyle.fromRaw(null))
+        assertTrue(classes.contains("com.example.LauncherAutomatico"))
         assertTrue(classes.contains("com.example.Launcher3D"))
         assertTrue(classes.contains("com.example.LauncherCenitDark"))
         assertTrue(classes.contains("com.example.LauncherCristal"))
         assertTrue(classes.contains("com.example.LauncherSimple"))
         assertTrue(classes.contains("com.example.LauncherLiquidGlass"))
+        assertTrue(classes.contains("com.example.LauncherNegroPuro"))
+        assertTrue(classes.contains("com.example.LauncherBlancoPuro"))
     }
 
     @Test
@@ -284,8 +289,9 @@ class ExampleRobolectricTest {
     }
 
     @Test
-    fun `voice audio wave visualizer, guided learning, live voices, and weekly summary work cleanly`() {
+    fun `voice audio wave visualizer, guided and adaptive learning, live voices, and weekly summary work cleanly`() {
         assertEquals("Aprendizaje guiado", PedagogicalMode.GUIDED_LEARNING.label)
+        assertEquals("Aprendizaje adaptable", PedagogicalMode.ADAPTIVE_LEARNING.label)
         assertEquals(5, GeminiLiveVoice.entries.size)
         val summary = StudyNotificationManager.buildWeeklySummaryBody(
             summary = null,

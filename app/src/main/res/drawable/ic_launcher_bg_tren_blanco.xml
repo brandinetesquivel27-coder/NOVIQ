@@ -1,10 +1,23 @@
 <?xml version="1.0" encoding="utf-8"?>
-<shape xmlns:android="http://schemas.android.com/apk/res/android"
-    android:shape="rectangle">
-    <gradient
-        android:angle="90"
-        android:startColor="#FFF8FAFC"
-        android:centerColor="#FFE2E8F0"
-        android:endColor="#FFF8FAFC"
-        android:type="linear" />
-</shape>
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+    <item>
+        <shape android:shape="rectangle">
+            <gradient
+                android:angle="90"
+                android:startColor="#FFF8FAFC"
+                android:centerColor="#FFCBD5E1"
+                android:endColor="#FFF1F5F9"
+                android:type="linear" />
+        </shape>
+    </item>
+    <item android:top="24dp" android:bottom="82dp">
+        <shape android:shape="rectangle">
+            <solid android:color="#662563EB" />
+        </shape>
+    </item>
+    <item android:top="82dp" android:bottom="24dp">
+        <shape android:shape="rectangle">
+            <solid android:color="#662563EB" />
+        </shape>
+    </item>
+</layer-list>

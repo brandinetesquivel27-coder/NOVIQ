@@ -61,6 +61,19 @@
         </activity>
 
         <activity-alias
+            android:name=".LauncherAutomatico"
+            android:enabled="true"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher_automatico"
+            android:roundIcon="@mipmap/ic_launcher_automatico"
+            android:targetActivity=".MainActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+
+        <activity-alias
             android:name=".Launcher3D"
             android:enabled="false"
             android:exported="true"
@@ -75,7 +88,7 @@
 
         <activity-alias
             android:name=".LauncherCristal"
-            android:enabled="true"
+            android:enabled="false"
             android:exported="true"
             android:icon="@mipmap/ic_launcher_cristal"
             android:roundIcon="@mipmap/ic_launcher_cristal"
@@ -222,6 +235,32 @@
             android:exported="true"
             android:icon="@mipmap/ic_launcher_simple"
             android:roundIcon="@mipmap/ic_launcher_simple"
+            android:targetActivity=".MainActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+
+        <activity-alias
+            android:name=".LauncherNegroPuro"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher_negro_puro"
+            android:roundIcon="@mipmap/ic_launcher_negro_puro"
+            android:targetActivity=".MainActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+
+        <activity-alias
+            android:name=".LauncherBlancoPuro"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher_blanco_puro"
+            android:roundIcon="@mipmap/ic_launcher_blanco_puro"
             android:targetActivity=".MainActivity">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />

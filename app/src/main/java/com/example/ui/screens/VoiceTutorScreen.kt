@@ -223,8 +223,9 @@ fun VoiceTutorScreen(
         controller
     }
 
-    val geminiLiveEngine = remember(viewModel, voiceController) {
+    val geminiLiveEngine = remember(context, viewModel, voiceController) {
         GeminiLiveVoiceEngine(
+            context = context,
             onStateChanged = { liveState, badge ->
                 viewModel.onLiveStateChanged(liveState, badge)
             },
@@ -1632,7 +1633,9 @@ private fun resolveDocumentDisplayName(context: Context, uri: Uri): String {
 private fun readReadableTextSnippet(context: Context, uri: Uri): String {
     return runCatching {
         context.contentResolver.openInputStream(uri)?.use { stream ->
-            val bytes = stream.readNBytes(2048)
+            val buffer = ByteArray(2048)
+            val bytesRead = stream.read(buffer)
+            val bytes = if (bytesRead > 0) buffer.copyOf(bytesRead) else ByteArray(0)
             val decoded = String(bytes, Charsets.UTF_8)
             val printable = decoded.count { it.isLetterOrDigit() || it.isWhitespace() || it in ".,;:+-=()/*" }
             if (decoded.isNotEmpty() && printable.toFloat() / decoded.length.toFloat() > 0.72f) {

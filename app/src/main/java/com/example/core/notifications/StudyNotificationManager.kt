@@ -79,7 +79,14 @@ object StudyNotificationManager {
         totalSessions: Int = 0,
         totalMessages: Long = 0L
     ): Boolean {
-        if (!hasNotificationPermission(context)) return false
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            ContextCompat.checkSelfPermission(
+                context,
+                Manifest.permission.POST_NOTIFICATIONS
+            ) != PackageManager.PERMISSION_GRANTED
+        ) {
+            return false
+        }
         ensureChannel(context)
 
         val body = buildWeeklySummaryBody(summary, totalSessions, totalMessages)
@@ -103,10 +110,12 @@ object StudyNotificationManager {
             .setAutoCancel(true)
             .build()
 
-        return runCatching {
+        return try {
             NotificationManagerCompat.from(context).notify(NOTIFICATION_ID_WEEKLY, notification)
             true
-        }.getOrDefault(false)
+        } catch (_: SecurityException) {
+            false
+        }
     }
 
     fun showStudyTaskReminderNotification(
@@ -115,7 +124,14 @@ object StudyNotificationManager {
         subjectName: String,
         dueLabel: String
     ): Boolean {
-        if (!hasNotificationPermission(context)) return false
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            ContextCompat.checkSelfPermission(
+                context,
+                Manifest.permission.POST_NOTIFICATIONS
+            ) != PackageManager.PERMISSION_GRANTED
+        ) {
+            return false
+        }
         ensureChannel(context)
 
         val cleanTitle = taskTitle.trim().ifBlank { "Pendiente de estudio" }
@@ -141,9 +157,11 @@ object StudyNotificationManager {
             .build()
 
         val notifId = NOTIFICATION_ID_TASK_BASE + (cleanTitle.hashCode() and 0xFF)
-        return runCatching {
+        return try {
             NotificationManagerCompat.from(context).notify(notifId, notification)
             true
-        }.getOrDefault(false)
+        } catch (_: SecurityException) {
+            false
+        }
     }
 }

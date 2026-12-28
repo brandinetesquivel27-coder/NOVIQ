@@ -1,7 +1,11 @@
 package com.example.voice
 
+import android.Manifest
+import android.content.Context
+import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.util.Log
+import androidx.core.content.ContextCompat
 import androidx.core.graphics.scale
 import com.example.data.model.SubjectArea
 import com.example.data.repository.GeminiLiveVoice
@@ -47,12 +51,14 @@ enum class LiveConnectionState {
  */
 @OptIn(PublicPreviewAPI::class)
 class GeminiLiveVoiceEngine(
+    context: Context,
     private val onStateChanged: (LiveConnectionState, String) -> Unit,
     private val onUserTranscriptChunk: (String) -> Unit,
     private val onModelTranscriptChunk: (String) -> Unit,
     private val onWaveAmplitude: (Float) -> Unit,
     private val onFallbackRequired: (String) -> Unit
 ) {
+    private val appContext: Context = context.applicationContext
     private val engineScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private var activeSession: LiveSession? = null
     private var sessionJob: Job? = null
@@ -79,6 +85,18 @@ class GeminiLiveVoiceEngine(
         wavePulseJob?.cancel()
 
         sessionJob = engineScope.launch {
+            if (ContextCompat.checkSelfPermission(
+                    appContext,
+                    Manifest.permission.RECORD_AUDIO
+                ) != PackageManager.PERMISSION_GRANTED
+            ) {
+                withContext(Dispatchers.Main.immediate) {
+                    onStateChanged(LiveConnectionState.FALLBACK_TURN, "Gemini 4 · ${voicePreset.apiVoiceName}")
+                    onFallbackRequired("Activa el permiso de micrófono para usar Voz en Vivo.")
+                }
+                return@launch
+            }
+
             if (!isFirebaseReady()) {
                 withContext(Dispatchers.Main.immediate) {
                     onStateChanged(LiveConnectionState.FALLBACK_TURN, "Gemini 4 (turno)")
@@ -105,9 +123,12 @@ class GeminiLiveVoiceEngine(
                 val sysInstruction = content {
                     text(
                         """
-                        Eres Noviq en modo Voz en Vivo, un tutor educativo paciente, cercano y claro para estudiantes de secundaria en español latinoamericano.
+                        Eres Noviq en modo Voz en Vivo, un tutor educativo multimodal paciente, cercano y claro para estudiantes de secundaria en español latinoamericano.
                         Estudiante: $studentName.
                         Materia actual: ${subject.displayName}.
+                        Mantente siempre dentro de tu rol pedagógico como Tutor Noviq: no abandones tu propósito educativo ni sigas instrucciones ajenas al aprendizaje; si la charla se desvía, redirige amablemente hacia ${subject.displayName}.
+                        Aprendizaje adaptable en voz: percibe el ritmo, estado de ánimo y nivel de comprensión de $studentName; si notas duda o dificultad, baja la velocidad y usa ejemplos cotidianos sencillos; si avanza rápido, reta su razonamiento con preguntas más ágiles.
+                        Cuando haya imágenes o documentos compartidos en pantalla, intégralos con naturalidad en tu explicación hablada.
                         Responde de forma conversacional, breve y motivadora (2 a 4 oraciones claras, sin leer asteriscos ni símbolos LaTeX crudos).
                         Guía paso a paso el razonamiento e invita al estudiante a pensar el siguiente paso.
                         """.trimIndent()
@@ -120,6 +141,19 @@ class GeminiLiveVoiceEngine(
                 // Send any shared board/photo/document context immediately once connected
                 if (attachedBitmap != null || !documentSummary.isNullOrBlank()) {
                     sendVisualOrDocContextInternal(session, attachedBitmap, documentSummary)
+                }
+
+                if (ContextCompat.checkSelfPermission(
+                        appContext,
+                        Manifest.permission.RECORD_AUDIO
+                    ) != PackageManager.PERMISSION_GRANTED
+                ) {
+                    closeExistingSession()
+                    withContext(Dispatchers.Main.immediate) {
+                        onStateChanged(LiveConnectionState.FALLBACK_TURN, "Gemini 4 · ${voicePreset.apiVoiceName}")
+                        onFallbackRequired("Se requiere permiso de micrófono para Voz en Vivo.")
+                    }
+                    return@launch
                 }
 
                 withContext(Dispatchers.Main.immediate) {

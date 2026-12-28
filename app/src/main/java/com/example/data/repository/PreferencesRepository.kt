@@ -305,35 +305,39 @@ enum class BackgroundStyle(val label: String, val description: String) {
 }
 
 /**
- * 13 icon styles for Noviq launcher & badges.
+ * 16 icon styles for Noviq launcher & badges, led by adaptive Automático.
  */
 enum class IconMonochromeStyle(
     val label: String,
     val subtitle: String
 ) {
+    AUTOMATICO("Automático", "Claro de día u oscuro de noche según tu dispositivo"),
     ICON_3D("3D", "Relieve tridimensional profundo"),
-    CRISTAL("Cristal", "Vidrio traslúcido con destello"),
-    LIQUID_GLASS("Liquid glass", "Vidrio líquido fluido M3"),
-    NEON("Neón", "Trazos luminosos de alto brillo"),
-    GRADIENTE_NEGRO("Gradiente de negro", "Degradado carbón a obsidiana"),
-    GRADIENTE_LUZ("Gradiente de luz", "Luminancia suave perlada"),
-    TREN_NEGRO("Tren negro", "Contraste negro en riel urbano"),
-    TREN_BLANCO("Tren blanco", "Riel blanco minimalista"),
-    CENIT_BLANCO("Cenit Blanco", "Blanco puro con acento zen"),
-    PERLA_AURORA("Perla Aurora", "Perla iridiscente con halo aurora"),
-    ESTATICO("Estático", "Símbolo sólido de alto contraste"),
-    CENIT_DARK("Cenit Dark", "Oscuro profundo de alta precisión"),
-    SIMPLE("Simple", "Base minimal con sombreado 3D sutil");
+    CRISTAL("Cristal", "Prisma zafiro traslúcido facetado"),
+    LIQUID_GLASS("Liquid glass", "Glassmorphism fluido con refracción"),
+    NEON("Neón", "Brillo eléctrico cian y magenta"),
+    GRADIENTE_NEGRO("Gradiente de negro", "Obsidiana cálida a bronce metálico"),
+    GRADIENTE_LUZ("Gradiente de luz", "Aurora pastel crema y rosa dorado"),
+    TREN_NEGRO("Tren negro", "Riel grafito con banda ámbar"),
+    TREN_BLANCO("Tren blanco", "Riel platino con trazo azul"),
+    CENIT_BLANCO("Cenit Blanco", "Marfil zen con acento esmeralda"),
+    PERLA_AURORA("Perla Aurora", "Perla iridiscente con halo violeta"),
+    ESTATICO("Estático", "Verde petróleo sólido de alto contraste"),
+    CENIT_DARK("Cenit Dark", "Índigo nocturno de alta precisión"),
+    SIMPLE("Simple", "Titanio neutro con sombreado 3D sutil"),
+    NEGRO_PURO("Negro puro", "Fondo negro absoluto con emblema blanco"),
+    BLANCO_PURO("Blanco puro", "Fondo blanco absoluto con emblema negro");
 
     companion object {
         fun fromRaw(raw: String?): IconMonochromeStyle = when (raw) {
+            "AUTO", "AUTOMATIC", "AUTO_LIGHT_DARK" -> AUTOMATICO
             "BLACK", "OSCURO", "AZUL_NOCHE", "CHARCOAL", "ROYAL_INDIGO" -> CENIT_DARK
             "WHITE", "CLARO" -> CENIT_BLANCO
             "AUTO_CONTRAST", "CRYSTAL_GLASS" -> CRISTAL
             "NEON_NQ", "GRADIENTE" -> NEON
             "DEGRADADO", "EMERALD_STEM" -> GRADIENTE_LUZ
             "ELEGANTE" -> PERLA_AURORA
-            else -> entries.firstOrNull { it.name == raw } ?: CRISTAL
+            else -> entries.firstOrNull { it.name == raw } ?: AUTOMATICO
         }
     }
 }
@@ -466,7 +470,7 @@ data class AppPreferences(
     val themeMode: ThemeMode = ThemeMode.SYSTEM,
     val useDynamicColor: Boolean = true,
     val visualVariant: VisualVariant = VisualVariant.SERENE_SKY,
-    val iconStyle: IconMonochromeStyle = IconMonochromeStyle.CRISTAL,
+    val iconStyle: IconMonochromeStyle = IconMonochromeStyle.AUTOMATICO,
     val backgroundStyle: BackgroundStyle = BackgroundStyle.NOVIQ_NATIVE,
     val wallpaperPreset: WallpaperPreset = WallpaperPreset.NOVIQ_NEON_ORBIT,
     val glassmorphismPreset: GlassmorphismPreset = GlassmorphismPreset.GLASS_NOCHE,

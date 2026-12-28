@@ -17,6 +17,7 @@ object LauncherIconManager {
     private const val SEASONAL_EVENT_ALIAS = "com.example.LauncherEventoFestivo"
 
     private val aliasSuffixByStyle: Map<IconMonochromeStyle, String> = mapOf(
+        IconMonochromeStyle.AUTOMATICO to "com.example.LauncherAutomatico",
         IconMonochromeStyle.ICON_3D to "com.example.Launcher3D",
         IconMonochromeStyle.CRISTAL to "com.example.LauncherCristal",
         IconMonochromeStyle.LIQUID_GLASS to "com.example.LauncherLiquidGlass",
@@ -29,14 +30,16 @@ object LauncherIconManager {
         IconMonochromeStyle.PERLA_AURORA to "com.example.LauncherPerlaAurora",
         IconMonochromeStyle.ESTATICO to "com.example.LauncherEstatico",
         IconMonochromeStyle.CENIT_DARK to "com.example.LauncherCenitDark",
-        IconMonochromeStyle.SIMPLE to "com.example.LauncherSimple"
+        IconMonochromeStyle.SIMPLE to "com.example.LauncherSimple",
+        IconMonochromeStyle.NEGRO_PURO to "com.example.LauncherNegroPuro",
+        IconMonochromeStyle.BLANCO_PURO to "com.example.LauncherBlancoPuro"
     )
 
     private val allManagedAliases: List<String> =
         aliasSuffixByStyle.values.toList() + SEASONAL_EVENT_ALIAS
 
     fun componentNameFor(context: Context, style: IconMonochromeStyle): ComponentName {
-        val cls = aliasSuffixByStyle[style] ?: "com.example.LauncherCristal"
+        val cls = aliasSuffixByStyle[style] ?: "com.example.LauncherAutomatico"
         return ComponentName(context.packageName, cls)
     }
 
@@ -48,7 +51,7 @@ object LauncherIconManager {
         if (activeEvent != null) {
             return applyAlias(context, activeEvent.launcherAliasClass)
         }
-        val targetClass = aliasSuffixByStyle[style] ?: "com.example.LauncherCristal"
+        val targetClass = aliasSuffixByStyle[style] ?: "com.example.LauncherAutomatico"
         return applyAlias(context, targetClass)
     }
 
@@ -59,7 +62,7 @@ object LauncherIconManager {
     ): Boolean {
         val targetClass = activeEvent?.launcherAliasClass
             ?: aliasSuffixByStyle[userSavedStyle]
-            ?: "com.example.LauncherCristal"
+            ?: "com.example.LauncherAutomatico"
         return applyAlias(context, targetClass)
     }
 
