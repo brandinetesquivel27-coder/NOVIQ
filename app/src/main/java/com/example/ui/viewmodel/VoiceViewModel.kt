@@ -51,7 +51,7 @@ class VoiceViewModel(
     private val _liveConnectionState = MutableStateFlow(LiveConnectionState.DISCONNECTED)
     val liveConnectionState: StateFlow<LiveConnectionState> = _liveConnectionState.asStateFlow()
 
-    private val _liveEngineBadge = MutableStateFlow("Gemini Live 4")
+    private val _liveEngineBadge = MutableStateFlow("Gemini Live 1")
     val liveEngineBadge: StateFlow<String> = _liveEngineBadge.asStateFlow()
 
     private val _selectedSubject = MutableStateFlow(SubjectArea.FISICA)

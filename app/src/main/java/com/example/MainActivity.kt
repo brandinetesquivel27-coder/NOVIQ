@@ -1066,6 +1066,7 @@ private fun AuthenticatedNoviqShell(
 
     val drawerState = rememberDrawerState(initialValue = DrawerValue.Closed)
     val drawerScope = rememberCoroutineScope()
+    var showHistoryDrawer by remember { mutableStateOf(false) }
 
     if (drawerState.isOpen) {
         BackHandler {
@@ -1196,6 +1197,7 @@ private fun AuthenticatedNoviqShell(
                     libraryCount = (libraryState as? UiState.Success)?.data?.size ?: 0,
                     savedImagesCount = savedImages.size,
                     onOpenDrawer = { drawerScope.launch { drawerState.open() } },
+                    onOpenHistory = { showHistoryDrawer = true },
                     onSelectTab = { selectedTab = it },
                     onSelectHubSection = { selectedHubSection = it },
                     onSignedOut = onSignedOut,
@@ -1211,6 +1213,27 @@ private fun AuthenticatedNoviqShell(
                         selectedTab = NoviqDestination.VOICE
                     },
                     modifier = Modifier.align(Alignment.BottomCenter)
+                )
+
+                com.example.ui.components.ChatHistoryRightDrawer(
+                    visible = showHistoryDrawer,
+                    sessionsState = sessionsState,
+                    activeSessionId = activeSessionId,
+                    reduceMotion = preferences.reduceMotion,
+                    onSelectSession = { session ->
+                        tutorViewModel.selectSession(session)
+                        selectedTab = NoviqDestination.TUTOR
+                        showHistoryDrawer = false
+                    },
+                    onDeleteSession = { id ->
+                        tutorViewModel.deleteSession(id)
+                    },
+                    onNewChat = {
+                        tutorViewModel.startNewSession()
+                        selectedTab = NoviqDestination.TUTOR
+                        showHistoryDrawer = false
+                    },
+                    onDismiss = { showHistoryDrawer = false }
                 )
             }
         }
@@ -1248,6 +1271,7 @@ private fun DestinationContent(
     libraryCount: Int,
     savedImagesCount: Int,
     onOpenDrawer: () -> Unit,
+    onOpenHistory: () -> Unit,
     onSelectTab: (NoviqDestination) -> Unit,
     onSelectHubSection: (StudyHubSection) -> Unit,
     onSignedOut: () -> Unit,
@@ -1275,6 +1299,8 @@ private fun DestinationContent(
                 voiceProfile = preferences.voiceProfile,
                 voiceSpeechRate = preferences.voiceSpeechRate,
                 voiceName = preferences.voiceName,
+                liveVoicePreset = preferences.liveVoicePreset,
+                liveVoiceSpeechRate = preferences.liveVoiceSpeechRate,
                 reduceMotion = preferences.reduceMotion,
                 assistantEngineMode = preferences.assistantEngineMode,
                 responseRippleSoundEnabled = preferences.responseRippleSoundEnabled,
@@ -1282,6 +1308,7 @@ private fun DestinationContent(
                 studentPhotoUrl = userPhotoUrl,
                 studentGradeLevel = preferences.studentGrade,
                 onOpenDrawer = onOpenDrawer,
+                onOpenHistory = onOpenHistory,
                 onOpenVoiceMode = { onSelectTab(NoviqDestination.VOICE) },
                 onCreateDiagramFromChat = { topicPrompt ->
                     imagesViewModel.generateFromChatTopic(

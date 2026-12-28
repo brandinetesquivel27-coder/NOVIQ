@@ -198,6 +198,7 @@ import com.example.data.model.SubjectArea
 import com.example.data.model.UiState
 import com.example.data.remote.DynamicWelcomeContent
 import com.example.data.repository.AssistantEngineMode
+import com.example.data.repository.GeminiLiveVoice
 import com.example.data.repository.IconMonochromeStyle
 import com.example.data.repository.MotionLevel
 import com.example.data.repository.VisualVariant
@@ -228,6 +229,7 @@ import com.example.ui.components.rememberRetainedValue
 import com.example.ui.theme.LocalIsDarkTheme
 import com.example.ui.theme.LocalLiquidGlassConfig
 import com.example.ui.viewmodel.TutorViewModel
+import com.example.voice.GeminiTtsEngine
 import com.example.voice.HeyNoviqWakeState
 import java.io.File
 import java.util.Locale
@@ -240,6 +242,8 @@ private class ChatTutorScreenArgs(
     val voiceProfile: VoiceProfile,
     val voiceSpeechRate: Float,
     val voiceName: String,
+    val liveVoicePreset: GeminiLiveVoice,
+    val liveVoiceSpeechRate: Float,
     val reduceMotion: Boolean,
     val assistantEngineMode: AssistantEngineMode,
     val responseRippleSoundEnabled: Boolean,
@@ -247,6 +251,7 @@ private class ChatTutorScreenArgs(
     val studentPhotoUrl: String?,
     val studentGradeLevel: String,
     val onOpenDrawer: () -> Unit,
+    val onOpenHistory: () -> Unit,
     val onOpenVoiceMode: () -> Unit,
     val onCreateDiagramFromChat: (String) -> Unit,
     val onOpenReinforcement: () -> Unit,
@@ -300,6 +305,8 @@ fun ChatTutorScreen(
     voiceProfile: VoiceProfile,
     voiceSpeechRate: Float,
     voiceName: String = "",
+    liveVoicePreset: GeminiLiveVoice = GeminiLiveVoice.KORE,
+    liveVoiceSpeechRate: Float = 1.0f,
     reduceMotion: Boolean,
     assistantEngineMode: AssistantEngineMode = AssistantEngineMode.FAST_LITE,
     responseRippleSoundEnabled: Boolean = false,
@@ -307,6 +314,7 @@ fun ChatTutorScreen(
     studentPhotoUrl: String? = null,
     studentGradeLevel: String = "3° Secundaria",
     onOpenDrawer: () -> Unit,
+    onOpenHistory: () -> Unit = {},
     onOpenVoiceMode: () -> Unit,
     onCreateDiagramFromChat: (String) -> Unit = {},
     onOpenReinforcement: () -> Unit = {},
@@ -323,6 +331,8 @@ fun ChatTutorScreen(
         voiceProfile = voiceProfile,
         voiceSpeechRate = voiceSpeechRate,
         voiceName = voiceName,
+        liveVoicePreset = liveVoicePreset,
+        liveVoiceSpeechRate = liveVoiceSpeechRate,
         reduceMotion = reduceMotion,
         assistantEngineMode = assistantEngineMode,
         responseRippleSoundEnabled = responseRippleSoundEnabled,
@@ -330,6 +340,7 @@ fun ChatTutorScreen(
         studentPhotoUrl = studentPhotoUrl,
         studentGradeLevel = studentGradeLevel,
         onOpenDrawer = onOpenDrawer,
+        onOpenHistory = onOpenHistory,
         onOpenVoiceMode = onOpenVoiceMode,
         onCreateDiagramFromChat = onCreateDiagramFromChat,
         onOpenReinforcement = onOpenReinforcement,
@@ -471,19 +482,35 @@ private fun rememberChatTutorMedia(
         }
     }
 
-    LaunchedEffect(voiceAutoReadEvent, ttsReady) {
-        val event = voiceAutoReadEvent ?: return@LaunchedEffect
-        if (ttsReady && tts != null) {
-            runCatching {
-                tts.speak(
-                    event.text.replace("*", ""),
-                    TextToSpeech.QUEUE_FLUSH,
-                    null,
-                    "voice_auto_${event.id}"
-                )
+    var activeSpeakingMessageId by remember { mutableStateOf<String?>(null) }
+    val geminiTtsEngine = remember(context, tts) {
+        GeminiTtsEngine(
+            context = context.applicationContext,
+            onDone = { activeSpeakingMessageId = null },
+            onFallbackNeeded = { cleanText ->
+                if (tts != null) {
+                    runCatching {
+                        tts.speak(
+                            cleanText,
+                            TextToSpeech.QUEUE_FLUSH,
+                            null,
+                            "chat_fallback_${System.currentTimeMillis()}"
+                        )
+                    }
+                }
             }
-            args.viewModel.consumeVoiceAutoReadEvent()
-        }
+        )
+    }
+
+    LaunchedEffect(voiceAutoReadEvent, ttsReady, args.liveVoicePreset, args.liveVoiceSpeechRate) {
+        val event = voiceAutoReadEvent ?: return@LaunchedEffect
+        val cleaned = event.text.replace("*", "")
+        geminiTtsEngine.speak(
+            rawText = cleaned,
+            voicePreset = args.liveVoicePreset,
+            speechRate = args.liveVoiceSpeechRate
+        )
+        args.viewModel.consumeVoiceAutoReadEvent()
     }
 
     val speechRecognizer = remember(context) {
@@ -496,9 +523,10 @@ private fun rememberChatTutorMedia(
         }.getOrNull()
     }
 
-    DisposableEffect(tts, speechRecognizer) {
+    DisposableEffect(tts, geminiTtsEngine, speechRecognizer) {
         onDispose {
             HeyNoviqWakeState.setInAppMicBusy(false)
+            geminiTtsEngine.release()
             runCatching { tts?.stop() }
             runCatching { tts?.shutdown() }
             runCatching { speechRecognizer?.destroy() }
@@ -662,7 +690,7 @@ private fun rememberChatTutorMedia(
         if (granted) launchCameraCapture()
     }
 
-    return remember(tts, speechRecognizer, context, hostView, args.viewModel) {
+    return remember(tts, geminiTtsEngine, speechRecognizer, context, hostView, args.viewModel, args.liveVoicePreset, args.liveVoiceSpeechRate) {
         ChatTutorMediaActions(
             onMicClick = {
                 if (speechRecognizer == null) {
@@ -719,15 +747,18 @@ private fun rememberChatTutorMedia(
                 }
             },
             onSpeakMessage = { id, content ->
-                if (tts != null) {
-                    runCatching {
-                        tts.speak(
-                            content.replace("*", ""),
-                            TextToSpeech.QUEUE_FLUSH,
-                            null,
-                            "chat_msg_$id"
-                        )
-                    }
+                if (activeSpeakingMessageId == id && geminiTtsEngine.isSpeaking) {
+                    geminiTtsEngine.stop()
+                    runCatching { tts?.stop() }
+                    activeSpeakingMessageId = null
+                } else {
+                    activeSpeakingMessageId = id
+                    runCatching { tts?.stop() }
+                    geminiTtsEngine.speak(
+                        rawText = content,
+                        voicePreset = args.liveVoicePreset,
+                        speechRate = args.liveVoiceSpeechRate
+                    )
                 }
             }
         )
@@ -842,7 +873,7 @@ private fun ChatTutorFloatingHeaderHost(
         reduceMotion = args.reduceMotion,
         onOpenDrawer = args.onOpenDrawer,
         onOpenUsageSheet = { local.showUsageSheet = true },
-        onNewSession = { args.viewModel.startNewSession() },
+        onOpenHistory = args.onOpenHistory,
         modifier = modifier
     )
 }

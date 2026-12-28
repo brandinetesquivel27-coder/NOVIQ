@@ -475,187 +475,36 @@ fun StudyDrawerContent(
                 onClick = { onNavigate(DrawerDestination.SETTINGS) }
             )
 
-            HorizontalDivider(modifier = Modifier.padding(vertical = 2.dp))
+            Spacer(modifier = Modifier.weight(1f))
 
-            var historySearchQuery by rememberSaveable { mutableStateOf("") }
-
-            Text(
-                text = "Historial de chats",
-                style = MaterialTheme.typography.labelLarge,
-                color = MaterialTheme.colorScheme.primary,
-                modifier = Modifier.padding(horizontal = 8.dp)
+            HorizontalDivider(
+                color = if (glass.enabled) {
+                    if (isDark) Color.White.copy(alpha = 0.14f) else Color(0xFF93C5FD).copy(alpha = 0.45f)
+                } else {
+                    MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)
+                }
             )
 
-            Surface(
-                shape = RoundedCornerShape(50),
-                color = NoviqSheetDefaults.tileColor(),
-                border = NoviqSheetDefaults.tileBorder(),
+            val currentYear = remember { java.util.Calendar.getInstance().get(java.util.Calendar.YEAR) }
+            Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 2.dp)
+                    .padding(vertical = 8.dp),
+                contentAlignment = Alignment.Center
             ) {
-                OutlinedTextField(
-                    value = historySearchQuery,
-                    onValueChange = { historySearchQuery = it },
-                    placeholder = {
-                        Text(
-                            text = "Buscar por tema o materia…",
-                            style = MaterialTheme.typography.labelMedium,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
+                Text(
+                    text = currentYear.toString(),
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.SemiBold,
+                    color = if (glass.enabled && isDark) {
+                        Color.White.copy(alpha = 0.64f)
+                    } else if (glass.enabled) {
+                        Color(0xFF0A162E).copy(alpha = 0.56f)
+                    } else {
+                        MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.75f)
                     },
-                    leadingIcon = {
-                        Icon(
-                            imageVector = Icons.Rounded.Search,
-                            contentDescription = "Buscar historial",
-                            tint = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.size(18.dp)
-                        )
-                    },
-                    trailingIcon = {
-                        if (historySearchQuery.isNotBlank()) {
-                            IconButton(
-                                onClick = { historySearchQuery = "" },
-                                modifier = Modifier.size(32.dp)
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.Close,
-                                    contentDescription = "Limpiar búsqueda",
-                                    modifier = Modifier.size(16.dp)
-                                )
-                            }
-                        }
-                    },
-                    singleLine = true,
-                    textStyle = MaterialTheme.typography.bodySmall,
-                    shape = RoundedCornerShape(50),
-                    colors = OutlinedTextFieldDefaults.colors(
-                        focusedBorderColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.65f),
-                        unfocusedBorderColor = Color.Transparent,
-                        focusedContainerColor = Color.Transparent,
-                        unfocusedContainerColor = Color.Transparent
-                    ),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("drawer_history_search_field")
+                    modifier = Modifier.testTag("drawer_footer_year")
                 )
-            }
-
-            // Ordered Chat History List
-            Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
-                when (sessionsState) {
-                    UiState.Loading -> {
-                        Box(
-                            modifier = Modifier.fillMaxWidth().padding(20.dp),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            NoviqFluidLoader(modifier = Modifier.size(26.dp))
-                        }
-                    }
-
-                    is UiState.Error -> {
-                        Text(
-                            text = sessionsState.message,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.error,
-                            modifier = Modifier.padding(horizontal = 8.dp)
-                        )
-                    }
-
-                    is UiState.Success -> {
-                        val filteredSessions = remember(sessionsState.data, historySearchQuery) {
-                            filterStudySessions(sessionsState.data, historySearchQuery)
-                        }
-                        if (sessionsState.data.isEmpty()) {
-                            Text(
-                                text = "Tus conversaciones recientes aparecerán aquí.",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
-                            )
-                        } else if (filteredSessions.isEmpty()) {
-                            Text(
-                                text = "No encontramos chats que coincidan con \"${historySearchQuery.trim()}\".",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier
-                                    .padding(horizontal = 8.dp, vertical = 6.dp)
-                                    .testTag("drawer_history_empty_search")
-                            )
-                        } else {
-                            LazyColumn(
-                                contentPadding = PaddingValues(vertical = 2.dp),
-                                verticalArrangement = Arrangement.spacedBy(6.dp)
-                            ) {
-                                items(filteredSessions, key = { it.id }) { session ->
-                                    val selected = session.id == activeSessionId
-                                    val bg by animateColorAsState(
-                                        targetValue = if (selected) {
-                                            MaterialTheme.colorScheme.primaryContainer
-                                        } else {
-                                            MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f)
-                                        },
-                                        animationSpec = if (reduceMotion) tween(0) else tween(200),
-                                        label = "drawer_session_bg"
-                                    )
-
-                                    Surface(
-                                        shape = RoundedCornerShape(14.dp),
-                                        color = bg,
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .clickable {
-                                                haptics.tap()
-                                                onSelectSession(session)
-                                            }
-                                    ) {
-                                        Row(
-                                            modifier = Modifier.padding(start = 10.dp, end = 4.dp, top = 8.dp, bottom = 8.dp),
-                                            verticalAlignment = Alignment.CenterVertically,
-                                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                        ) {
-                                            Icon(
-                                                imageVector = Icons.Rounded.ChatBubbleOutline,
-                                                contentDescription = null,
-                                                tint = if (selected) {
-                                                    MaterialTheme.colorScheme.onPrimaryContainer
-                                                } else {
-                                                    MaterialTheme.colorScheme.onSurfaceVariant
-                                                },
-                                                modifier = Modifier.size(16.dp)
-                                            )
-                                            Column(modifier = Modifier.weight(1f)) {
-                                                Text(
-                                                    text = session.title,
-                                                    style = MaterialTheme.typography.bodySmall,
-                                                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                                                    maxLines = 1,
-                                                    overflow = TextOverflow.Ellipsis
-                                                )
-                                                Text(
-                                                    text = "${SubjectArea.fromRaw(session.subject).shortName} · ${session.messageCount} msgs",
-                                                    style = MaterialTheme.typography.labelSmall,
-                                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                                )
-                                            }
-                                            IconButton(
-                                                onClick = { onDeleteSession(session.id) },
-                                                modifier = Modifier.size(32.dp)
-                                            ) {
-                                                Icon(
-                                                    imageVector = Icons.Rounded.DeleteOutline,
-                                                    contentDescription = "Eliminar conversación",
-                                                    modifier = Modifier.size(16.dp)
-                                                )
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
             }
         }
         if (glass.enabled) {

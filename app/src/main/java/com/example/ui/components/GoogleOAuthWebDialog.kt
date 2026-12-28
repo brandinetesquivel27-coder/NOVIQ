@@ -268,7 +268,7 @@ fun GoogleOAuthWebDialog(
                                         javaScriptCanOpenWindowsAutomatically = false
                                         mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
                                         userAgentString = MOBILE_CHROME_USER_AGENT
-                                        allowContentAccess = true
+                                        allowContentAccess = false
                                         allowFileAccess = false
                                         cacheMode = WebSettings.LOAD_DEFAULT
                                     }
@@ -308,10 +308,10 @@ fun GoogleOAuthWebDialog(
                                             if (handlePossibleCallback(nextUrl)) {
                                                 return true
                                             }
-                                            if (nextUrl.startsWith("http://") || nextUrl.startsWith("https://")) {
+                                            if (nextUrl.startsWith("https://")) {
                                                 return false
                                             }
-                                            // Ignore non-http external schemes cleanly inside OAuth dialog
+                                            // Ignore unencrypted http:// and non-http external schemes inside OAuth dialog
                                             return true
                                         }
 

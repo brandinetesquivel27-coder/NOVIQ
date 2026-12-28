@@ -350,21 +350,21 @@ fun SettingsAssistantVoicesSheet(
 
         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f))
 
-        // Dedicated Live Voice Configuration (Google Gemini style)
+        // Unified Google Gemini Voices Configuration (shared by Chat & Live 1)
         Row(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             Icon(Icons.Rounded.GraphicEq, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
             Text(
-                text = "Voz en vivo (estilo Google Gemini)",
+                text = "Voces originales de Google Gemini",
                 style = MaterialTheme.typography.titleSmall,
                 fontWeight = FontWeight.Bold,
                 color = MaterialTheme.colorScheme.primary
             )
         }
         Text(
-            text = "Elige la voz natural exclusiva para tus conversaciones de Voz en vivo.",
+            text = "Se usan las mismas voces de Google Gemini tanto en el Chat como en Voz en vivo (Gemini Live 1). Toca una para escucharla.",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
@@ -380,8 +380,10 @@ fun SettingsAssistantVoicesSheet(
                     .fillMaxWidth()
                     .clickable {
                         viewModel.setLiveVoicePreset(preset)
-                        previewVoiceController.setVoiceConfig(preset.defaultRate, preset.pitch, prefs.liveVoiceName)
-                        previewVoiceController.speakSample("Hola, soy Noviq en modo vivo con la voz ${preset.label}. ¿Qué tema estudiamos hoy?")
+                        viewModel.setLiveVoiceName("")
+                        previewVoiceController.setGeminiVoicePreset(preset, enabled = true)
+                        previewVoiceController.setVoiceConfig(preset.defaultRate, preset.pitch, "")
+                        previewVoiceController.speakSample("Hola, soy Noviq con la voz original ${preset.apiVoiceName} de Google Gemini. ¿Qué estudiamos hoy?")
                     }
                     .testTag("live_voice_preset_${preset.name.lowercase()}")
             ) {
@@ -396,7 +398,7 @@ fun SettingsAssistantVoicesSheet(
                     }
                     Icon(
                         imageVector = if (selected) Icons.Rounded.CheckCircle else Icons.Rounded.PlayArrow,
-                        contentDescription = "Probar voz en vivo",
+                        contentDescription = "Probar voz Gemini ${preset.apiVoiceName}",
                         tint = if (selected) MaterialTheme.colorScheme.primary else fg
                     )
                 }
@@ -419,10 +421,11 @@ fun SettingsAssistantVoicesSheet(
                     selected = prefs.liveVoiceName.isBlank(),
                     onClick = {
                         viewModel.setLiveVoiceName("")
+                        previewVoiceController.setGeminiVoicePreset(prefs.liveVoicePreset, enabled = true)
                         previewVoiceController.setVoiceConfig(prefs.liveVoiceSpeechRate, prefs.liveVoicePreset.pitch, "")
-                        previewVoiceController.speakSample("Voz en vivo automática lista en español.")
+                        previewVoiceController.speakSample("Voz original ${prefs.liveVoicePreset.apiVoiceName} de Google Gemini lista en español.")
                     },
-                    label = { Text("Voz viva automática", maxLines = 1, softWrap = false) }
+                    label = { Text("Original Gemini (${prefs.liveVoicePreset.apiVoiceName})", maxLines = 1, softWrap = false) }
                 )
                 deviceVoices.forEach { option ->
                     FilterChip(
@@ -474,7 +477,12 @@ fun SettingsAssistantVoicesSheet(
 
         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f))
 
-        Text("Voz del Chat (lectura en español)", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
+        Text("Respaldo local sin conexión (opcional)", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
+        Text(
+            text = "Solo se usa si no hay conexión a Google Gemini al leer respuestas.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
         VoiceProfile.entries.forEach { profileOption ->
             val selected = prefs.voiceProfile == profileOption
             val fg = if (selected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface

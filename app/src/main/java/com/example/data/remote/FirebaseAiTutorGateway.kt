@@ -548,7 +548,14 @@ class FirebaseAiTutorGateway : TutorGateway {
         if (err is AiQuotaExceededException) {
             throw IllegalStateException("Muchos estudiantes consultando a la vez. Espera unos segundos e intenta de nuevo.")
         }
-        if (err is Exception && (isAttestationError(err) || err is TimeoutCancellationException || err is FirstTokenTimeoutException)) {
+        if (err is Exception && isAttestationError(err)) {
+            throw IllegalStateException(
+                "Este teléfono no pudo validar el acceso seguro con Google Gemini (App Check). " +
+                    "Si instalaste un APK de prueba manualmente, registra su token de depuración en Firebase Console; " +
+                    "si es versión final, añade la clave reCAPTCHA en la app."
+            )
+        }
+        if (err is Exception && (err is TimeoutCancellationException || err is FirstTokenTimeoutException)) {
             emit(buildResilientStudyGuide(request))
             return@flow
         }
@@ -603,7 +610,12 @@ class FirebaseAiTutorGateway : TutorGateway {
 
         val err = lastError
         Log.e(TAG, "All AI models failed for voice reply", err)
-        if (err is Exception && (isAttestationError(err) || err is TimeoutCancellationException)) {
+        if (err is Exception && isAttestationError(err)) {
+            throw IllegalStateException(
+                "No se pudo verificar este dispositivo con Google Gemini (App Check). Revisa la configuración de seguridad del APK en Firebase Console."
+            )
+        }
+        if (err is Exception && err is TimeoutCancellationException) {
             return@withContext buildResilientVoiceReply(request)
         }
         if (err == null || isCasualGreetingOrSmallTalk(request.userPrompt)) {
@@ -1248,48 +1260,53 @@ class FirebaseAiTutorGateway : TutorGateway {
             }
         }
         val subject = request.subject.displayName
-        val prompt = request.userPrompt.trim()
+        val prompt = request.userPrompt.trim().take(2000)
+        val normalizedPrompt = java.text.Normalizer.normalize(prompt, java.text.Normalizer.Form.NFD)
+            .replace(Regex("\\p{InCombiningDiacriticalMarks}+"), "")
+            .lowercase()
 
         return buildString {
             if (request.history.isEmpty()) {
-                append(if (isUni) "## Revisión en $subject ($student)\n\n" else "## Hola, $student\n\n")
-            } else {
-                append("## Seguimos con $subject\n\n")
+                append(if (isUni) "## Revisión en $subject ($student)\n\n" else "## En $subject\n\n")
             }
             if (prompt.isNotBlank()) {
-                append("> **Consulta:** *$prompt*\n\n")
+                append("> **Tu consulta:** *$prompt*\n\n")
             }
-            append("### 1. Enfoque clave\n")
+            append("En este momento hubo una breve interrupción de red y no pude generar la respuesta completa desde la nube.\n\n")
             when (request.subject) {
                 SubjectArea.MATEMATICA -> {
-                    append(
-                        if (isUni) {
-                            "Plantea con rigor las condiciones de existencia, dominio y restricciones antes de operar. En nivel UNI conviene verificar identidades y cotas paso a paso.\n\n"
-                        } else {
-                            "Según el enfoque del CNEB (MINEDU Perú), ordenamos los datos conocidos, modelamos la relación matemática y despejamos verificando signos y sentido.\n\n"
-                        }
-                    )
-                    append("Fórmula de referencia: x = (-b ± √(b² - 4ac)) / (2a)\n\n")
+                    val mentionsQuadratic = "cuadratic" in normalizedPrompt || "discriminante" in normalizedPrompt || "ax2" in normalizedPrompt || "ax²" in normalizedPrompt
+                    if (mentionsQuadratic) {
+                        append("Para ecuaciones cuadráticas de la forma ax² + bx + c = 0 (con a ≠ 0), recuerda revisar el discriminante Δ = b² - 4ac y aplicar x = (-b ± √Δ) / (2a).\n\n")
+                    } else {
+                        append(
+                            if (isUni) {
+                                "Mientras se restablece la conexión, identifica las condiciones de existencia, dominio y restricciones exactas de tu ejercicio antes de operar.\n\n"
+                            } else {
+                                "Mientras se restablece la conexión, anota los datos exactos y la incógnita que te pide tu pregunta de Matemática para avanzar en cuanto vuelva la red.\n\n"
+                            }
+                        )
+                    }
                 }
                 SubjectArea.FISICA -> {
-                    append("Identificamos las magnitudes del fenómeno en unidades del Sistema Internacional (m, s, kg, N, J) y trazamos el esquema de fuerzas o cinemática correspondiente.\n\n")
-                    append("v_f = v_0 + a·t  |  d = v_0·t + ½·a·t²\n\n")
+                    val mentionsMruv = "mruv" in normalizedPrompt || "aceleracion" in normalizedPrompt || "caida libre" in normalizedPrompt
+                    if (mentionsMruv) {
+                        append("Para MRUV en unidades SI, identifica v₀, v_f, a, t y d antes de elegir la ecuación: v_f = v₀ + a·t o d = v₀·t + ½·a·t².\n\n")
+                    } else {
+                        append("Mientras se restablece la conexión, convierte las magnitudes al Sistema Internacional (m, s, kg, N, J) y haz un esquema simple del problema.\n\n")
+                    }
                 }
                 SubjectArea.BIOLOGIA -> {
-                    append("Analizamos las estructuras celulares, procesos metabólicos, herencia genética e interacciones ecológicas del fenómeno.\n\n")
+                    append("Mientras se restablece la conexión, identifica las estructuras, procesos o niveles de organización involucrados en tu consulta.\n\n")
                 }
                 SubjectArea.QUIMICA -> {
-                    append("Analizamos la composición de la materia, enlaces químicos, balanceo estequiométrico, concentración y conservación de la masa.\n\n")
+                    append("Mientras se restablece la conexión, revisa las fórmulas químicas, estados de agregación y balance de masa de tu ejercicio.\n\n")
                 }
                 SubjectArea.COMUNICACION -> {
-                    append("Identificamos la tesis, la intención comunicativa, las ideas principales e implícitas y la cohesión argumentativa del texto.\n\n")
+                    append("Mientras se restablece la conexión, subraya la idea principal, el propósito del texto y los conectores clave.\n\n")
                 }
             }
-            append("### 2. Siguiente paso sugerido\n")
-            append("1. **Ordena los datos** exactos del enunciado.\n")
-            append("2. **Elige el principio o método** que conecta esos datos con la incógnita.\n")
-            append("3. **Verifica unidades y restricciones** al final.\n\n")
-            append("Cuéntame qué primer planteamiento pensaste y lo revisamos juntos.")
+            append("Toca **Reintentar** o envíame tu siguiente pregunta para continuar la conversación con normalidad.")
         }
     }
 
@@ -1306,25 +1323,33 @@ class FirebaseAiTutorGateway : TutorGateway {
     }
 
     private fun buildHistoryContents(request: TutorRequest): List<Content> {
-        val recent = request.history
-            .takeLast(12)
+        val cleanedHistory = request.history
+            .filter { it.content.isNotBlank() }
+            .takeLast(24)
             .dropWhile { MessageSender.fromRaw(it.sender) != MessageSender.USER }
-            .dropLastWhile { MessageSender.fromRaw(it.sender) == MessageSender.USER }
 
-        val normalized = mutableListOf<Content>()
-        var expectUser = true
-        for (msg in recent) {
+        val merged = mutableListOf<Pair<Boolean, String>>()
+        for (msg in cleanedHistory) {
             val isUser = MessageSender.fromRaw(msg.sender) == MessageSender.USER
-            if (isUser == expectUser) {
-                normalized.add(
-                    content(if (isUser) "user" else "model") {
-                        text(msg.content)
-                    }
-                )
-                expectUser = !expectUser
+            val text = msg.content.trim().take(2400)
+            if (text.isBlank()) continue
+            val last = merged.lastOrNull()
+            if (last != null && last.first == isUser) {
+                // Merge consecutive same-role entries so Gemini chat alternation stays strictly valid
+                merged[merged.lastIndex] = isUser to "${last.second}\n\n$text".take(3600)
+            } else {
+                merged.add(isUser to text)
             }
         }
-        return normalized
+        // Current turn is always sent as role "user", so history must end with a "model" turn
+        if (merged.lastOrNull()?.first == true) {
+            merged.removeAt(merged.lastIndex)
+        }
+        return merged.map { (isUser, text) ->
+            content(if (isUser) "user" else "model") {
+                text(text)
+            }
+        }
     }
 
     private fun buildTurnContent(request: TutorRequest): Content {
@@ -1333,37 +1358,43 @@ class FirebaseAiTutorGateway : TutorGateway {
         val isCasual = scaledBitmap == null && isCasualGreetingOrSmallTalk(request.userPrompt)
         val hasPriorTurns = request.history.isNotEmpty()
 
+        val safeStudentName = request.studentName.trim().replace(Regex("[\\r\\n]+"), " ").take(64).ifBlank { "Estudiante" }
+        val safeGradeLevel = request.gradeLevel.trim().replace(Regex("[\\r\\n]+"), " ").take(48).ifBlank { "3° Secundaria" }
+        val safePrompt = request.userPrompt.trim().take(4000)
+
         val contextHeader = buildString {
             append("[Contexto de estudio]\n")
-            append("Estudiante: ${request.studentName} | Nivel: ${request.gradeLevel}\n")
+            append("Estudiante: $safeStudentName | Nivel: $safeGradeLevel\n")
             append("Materia activa: ${request.subject.displayName}\n")
             append("Idioma y estilo: ${request.studyLanguage.promptHint}\n")
             if (isUni) {
                 append("ROL ACTIVO: Eres CATEDRÁTICO especialista en preparación de Admisión UNI (Universidad Nacional de Ingeniería - Perú) y nivel universitario inicial. Mantén rigor formal, demostraciones claras, análisis de restricciones/casos límite y precisión conceptual.\n")
             } else {
-                append("CURRÍCULO ACTIVO: Currículo Nacional de la Educación Básica (CNEB - MINEDU Perú) para ${request.gradeLevel}. Adapta la profundidad, competencias y terminología escolar exactamente a este grado.\n")
+                append("CURRÍCULO ACTIVO: Currículo Nacional de la Educación Básica (CNEB - MINEDU Perú) para $safeGradeLevel. Adapta la profundidad, competencias y terminología escolar exactamente a este grado.\n")
             }
             if (request.tutorMemories.isNotEmpty()) {
                 append("Memoria persistente del estudiante (úsalas de forma natural si ayudan al tema, sin repetirlas mecánicamente):\n")
                 request.tutorMemories.take(5).forEach { mem ->
-                    append("- [${SubjectArea.fromRaw(mem.subject).shortName}] ${mem.topic}: ${mem.summary}\n")
+                    val topic = mem.topic.replace(Regex("[\\r\\n]+"), " ").take(80)
+                    val summary = mem.summary.replace(Regex("[\\r\\n]+"), " ").take(240)
+                    append("- [${SubjectArea.fromRaw(mem.subject).shortName}] $topic: $summary\n")
                 }
             }
             if (hasPriorTurns) {
-                append("CONTINUIDAD MULTI-TURNO: Ya hay ${request.history.size} mensaje(s) previos en este chat. PROHIBIDO volver a saludar con '¡Hola!', 'Hola', 'Qué gusto verte' o presentarte de nuevo; responde directo siguiendo el hilo.\n")
+                append("CONTINUIDAD MULTI-TURNO: Ya hay ${request.history.size} mensaje(s) previos en este chat. NO vuelvas a saludar ('¡Hola!', 'Hola', 'Buenas', 'Qué gusto verte') ni a presentarte. Responde DIRECTAMENTE a la nueva consulta siguiendo el hilo exacto de lo que ya se habló.\n")
             } else {
-                append("PRIMER TURNO: Puedes incluir un saludo breve y natural solo esta vez.\n")
+                append("PRIMER TURNO: Puedes incluir un saludo breve y natural una sola vez y responder de inmediato a la consulta.\n")
             }
 
             if (isCasual && request.pedagogicalMode != PedagogicalMode.VOICE_TURN) {
-                append("TIPO DE MENSAJE: Saludo o conversación breve cotidiana. Responde de forma cálida, natural y concisa en 1 a 3 oraciones y haz una pregunta amable para saber en qué ayudar. NO uses títulos markdown (##), listas largas, ni secciones de enlaces.\n")
+                append("TIPO DE MENSAJE: Saludo o conversación breve cotidiana. Responde de forma cálida, natural y concisa en 1 a 3 oraciones y pregunta cómo ayudar. NO uses títulos markdown (##), listas largas, fórmulas no pedidas ni secciones de enlaces.\n")
             } else {
                 append("Estrategia pedagógica: ${request.pedagogicalMode.label} — ${request.pedagogicalMode.instructionHint}\n")
                 append(buildAdaptiveLearningDirective(request))
                 if (request.deepResearchEnabled && request.pedagogicalMode != PedagogicalMode.VOICE_TURN) {
                     append("MODO PROFUNDO ACTIVO: Realiza un análisis riguroso pero conciso en secciones: 1) Marco conceptual y fundamentos, 2) Demostración o desarrollo paso a paso, 3) Errores o trampas frecuentes y 4) Reto de comprobación.\n")
                 } else if (request.pedagogicalMode != PedagogicalMode.VOICE_TURN) {
-                    append("Sé directo, claro y pedagógico; evita rodeos innecesarios.\n")
+                    append("Sé directo, claro y pedagógico; responde exactamente al tema consultado sin agregar fórmulas ajenas a la pregunta.\n")
                 }
                 if (request.includeSources && request.pedagogicalMode != PedagogicalMode.VOICE_TURN) {
                     append("Incluye términos clave interactivos como [nombre del concepto](noviq://concepto/nombre+del+concepto) y cierra con una sección `### Recursos en Google y YouTube` con 3 enlaces Markdown específicos al tema consultado: 1) Búsqueda en Google (`https://www.google.com/search?q=tema+educativo`), 2) Google Imágenes para esquemas (`https://www.google.com/search?q=tema+esquema&tbm=isch`) y 3) Video en YouTube (`https://www.youtube.com/results?search_query=tema+explicacion`).\n")
@@ -1373,7 +1404,7 @@ class FirebaseAiTutorGateway : TutorGateway {
                 append("El estudiante adjuntó una imagen de su cuaderno, pantalla o ejercicio. Analízala con cuidado y guíalo paso a paso.\n")
             }
             append("\nConsulta del estudiante:\n")
-            append(request.userPrompt.ifBlank { "Por favor revisa la imagen de este ejercicio y guíame paso a paso." })
+            append(safePrompt.ifBlank { "Por favor revisa la imagen de este ejercicio y guíame paso a paso." })
         }
 
         return content("user") {

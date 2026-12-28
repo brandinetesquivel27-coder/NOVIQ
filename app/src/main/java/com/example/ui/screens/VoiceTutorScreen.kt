@@ -129,6 +129,7 @@ import com.example.data.repository.VoiceProfile
 import com.example.ui.components.ExpressiveFloatingPillBar
 import com.example.ui.components.HorizontalScrollFadeRow
 import com.example.ui.components.InteractiveSubjectBoardSheet
+import com.example.ui.components.LiveCameraCaptureOverlay
 import com.example.ui.components.ProgressiveBlurScrim
 import com.example.ui.components.QuotaLimitBanner
 import com.example.ui.components.QuotaStatusPill
@@ -201,6 +202,7 @@ fun VoiceTutorScreen(
     var fallbackText by remember { mutableStateOf("") }
     var showUsageSheet by remember { mutableStateOf(false) }
     var showWhiteboardSheet by remember { mutableStateOf(false) }
+    var showLiveCamera by remember { mutableStateOf(false) }
 
     val voiceController = remember(context) {
         lateinit var controller: VoiceTutorController
@@ -264,8 +266,9 @@ fun VoiceTutorScreen(
         voiceController.setVoiceConfig(
             rate = liveVoiceSpeechRate.takeIf { it > 0f } ?: voiceSpeechRate,
             pitch = liveVoicePreset.pitch,
-            voiceName = liveVoiceName.ifBlank { voiceName }
+            voiceName = liveVoiceName
         )
+        voiceController.setGeminiVoicePreset(liveVoicePreset, enabled = true)
     }
 
     DisposableEffect(voiceController, geminiLiveEngine) {
@@ -318,25 +321,16 @@ fun VoiceTutorScreen(
     }
 
     fun launchCameraCapture() {
-        runCatching {
-            val cacheDir = File(context.cacheDir, "voice_camera").apply { mkdirs() }
-            val imageFile = File(cacheDir, "voice_capture_${System.currentTimeMillis()}.jpg")
-            val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", imageFile)
-            pendingCameraUri = uri
-            takePictureLauncher.launch(uri)
-        }.onFailure {
-            pendingCameraUri = null
-            viewModel.onSpeechError("No se pudo abrir la cámara para tomar la foto. Usa Fotos si prefieres subir una imagen.")
-        }
+        showLiveCamera = true
     }
 
     val cameraPermissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission()
     ) { granted ->
         if (granted) {
-            launchCameraCapture()
+            showLiveCamera = true
         } else {
-            viewModel.onSpeechError("Activa el permiso de cámara para tomar una foto de tu cuaderno.")
+            viewModel.onSpeechError("Activa el permiso de cámara para abrir la vista en vivo y mostrar tu cuaderno.")
         }
     }
 
@@ -465,8 +459,8 @@ fun VoiceTutorScreen(
                             Text(
                                 text = when (liveConnectionState) {
                                     LiveConnectionState.LIVE_ACTIVE -> liveEngineBadge
-                                    LiveConnectionState.CONNECTING -> "Conectando Gemini Live 4…"
-                                    else -> "Gemini Live 4 · ${liveVoicePreset.apiVoiceName}"
+                                    LiveConnectionState.CONNECTING -> "Conectando Gemini Live 1…"
+                                    else -> "Gemini Live 1 · ${liveVoicePreset.apiVoiceName}"
                                 },
                                 style = MaterialTheme.typography.labelSmall,
                                 color = if (liveConnectionState == LiveConnectionState.LIVE_ACTIVE) {
@@ -519,7 +513,7 @@ fun VoiceTutorScreen(
                 }
             }
 
-            // Gemini Live 4 Voice Preset Strip (Kore, Zephyr, Puck, Charon, Aoede)
+            // Gemini Live 1 Voice Preset Strip (Kore, Zephyr, Puck, Charon, Aoede)
             val voicePresetScroll = rememberScrollState()
             HorizontalScrollFadeRow(
                 scrollState = voicePresetScroll,
@@ -1032,7 +1026,7 @@ fun VoiceTutorScreen(
                         placeholder = {
                             Text(
                                 text = if (liveConnectionState == LiveConnectionState.LIVE_ACTIVE) {
-                                    "Enviar texto a Gemini Live 4…"
+                                    "Enviar texto a Gemini Live 1…"
                                 } else {
                                     "Simular turno de voz…"
                                 },
@@ -1265,6 +1259,32 @@ fun VoiceTutorScreen(
             activeMode = QuotaUsageMode.VOICE,
             reduceMotion = reduceMotion,
             onDismiss = { showUsageSheet = false }
+        )
+    }
+
+    if (showLiveCamera) {
+        LiveCameraCaptureOverlay(
+            isLiveSessionActive = liveConnectionState == LiveConnectionState.LIVE_ACTIVE,
+            subjectName = selectedSubject.shortName,
+            onCaptured = { bmp, wasLive ->
+                showLiveCamera = false
+                viewModel.attachImage(
+                    bmp,
+                    if (wasLive) "Cámara en vivo (${selectedSubject.shortName})" else "Foto de cámara"
+                )
+                if (wasLive) {
+                    geminiLiveEngine.sendCameraFrame(
+                        bmp,
+                        "Observa lo que te muestro con la cámara en ${selectedSubject.displayName} y explícame cómo resolverlo o analizarlo paso a paso."
+                    )
+                }
+            },
+            onPickFromGallery = {
+                photoPickerLauncher.launch(
+                    PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                )
+            },
+            onDismiss = { showLiveCamera = false }
         )
     }
 }

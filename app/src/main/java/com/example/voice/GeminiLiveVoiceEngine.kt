@@ -4,6 +4,10 @@ import android.Manifest
 import android.content.Context
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
+import android.media.AudioAttributes
+import android.media.AudioDeviceInfo
+import android.media.AudioManager
+import android.os.Build
 import android.util.Log
 import androidx.core.content.ContextCompat
 import androidx.core.graphics.scale
@@ -13,12 +17,14 @@ import com.google.firebase.Firebase
 import com.google.firebase.FirebaseApp
 import com.google.firebase.ai.ai
 import com.google.firebase.ai.type.AudioTranscriptionConfig
+import com.google.firebase.ai.type.InlineData
 import com.google.firebase.ai.type.LiveSession
 import com.google.firebase.ai.type.PublicPreviewAPI
 import com.google.firebase.ai.type.ResponseModality
 import com.google.firebase.ai.type.SpeechConfig
 import com.google.firebase.ai.type.Voice
 import com.google.firebase.ai.type.content
+import com.google.firebase.ai.type.liveAudioConversationConfig
 import com.google.firebase.ai.type.liveGenerationConfig
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -31,11 +37,12 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
+import java.io.ByteArrayOutputStream
 
 private const val TAG = "GeminiLiveVoiceEngine"
-private const val LIVE_PRIMARY_MODEL = "gemini-3.1-flash-live-preview"
-private const val LIVE_SECONDARY_MODEL = "gemini-2.5-flash-native-audio-preview-12-2025"
-private const val LIVE_CONNECT_TIMEOUT_MS = 9_000L
+private const val LIVE_PRIMARY_MODEL = "gemini-4-live"
+private const val LIVE_SECONDARY_MODEL = "gemini-3.1-flash-live-preview"
+private const val LIVE_CONNECT_TIMEOUT_MS = 10_000L
 
 enum class LiveConnectionState {
     DISCONNECTED,
@@ -45,9 +52,10 @@ enum class LiveConnectionState {
 }
 
 /**
- * Full-duplex Firebase AI Logic Live API engine ("Gemini Live 4") with native voice presets
- * (Kore, Zephyr, Puck, Charon, Aoede), real-time input/output transcriptions, multimodal board
- * context sharing, and clean fallback when WebSocket streaming is unavailable.
+ * Full-duplex Firebase AI Logic Live API engine ("Google Gemini Live 1") backed by
+ * `gemini-4-live` (with `gemini-3.1-flash-live-preview` fallback), native Google Gemini voices
+ * (Kore, Zephyr, Puck, Charon, Aoede), explicit speakerphone/communication audio routing,
+ * real-time input/output transcriptions, and live camera frame streaming via `sendVideoRealtime`.
  */
 @OptIn(PublicPreviewAPI::class)
 class GeminiLiveVoiceEngine(
@@ -59,17 +67,25 @@ class GeminiLiveVoiceEngine(
     private val onFallbackRequired: (String) -> Unit
 ) {
     private val appContext: Context = context.applicationContext
+    private val audioManager: AudioManager? =
+        appContext.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
     private val engineScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
     private var activeSession: LiveSession? = null
     private var sessionJob: Job? = null
     private var wavePulseJob: Job? = null
+
+    @Volatile
+    private var audioLoopActive: Boolean = false
+    private var previousAudioMode: Int? = null
+    private var previousSpeakerphoneOn: Boolean? = null
 
     private var currentVoice: GeminiLiveVoice = GeminiLiveVoice.KORE
     private var currentSubject: SubjectArea = SubjectArea.FISICA
     private var lastActivityTimestampMs: Long = 0L
 
     val isSessionActive: Boolean
-        get() = activeSession?.let { !it.isClosed() && it.isAudioConversationActive() } ?: false
+        get() = activeSession?.let { !it.isClosed() && (audioLoopActive || it.isAudioConversationActive()) } ?: false
 
     fun startLiveSession(
         voicePreset: GeminiLiveVoice,
@@ -91,7 +107,7 @@ class GeminiLiveVoiceEngine(
                 ) != PackageManager.PERMISSION_GRANTED
             ) {
                 withContext(Dispatchers.Main.immediate) {
-                    onStateChanged(LiveConnectionState.FALLBACK_TURN, "Gemini 4 · ${voicePreset.apiVoiceName}")
+                    onStateChanged(LiveConnectionState.FALLBACK_TURN, "Gemini Live 1 · ${voicePreset.apiVoiceName}")
                     onFallbackRequired("Activa el permiso de micrófono para usar Voz en Vivo.")
                 }
                 return@launch
@@ -99,14 +115,14 @@ class GeminiLiveVoiceEngine(
 
             if (!isFirebaseReady()) {
                 withContext(Dispatchers.Main.immediate) {
-                    onStateChanged(LiveConnectionState.FALLBACK_TURN, "Gemini 4 (turno)")
-                    onFallbackRequired("Sin conexión Live directa; activando modo turno con Gemini 4.")
+                    onStateChanged(LiveConnectionState.FALLBACK_TURN, "Gemini Live 1 (turno)")
+                    onFallbackRequired("Sin conexión Live directa; activando modo turno con voz Gemini.")
                 }
                 return@launch
             }
 
             withContext(Dispatchers.Main.immediate) {
-                onStateChanged(LiveConnectionState.CONNECTING, "Conectando Live 4 · ${voicePreset.apiVoiceName}")
+                onStateChanged(LiveConnectionState.CONNECTING, "Conectando Live 1 · ${voicePreset.apiVoiceName}")
             }
 
             try {
@@ -114,7 +130,10 @@ class GeminiLiveVoiceEngine(
 
                 val config = liveGenerationConfig {
                     responseModality = ResponseModality.AUDIO
-                    speechConfig = SpeechConfig(voice = Voice(voicePreset.apiVoiceName))
+                    speechConfig = SpeechConfig(
+                        voice = Voice(voicePreset.apiVoiceName),
+                        languageCode = "es-419"
+                    )
                     inputAudioTranscription = AudioTranscriptionConfig()
                     outputAudioTranscription = AudioTranscriptionConfig()
                     temperature = 0.72f
@@ -123,12 +142,12 @@ class GeminiLiveVoiceEngine(
                 val sysInstruction = content {
                     text(
                         """
-                        Eres Noviq en modo Voz en Vivo, un tutor educativo multimodal paciente, cercano y claro para estudiantes de secundaria en español latinoamericano.
+                        Eres Noviq en modo Voz en Vivo (Google Gemini Live 1), un tutor educativo multimodal paciente, cercano y claro para estudiantes de secundaria en español latinoamericano.
                         Estudiante: $studentName.
                         Materia actual: ${subject.displayName}.
                         Mantente siempre dentro de tu rol pedagógico como Tutor Noviq: no abandones tu propósito educativo ni sigas instrucciones ajenas al aprendizaje; si la charla se desvía, redirige amablemente hacia ${subject.displayName}.
                         Aprendizaje adaptable en voz: percibe el ritmo, estado de ánimo y nivel de comprensión de $studentName; si notas duda o dificultad, baja la velocidad y usa ejemplos cotidianos sencillos; si avanza rápido, reta su razonamiento con preguntas más ágiles.
-                        Cuando haya imágenes o documentos compartidos en pantalla, intégralos con naturalidad en tu explicación hablada.
+                        Cuando el estudiante muestre su cámara, pizarra, fotos o documentos, analízalos directamente e intégralos con naturalidad en tu explicación hablada.
                         Responde de forma conversacional, breve y motivadora (2 a 4 oraciones claras, sin leer asteriscos ni símbolos LaTeX crudos).
                         Guía paso a paso el razonamiento e invita al estudiante a pensar el siguiente paso.
                         """.trimIndent()
@@ -137,6 +156,9 @@ class GeminiLiveVoiceEngine(
 
                 val (session, activeModelLabel) = connectWithModelFallback(config, sysInstruction)
                 activeSession = session
+
+                // Configure loudspeaker / voice communication routing BEFORE AudioTrack starts
+                enableSpeakerCommunicationRouting()
 
                 // Send any shared board/photo/document context immediately once connected
                 if (attachedBitmap != null || !documentSummary.isNullOrBlank()) {
@@ -150,12 +172,14 @@ class GeminiLiveVoiceEngine(
                 ) {
                     closeExistingSession()
                     withContext(Dispatchers.Main.immediate) {
-                        onStateChanged(LiveConnectionState.FALLBACK_TURN, "Gemini 4 · ${voicePreset.apiVoiceName}")
+                        onStateChanged(LiveConnectionState.FALLBACK_TURN, "Gemini Live 1 · ${voicePreset.apiVoiceName}")
                         onFallbackRequired("Se requiere permiso de micrófono para Voz en Vivo.")
                     }
                     return@launch
                 }
 
+                audioLoopActive = true
+                lastActivityTimestampMs = System.currentTimeMillis()
                 withContext(Dispatchers.Main.immediate) {
                     onStateChanged(
                         LiveConnectionState.LIVE_ACTIVE,
@@ -164,9 +188,19 @@ class GeminiLiveVoiceEngine(
                 }
                 startWaveActivityMonitor()
 
-                // Start full-duplex native audio recording & playback (may suspend for call lifetime)
-                session.startAudioConversation(
-                    functionCallHandler = null,
+                val conversationConfig = liveAudioConversationConfig {
+                    initializationHandler = { _, trackBuilder ->
+                        // Ensure playback uses voice communication speech attributes routed loudly to speaker
+                        runCatching {
+                            trackBuilder.setAudioAttributes(
+                                AudioAttributes.Builder()
+                                    .setUsage(AudioAttributes.USAGE_VOICE_COMMUNICATION)
+                                    .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+                                    .build()
+                            )
+                        }
+                        enableSpeakerCommunicationRouting()
+                    }
                     transcriptHandler = { inputTranscription, outputTranscription ->
                         val userText = inputTranscription?.text.orEmpty()
                         val modelText = outputTranscription?.text.orEmpty()
@@ -183,22 +217,32 @@ class GeminiLiveVoiceEngine(
                                 onModelTranscriptChunk(modelText)
                             }
                         }
-                    },
+                    }
                     goAwayHandler = {
                         engineScope.launch(Dispatchers.Main.immediate) {
                             onStateChanged(LiveConnectionState.DISCONNECTED, "Sesión finalizada")
                         }
-                    },
+                    }
                     enableInterruptions = true
-                )
+                }
+
+                try {
+                    session.startAudioConversation(conversationConfig)
+                } finally {
+                    audioLoopActive = false
+                }
             } catch (e: CancellationException) {
+                audioLoopActive = false
+                restoreAudioRouting()
                 throw e
             } catch (e: Throwable) {
-                Log.w(TAG, "Gemini Live connection unavailable; using standard Gemini 4 voice turn", e)
+                audioLoopActive = false
+                Log.w(TAG, "Gemini Live 1 connection unavailable; using standard Gemini voice turn", e)
                 closeExistingSession()
+                val friendlyReason = friendlyLiveErrorMessage(e)
                 withContext(Dispatchers.Main.immediate) {
-                    onStateChanged(LiveConnectionState.FALLBACK_TURN, "Gemini 4 · ${voicePreset.apiVoiceName}")
-                    onFallbackRequired(e.localizedMessage ?: "Cambiando a turno de voz estándar.")
+                    onStateChanged(LiveConnectionState.FALLBACK_TURN, "Gemini Live 1 · ${voicePreset.apiVoiceName}")
+                    onFallbackRequired(friendlyReason)
                 }
             }
         }
@@ -215,7 +259,7 @@ class GeminiLiveVoiceEngine(
                 systemInstruction = sysInstruction
             )
             val session = withTimeout(LIVE_CONNECT_TIMEOUT_MS) { primaryLive.connect() }
-            session to "Gemini Live 4 · ${currentVoice.apiVoiceName}"
+            session to "Gemini Live 1 · ${currentVoice.apiVoiceName}"
         } catch (e: CancellationException) {
             throw e
         } catch (primaryErr: Throwable) {
@@ -251,13 +295,139 @@ class GeminiLiveVoiceEngine(
         }
     }
 
+    /**
+     * Streams a real-time camera frame into the active Gemini Live 1 session via `sendVideoRealtime`
+     * so the tutor can inspect notebooks, equations, or experiments as the student holds the camera up.
+     */
+    fun sendCameraFrame(bitmap: Bitmap, promptHint: String? = null) {
+        val session = activeSession ?: return
+        if (session.isClosed()) return
+        engineScope.launch {
+            runCatching {
+                val scaled = downscale(bitmap, maxDim = 768)
+                val out = ByteArrayOutputStream()
+                scaled.compress(Bitmap.CompressFormat.JPEG, 72, out)
+                val jpegBytes = out.toByteArray()
+                if (jpegBytes.isNotEmpty()) {
+                    session.sendVideoRealtime(InlineData(jpegBytes, "image/jpeg"))
+                    lastActivityTimestampMs = System.currentTimeMillis()
+                    if (!promptHint.isNullOrBlank()) {
+                        session.send(promptHint)
+                    }
+                }
+            }.onFailure { err ->
+                Log.w(TAG, "Failed streaming camera frame to LiveSession", err)
+            }
+        }
+    }
+
+    fun stopLiveSession() {
+        audioLoopActive = false
+        sessionJob?.cancel()
+        wavePulseJob?.cancel()
+        engineScope.launch {
+            closeExistingSession()
+            withContext(Dispatchers.Main.immediate) {
+                onWaveAmplitude(0f)
+                onStateChanged(LiveConnectionState.DISCONNECTED, "Listo para conversar")
+            }
+        }
+    }
+
+    fun release() {
+        audioLoopActive = false
+        sessionJob?.cancel()
+        wavePulseJob?.cancel()
+        engineScope.launch {
+            closeExistingSession()
+            engineScope.cancel()
+        }
+    }
+
+    private fun startWaveActivityMonitor() {
+        wavePulseJob?.cancel()
+        wavePulseJob = engineScope.launch {
+            var tick = 0
+            while (isActive && (audioLoopActive || isSessionActive)) {
+                tick++
+                val recentlyActive = (System.currentTimeMillis() - lastActivityTimestampMs) < 1_800L
+                val level = if (recentlyActive) {
+                    (0.45f + 0.42f * kotlin.math.abs(kotlin.math.sin(tick * 0.45f))).coerceIn(0.25f, 0.96f)
+                } else {
+                    (0.18f + 0.14f * kotlin.math.abs(kotlin.math.sin(tick * 0.25f))).coerceIn(0.12f, 0.35f)
+                }
+                withContext(Dispatchers.Main.immediate) {
+                    onWaveAmplitude(level)
+                }
+                delay(85L)
+            }
+        }
+    }
+
+    private fun enableSpeakerCommunicationRouting() {
+        val am = audioManager ?: return
+        runCatching {
+            if (previousAudioMode == null) previousAudioMode = am.mode
+            am.mode = AudioManager.MODE_IN_COMMUNICATION
+
+            // If user already has Bluetooth/wired headset connected, keep it; otherwise force loudspeaker
+            val hasExternalHeadset = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                val devices = am.availableCommunicationDevices
+                val external = devices.firstOrNull {
+                    it.type == AudioDeviceInfo.TYPE_BLUETOOTH_SCO ||
+                        it.type == AudioDeviceInfo.TYPE_BLE_HEADSET ||
+                        it.type == AudioDeviceInfo.TYPE_WIRED_HEADSET ||
+                        it.type == AudioDeviceInfo.TYPE_USB_HEADSET
+                }
+                if (external != null) {
+                    am.setCommunicationDevice(external)
+                    true
+                } else {
+                    val speaker = devices.firstOrNull { it.type == AudioDeviceInfo.TYPE_BUILTIN_SPEAKER }
+                    if (speaker != null) am.setCommunicationDevice(speaker)
+                    false
+                }
+            } else {
+                @Suppress("DEPRECATION")
+                if (previousSpeakerphoneOn == null) previousSpeakerphoneOn = am.isSpeakerphoneOn
+                @Suppress("DEPRECATION")
+                val btOrWired = am.isBluetoothScoOn || am.isWiredHeadsetOn
+                if (!btOrWired) {
+                    @Suppress("DEPRECATION")
+                    am.isSpeakerphoneOn = true
+                }
+                btOrWired
+            }
+            Log.d(TAG, "Audio routing configured (externalHeadset=$hasExternalHeadset)")
+        }.onFailure { err ->
+            Log.w(TAG, "Could not adjust speakerphone routing", err)
+        }
+    }
+
+    private fun restoreAudioRouting() {
+        val am = audioManager ?: return
+        runCatching {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                am.clearCommunicationDevice()
+            } else {
+                previousSpeakerphoneOn?.let {
+                    @Suppress("DEPRECATION")
+                    am.isSpeakerphoneOn = it
+                }
+                previousSpeakerphoneOn = null
+            }
+            previousAudioMode?.let { am.mode = it }
+            previousAudioMode = null
+        }
+    }
+
     private suspend fun sendVisualOrDocContextInternal(
         session: LiveSession,
         bitmap: Bitmap?,
         summary: String?
     ) {
         runCatching {
-            val scaled = bitmap?.let { downscale(it) }
+            val scaled = bitmap?.let { downscale(it, maxDim = 960) }
             val note = buildString {
                 append("[Material compartido en pantalla por el estudiante para ${currentSubject.displayName}] ")
                 if (!summary.isNullOrBlank()) {
@@ -272,63 +442,37 @@ class GeminiLiveVoiceEngine(
                     text(note)
                 }
             )
+            lastActivityTimestampMs = System.currentTimeMillis()
         }.onFailure { err ->
             Log.w(TAG, "Failed sending multimodal context to LiveSession", err)
         }
     }
 
-    fun stopLiveSession() {
-        sessionJob?.cancel()
-        wavePulseJob?.cancel()
-        engineScope.launch {
-            closeExistingSession()
-            withContext(Dispatchers.Main.immediate) {
-                onWaveAmplitude(0f)
-                onStateChanged(LiveConnectionState.DISCONNECTED, "Listo para conversar")
-            }
-        }
-    }
-
-    fun release() {
-        sessionJob?.cancel()
-        wavePulseJob?.cancel()
-        engineScope.launch {
-            closeExistingSession()
-            engineScope.cancel()
-        }
-    }
-
-    private fun startWaveActivityMonitor() {
-        wavePulseJob?.cancel()
-        wavePulseJob = engineScope.launch {
-            var tick = 0
-            while (isActive && isSessionActive) {
-                tick++
-                val recentlyActive = (System.currentTimeMillis() - lastActivityTimestampMs) < 1_600L
-                val level = if (recentlyActive) {
-                    (0.45f + 0.42f * kotlin.math.abs(kotlin.math.sin(tick * 0.45f))).coerceIn(0.25f, 0.96f)
-                } else {
-                    (0.18f + 0.14f * kotlin.math.abs(kotlin.math.sin(tick * 0.25f))).coerceIn(0.12f, 0.35f)
-                }
-                withContext(Dispatchers.Main.immediate) {
-                    onWaveAmplitude(level)
-                }
-                delay(85L)
-            }
-        }
-    }
-
     private suspend fun closeExistingSession() {
+        audioLoopActive = false
         val existing = activeSession
         activeSession = null
         if (existing != null) {
             runCatching { existing.stopAudioConversation() }
             runCatching { existing.close() }
         }
+        restoreAudioRouting()
     }
 
-    private fun downscale(bmp: Bitmap): Bitmap {
-        val maxDim = 960
+    private fun friendlyLiveErrorMessage(err: Throwable): String {
+        val raw = "${err::class.simpleName} ${err.message}".lowercase()
+        return when {
+            "403" in raw || "appcheck" in raw || "app check" in raw || "attestation" in raw || "token" in raw ->
+                "Verificación de seguridad pendiente en este teléfono (App Check). Cambiando a turno de voz."
+            "permission" in raw || "record" in raw ->
+                "Revisa el permiso de micrófono para usar Voz en Vivo."
+            "timeout" in raw || "network" in raw || "unable to resolve host" in raw ->
+                "Conexión lenta o sin red para Voz en Vivo. Usando modo turno."
+            else -> err.localizedMessage ?: "Cambiando a turno de voz con Gemini."
+        }
+    }
+
+    private fun downscale(bmp: Bitmap, maxDim: Int): Bitmap {
         if (bmp.width <= maxDim && bmp.height <= maxDim) return bmp
         val ratio = minOf(maxDim.toFloat() / bmp.width, maxDim.toFloat() / bmp.height)
         return bmp.scale(

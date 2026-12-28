@@ -60,6 +60,7 @@ import androidx.compose.material.icons.rounded.DataUsage
 import androidx.compose.material.icons.rounded.Description
 import androidx.compose.material.icons.rounded.Draw
 import androidx.compose.material.icons.rounded.Functions
+import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Image
 import androidx.compose.material.icons.rounded.Lightbulb
 import androidx.compose.material.icons.rounded.Lock
@@ -164,7 +165,7 @@ internal fun ChatTutorHeaderBar(
     reduceMotion: Boolean,
     onOpenDrawer: () -> Unit,
     onOpenUsageSheet: () -> Unit,
-    onNewSession: () -> Unit,
+    onOpenHistory: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val haptics = LocalNoviqHaptics.current
@@ -244,15 +245,15 @@ internal fun ChatTutorHeaderBar(
                 IconButton(
                     onClick = {
                         haptics.tap()
-                        onNewSession()
+                        onOpenHistory()
                     },
                     modifier = Modifier
                         .minimumInteractiveComponentSize()
-                        .testTag("new_session_button")
+                        .testTag("open_history_drawer_button")
                 ) {
                     Icon(
-                        imageVector = Icons.Rounded.AddComment,
-                        contentDescription = "Nuevo chat",
+                        imageVector = Icons.Rounded.History,
+                        contentDescription = "Abrir historial de chats",
                         tint = MaterialTheme.colorScheme.onSurface
                     )
                 }
@@ -550,7 +551,7 @@ internal fun ChatTutorQuickAccessBar(
             modifier = Modifier
                 .fillMaxWidth()
                 .clip(CircleShape)
-                .padding(horizontal = 4.dp, vertical = 2.dp)
+                .padding(horizontal = 8.dp, vertical = 2.dp)
                 .onGloballyPositioned { coords ->
                     quickBarViewportWidthPx = coords.size.width.toFloat()
                 }
@@ -558,7 +559,7 @@ internal fun ChatTutorQuickAccessBar(
             Row(
                 modifier = Modifier
                     .horizontalScroll(modeChipsScroll)
-                    .padding(start = 6.dp, end = 16.dp)
+                    .padding(start = 10.dp, end = 16.dp)
                     .drawBehind {
                         if (quickDropW > 4f && quickDropInitialized) {
                             val stretch = (quickDropStretch * 0.22f).coerceAtMost(22.dp.toPx())

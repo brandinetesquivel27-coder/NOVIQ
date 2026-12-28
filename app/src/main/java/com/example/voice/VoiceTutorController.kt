@@ -11,6 +11,7 @@ import android.speech.SpeechRecognizer
 import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
 import android.util.Log
+import com.example.data.repository.GeminiLiveVoice
 import com.example.data.repository.StudyLanguage
 import java.util.Locale
 import java.util.UUID
@@ -52,6 +53,14 @@ class VoiceTutorController(
     private var activeStudyLanguage: StudyLanguage = StudyLanguage.ES_LATAM
     private var cachedSelectedVoice: android.speech.tts.Voice? = null
     private var cachedVoiceKey: String = ""
+    private var geminiVoicePreset: GeminiLiveVoice = GeminiLiveVoice.KORE
+    private var useGeminiTts: Boolean = true
+    private val geminiTtsEngine: GeminiTtsEngine = GeminiTtsEngine(
+        context = context.applicationContext,
+        onStart = { onSpeakingStarted() },
+        onDone = { onSpeakingFinished() },
+        onFallbackNeeded = { cleanText -> speakWithLocalTts(cleanText) }
+    )
 
     val isRecognitionAvailable: Boolean
         get() = runCatching { SpeechRecognizer.isRecognitionAvailable(context) }.getOrDefault(false)
@@ -186,6 +195,11 @@ class VoiceTutorController(
     fun setSpeechRate(rate: Float) {
         speechRate = rate.coerceIn(0.8f, 1.25f)
         runCatching { textToSpeech?.setSpeechRate(speechRate) }
+    }
+
+    fun setGeminiVoicePreset(preset: GeminiLiveVoice, enabled: Boolean = true) {
+        geminiVoicePreset = preset
+        useGeminiTts = enabled
     }
 
     fun setVoiceConfig(rate: Float, pitch: Float, voiceName: String) {
@@ -358,6 +372,23 @@ class VoiceTutorController(
 
     fun speak(rawText: String) {
         val cleanText = cleanForSpeech(rawText)
+        if (cleanText.isBlank()) {
+            onSpeakingFinished()
+            return
+        }
+        if (useGeminiTts && preferredVoiceName.isBlank()) {
+            runCatching { textToSpeech?.stop() }
+            geminiTtsEngine.speak(
+                rawText = cleanText,
+                voicePreset = geminiVoicePreset,
+                speechRate = speechRate
+            )
+            return
+        }
+        speakWithLocalTts(cleanText)
+    }
+
+    private fun speakWithLocalTts(cleanText: String) {
         val tts = textToSpeech
         if (cleanText.isBlank() || !isTtsReady || tts == null) {
             onSpeakingFinished()
@@ -374,10 +405,12 @@ class VoiceTutorController(
     }
 
     fun stopSpeaking() {
+        geminiTtsEngine.stop()
         runCatching { textToSpeech?.stop() }
     }
 
     fun release() {
+        geminiTtsEngine.release()
         mainHandler.post {
             runCatching {
                 speechRecognizer?.destroy()
