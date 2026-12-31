@@ -237,4 +237,35 @@ class NoviqUpgradesRobolectricTest {
         // Chemistry badge is displayed
         composeTestRule.onNodeWithText("Química").assertIsDisplayed()
     }
+
+    @Test
+    fun `svg diagram card renders single and odd stroke dasharray without crashing`() {
+        val svg = """
+            <svg viewBox="0 0 200 120" xmlns="http://www.w3.org/2000/svg">
+                <line x1="10" y1="20" x2="180" y2="20" stroke="#1D4ED8" stroke-width="2" stroke-dasharray="5" />
+                <rect x="20" y="40" width="120" height="50" fill="none" stroke="#0EA5E9" stroke-width="2" stroke-dasharray="6,3,2" />
+                <circle cx="160" cy="65" r="20" fill="none" stroke="#22C55E" stroke-width="2" stroke-dasharray="0" />
+            </svg>
+        """.trimIndent()
+
+        composeTestRule.setContent {
+            NoviqTheme(
+                themeMode = ThemeMode.DARK,
+                visualVariant = VisualVariant.SERENE_SKY,
+                liquidGlassEnabled = true,
+                reduceMotion = true
+            ) {
+                com.example.ui.components.SvgDiagramCard(
+                    svgMarkup = svg,
+                    caption = "Esquema con trazos",
+                    animateReveal = false,
+                    reduceMotion = true
+                )
+            }
+        }
+
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("svg_diagram_card").assertIsDisplayed()
+        composeTestRule.onNodeWithText("Esquema con trazos").assertIsDisplayed()
+    }
 }

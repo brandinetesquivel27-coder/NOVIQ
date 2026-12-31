@@ -813,8 +813,13 @@ object SvgParser {
                 next.copy(strokeDashArray = null)
             } else {
                 val vals = NUMBER_REGEX.findAll(raw).mapNotNull { it.value.toFloatOrNull() }
-                    .filter { it > 0f }.toList()
-                next.copy(strokeDashArray = if (vals.isNotEmpty()) vals.toFloatArray() else null)
+                    .filter { it.isFinite() && it > 0f }.toList()
+                val normalized = when {
+                    vals.isEmpty() -> null
+                    vals.size % 2 == 1 -> (vals + vals).toFloatArray()
+                    else -> vals.toFloatArray()
+                }
+                next.copy(strokeDashArray = normalized)
             }
         }
         prop("stroke-linecap")?.let { raw ->
@@ -1028,13 +1033,23 @@ private fun DrawScope.renderSvgDocument(
             val fillColor = st.fill?.copy(alpha = (st.fill.alpha * st.fillOpacity * nodeOpacity).coerceIn(0f, 1f))
             val strokeColor = st.stroke?.copy(alpha = (st.stroke.alpha * st.strokeOpacity * nodeOpacity).coerceIn(0f, 1f))
             val strokeSpec = if (strokeColor != null && st.strokeWidth > 0f) {
+                val safeDashEffect = st.strokeDashArray?.let { raw ->
+                    val validEven = raw.size >= 2 && raw.size % 2 == 0 && raw.all { it.isFinite() && it > 0f }
+                    val safeIntervals = if (validEven) {
+                        raw
+                    } else {
+                        val clean = raw.filter { it.isFinite() && it > 0f }
+                        if (clean.isEmpty()) null
+                        else if (clean.size % 2 == 1) (clean + clean).toFloatArray()
+                        else clean.toFloatArray()
+                    }
+                    safeIntervals?.takeIf { it.size >= 2 }?.let { PathEffect.dashPathEffect(it, 0f) }
+                }
                 Stroke(
                     width = st.strokeWidth,
                     cap = st.strokeLineCap,
                     join = st.strokeLineJoin,
-                    pathEffect = st.strokeDashArray?.takeIf { it.isNotEmpty() }?.let {
-                        PathEffect.dashPathEffect(it, 0f)
-                    }
+                    pathEffect = safeDashEffect
                 )
             } else null
 
