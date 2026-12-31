@@ -213,7 +213,7 @@ fun AuthScreen(
     val copy = remember(studyLanguage) { NoviqCopy.forLanguage(studyLanguage) }
 
     // 0 = Bienvenida (Empezar only), 1 = Grado/Sección, 2 = Idioma, 3 = Accesibilidad, 4 = Google/Invitado, 5 = Configurado
-    var wizardStep by rememberSaveable(welcomeSetupCompleted) {
+    var wizardStep by rememberSaveable {
         mutableIntStateOf(if (welcomeSetupCompleted) 4 else 0)
     }
     var slideDirection by remember { mutableIntStateOf(1) }

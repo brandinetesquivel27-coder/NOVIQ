@@ -545,6 +545,7 @@ class TutorViewModel(
                     isGuestMode -> AutoModelTier.AUTO_ECO_LITE
                     effectiveDeepReasoning && currentUsage.isModeAvailable(com.example.data.model.QuotaUsageMode.DEEP) -> AutoModelTier.AUTO_DEEP_REASONING
                     effectiveEngine == com.example.data.repository.AssistantEngineMode.DEEP_ARGON && currentUsage.generalUsageRatio() < 0.90f -> AutoModelTier.AUTO_DEEP_REASONING
+                    effectiveEngine == com.example.data.repository.AssistantEngineMode.AUTO_REASONING -> AutoModelTier.AUTO_PRO_FLASH
                     else -> AutoModelTier.AUTO_ECO_LITE
                 }
                 val profile = userProfile.value
@@ -757,6 +758,7 @@ class TutorViewModel(
                     isGuestMode -> AutoModelTier.AUTO_ECO_LITE
                     effectiveDeepReasoning && currentUsage.isModeAvailable(com.example.data.model.QuotaUsageMode.DEEP) -> AutoModelTier.AUTO_DEEP_REASONING
                     effectiveEngine == com.example.data.repository.AssistantEngineMode.DEEP_ARGON && currentUsage.generalUsageRatio() < 0.90f -> AutoModelTier.AUTO_DEEP_REASONING
+                    effectiveEngine == com.example.data.repository.AssistantEngineMode.AUTO_REASONING -> AutoModelTier.AUTO_PRO_FLASH
                     else -> AutoModelTier.AUTO_ECO_LITE
                 }
                 val profile = userProfile.value

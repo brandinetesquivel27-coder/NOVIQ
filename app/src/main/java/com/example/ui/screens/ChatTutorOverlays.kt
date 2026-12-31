@@ -100,6 +100,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -116,10 +117,12 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInParent
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -242,9 +245,19 @@ internal fun ChatTutorHeaderBar(
                     isWarning = usedPct >= 85 || !todayUsage.isModeAvailable(activeQuotaMode),
                     onClick = onOpenUsageSheet
                 )
+                var historySpinCount by remember { mutableIntStateOf(0) }
+                val historyIconRotation by animateFloatAsState(
+                    targetValue = historySpinCount * -360f,
+                    animationSpec = if (reduceMotion) tween(0) else spring(
+                        dampingRatio = 0.66f,
+                        stiffness = 260f
+                    ),
+                    label = "header_history_icon_spin"
+                )
                 IconButton(
                     onClick = {
                         haptics.tap()
+                        historySpinCount++
                         onOpenHistory()
                     },
                     modifier = Modifier
@@ -254,7 +267,8 @@ internal fun ChatTutorHeaderBar(
                     Icon(
                         imageVector = Icons.Rounded.History,
                         contentDescription = "Abrir historial de chats",
-                        tint = MaterialTheme.colorScheme.onSurface
+                        tint = MaterialTheme.colorScheme.onSurface,
+                        modifier = Modifier.graphicsLayer { rotationZ = historyIconRotation }
                     )
                 }
             }
@@ -439,20 +453,32 @@ internal fun ChatTutorQuickAccessBar(
         !isGuestMode && deepReasoningEnabled -> "deep"
         else -> "mode_${selectedMode.name.lowercase()}"
     }
+    val density = LocalDensity.current
+    val quickContentPadDp = 14.dp
+    val quickContentPadPx = with(density) { quickContentPadDp.toPx() }
+    var quickCenterInitialized by remember { mutableStateOf(false) }
     val activeQuickBounds = quickChipBounds[activeQuickKey]
-    LaunchedEffect(activeQuickKey, activeQuickBounds, quickBarViewportWidthPx) {
+    LaunchedEffect(activeQuickKey, activeQuickBounds, quickBarViewportWidthPx, modeChipsScroll.maxValue) {
         val b = quickChipBounds[activeQuickKey]
-        if (b != null && quickBarViewportWidthPx > 0f) {
-            val targetScroll = (b.first + b.second / 2f - quickBarViewportWidthPx / 2f)
+        if (b != null && quickBarViewportWidthPx > 0f && modeChipsScroll.maxValue > 0) {
+            // b.first is measured relative to the unpadded inner Row, so add the leading padding
+            // once to get the true scroll-space coordinate.
+            val chipCenterInScroll = quickContentPadPx + b.first + b.second / 2f
+            val targetScroll = (chipCenterInScroll - quickBarViewportWidthPx / 2f)
                 .toInt()
                 .coerceIn(0, modeChipsScroll.maxValue)
-            modeChipsScroll.animateScrollTo(
-                value = targetScroll,
-                animationSpec = if (reduceMotion) tween(0) else spring(
-                    dampingRatio = 0.80f,
-                    stiffness = 340f
+            if (!quickCenterInitialized || reduceMotion) {
+                modeChipsScroll.scrollTo(targetScroll)
+                quickCenterInitialized = true
+            } else {
+                modeChipsScroll.animateScrollTo(
+                    value = targetScroll,
+                    animationSpec = spring(
+                        dampingRatio = 0.80f,
+                        stiffness = 340f
+                    )
                 )
-            )
+            }
         }
     }
     var quickDropInitialized by remember { mutableStateOf(false) }
@@ -556,28 +582,32 @@ internal fun ChatTutorQuickAccessBar(
                     quickBarViewportWidthPx = coords.size.width.toFloat()
                 }
         ) {
-            Row(
+            // Separate scrollable padded Box from the inner Row so FilterChip.positionInParent().x
+            // shares the EXACT same origin as Row's drawBehind (no double-counted padding or scroll offset).
+            Box(
                 modifier = Modifier
                     .horizontalScroll(modeChipsScroll)
-                    .padding(start = 10.dp, end = 16.dp)
-                    .drawBehind {
+                    .padding(horizontal = quickContentPadDp)
+            ) {
+                Row(
+                    modifier = Modifier.drawBehind {
                         if (quickDropW > 4f && quickDropInitialized) {
-                            val stretch = (quickDropStretch * 0.22f).coerceAtMost(22.dp.toPx())
+                            val stretch = (quickDropStretch * 0.22f).coerceAtMost(20.dp.toPx())
                             val w = quickDropW + stretch
-                            val x = (quickDropX - stretch / 2f).coerceAtLeast(0f)
-                            val padY = 4.dp.toPx()
-                            val h = (size.height - padY * 2f).coerceAtLeast(24.dp.toPx())
+                            val x = quickDropX - stretch / 2f
+                            val h = 34.dp.toPx().coerceAtMost(size.height)
+                            val topY = (size.height - h) / 2f
                             drawRoundRect(
-                                color = quickDropAccent.copy(alpha = if (isDarkSurface) 0.28f else 0.16f),
-                                topLeft = Offset(x, padY),
+                                color = quickDropAccent.copy(alpha = if (isDarkSurface) 0.30f else 0.16f),
+                                topLeft = Offset(x, topY),
                                 size = Size(w, h),
                                 cornerRadius = CornerRadius(h / 2f, h / 2f)
                             )
                         }
                     },
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
                 FilterChip(
                     selected = showSubjectBoardSheet,
                     onClick = {
@@ -721,7 +751,10 @@ internal fun ChatTutorQuickAccessBar(
                             Text(mode.label, style = MaterialTheme.typography.labelMedium, maxLines = 1, softWrap = false)
                         },
                         modifier = Modifier
-                            .scale(chipScale)
+                            .graphicsLayer {
+                                scaleX = chipScale
+                                scaleY = chipScale
+                            }
                             .onGloballyPositioned { c ->
                                 quickChipBounds[modeKey] = c.positionInParent().x to c.size.width.toFloat()
                             }
@@ -757,6 +790,7 @@ internal fun ChatTutorQuickAccessBar(
                         }
                         .testTag("deep_reasoning_chip")
                 )
+            }
             }
         }
     }
@@ -859,23 +893,42 @@ internal fun ChatTutorComposerSection(
         canSend -> ComposerSendVisualState.READY
         else -> ComposerSendVisualState.IDLE
     }
+    val isDarkComposer = LocalIsDarkTheme.current
+    val sparklesGlassActive = sendButtonState == ComposerSendVisualState.IDLE && showStarterPreview
     val sendContainerColor by animateColorAsState(
         targetValue = when (sendButtonState) {
             ComposerSendVisualState.READY -> MaterialTheme.colorScheme.primary
             ComposerSendVisualState.SENDING -> MaterialTheme.colorScheme.primaryContainer
             ComposerSendVisualState.IDLE -> if (showStarterPreview) {
-                MaterialTheme.colorScheme.primaryContainer
+                // Active state: transparent frosted glassmorphism (Liquid Glass)
+                if (isDarkComposer) Color(0xFFBAE6FD).copy(alpha = 0.14f) else Color.White.copy(alpha = 0.42f)
             } else {
-                MaterialTheme.colorScheme.surfaceVariant
+                // Inactive state: medium-blue pill tone
+                if (isDarkComposer) Color(0xFF1F5499).copy(alpha = 0.90f) else Color(0xFF3B82F6).copy(alpha = 0.88f)
             }
         },
-        animationSpec = if (reduceMotion) tween(0) else tween(220),
+        animationSpec = if (reduceMotion) tween(0) else tween(240, easing = FastOutSlowInEasing),
         label = "send_container_color"
     )
+    val sparklesIconTint by animateColorAsState(
+        targetValue = when {
+            showStarterPreview && isDarkComposer -> Color(0xFFE0F7FF)
+            showStarterPreview -> Color(0xFF0284C7)
+            isDarkComposer -> Color(0xFFE0F2FE)
+            else -> Color.White
+        },
+        animationSpec = if (reduceMotion) tween(0) else tween(220),
+        label = "sparkles_icon_tint"
+    )
     val sendScale by animateFloatAsState(
-        targetValue = if ((sendButtonState == ComposerSendVisualState.READY || showStarterPreview) && !reduceMotion) 1.06f else 1f,
-        animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy),
+        targetValue = if ((sendButtonState == ComposerSendVisualState.READY || showStarterPreview) && !reduceMotion) 1.07f else 1f,
+        animationSpec = spring(dampingRatio = 0.62f, stiffness = 360f),
         label = "send_scale"
+    )
+    val sparklesHaloAlpha by animateFloatAsState(
+        targetValue = if (sparklesGlassActive) 1f else 0f,
+        animationSpec = if (reduceMotion) tween(0) else tween(280, easing = FastOutSlowInEasing),
+        label = "sparkles_glass_halo"
     )
     val glowPhase = if (reduceMotion) {
         0.35f
@@ -1029,58 +1082,137 @@ internal fun ChatTutorComposerSection(
                         .testTag("chat_input_field")
                 )
 
-                Surface(
-                    shape = CircleShape,
-                    color = sendContainerColor,
+                val sparklesBorderBrush = when {
+                    sendButtonState == ComposerSendVisualState.IDLE && showStarterPreview -> Brush.linearGradient(
+                        colors = if (isDarkComposer) {
+                            listOf(
+                                Color.White.copy(alpha = 0.88f),
+                                Color(0xFF7DD3FC).copy(alpha = 0.62f),
+                                Color.White.copy(alpha = 0.24f),
+                                Color(0xFF38BDF8).copy(alpha = 0.56f)
+                            )
+                        } else {
+                            listOf(
+                                Color.White.copy(alpha = 0.96f),
+                                Color(0xFF38BDF8).copy(alpha = 0.58f),
+                                Color.White.copy(alpha = 0.65f),
+                                Color(0xFF60A5FA).copy(alpha = 0.48f)
+                            )
+                        }
+                    )
+                    sendButtonState == ComposerSendVisualState.IDLE -> Brush.linearGradient(
+                        colors = listOf(
+                            Color(0xFF93C5FD).copy(alpha = if (isDarkComposer) 0.46f else 0.65f),
+                            Color(0xFF60A5FA).copy(alpha = if (isDarkComposer) 0.24f else 0.40f)
+                        )
+                    )
+                    else -> null
+                }
+                val sparklesSheenBrush = if (sparklesGlassActive) {
+                    Brush.linearGradient(
+                        colors = if (isDarkComposer) {
+                            listOf(
+                                Color.White.copy(alpha = 0.34f),
+                                Color(0xFF7DD3FC).copy(alpha = 0.08f),
+                                Color.Transparent,
+                                Color(0xFF38BDF8).copy(alpha = 0.18f)
+                            )
+                        } else {
+                            listOf(
+                                Color.White.copy(alpha = 0.72f),
+                                Color(0xFFE0F2FE).copy(alpha = 0.28f),
+                                Color.White.copy(alpha = 0.16f),
+                                Color(0xFFBAE6FD).copy(alpha = 0.34f)
+                            )
+                        },
+                        start = Offset.Zero,
+                        end = Offset(120f, 120f)
+                    )
+                } else null
+
+                Box(
+                    contentAlignment = Alignment.Center,
                     modifier = Modifier
                         .padding(end = 2.dp, bottom = 2.dp)
-                        .scale(sendScale)
                         .size(48.dp)
-                ) {
-                    IconButton(
-                        onClick = {
-                            if (canSend) {
-                                onTriggerSend()
-                            } else if (canClickComposerAction) {
-                                haptics.tap()
-                                onToggleStarterPreview()
+                        .scale(sendScale)
+                        .drawBehind {
+                            if (sparklesHaloAlpha > 0.01f) {
+                                val haloColor = if (isDarkComposer) Color(0xFF38BDF8) else Color(0xFF60A5FA)
+                                drawCircle(
+                                    brush = Brush.radialGradient(
+                                        colors = listOf(
+                                            haloColor.copy(alpha = 0.42f * sparklesHaloAlpha),
+                                            haloColor.copy(alpha = 0.12f * sparklesHaloAlpha),
+                                            Color.Transparent
+                                        )
+                                    ),
+                                    radius = size.minDimension * 0.64f
+                                )
                             }
+                        }
+                ) {
+                    Surface(
+                        shape = CircleShape,
+                        color = sendContainerColor,
+                        border = sparklesBorderBrush?.let {
+                            BorderStroke(
+                                width = if (sparklesGlassActive) 1.35.dp else 1.dp,
+                                brush = it
+                            )
                         },
-                        enabled = canClickComposerAction,
-                        modifier = Modifier.testTag("send_message_button")
-                    ) {
-                        AnimatedContent(
-                            targetState = sendButtonState,
-                            transitionSpec = {
-                                if (reduceMotion) {
-                                    fadeIn(tween(0)) togetherWith fadeOut(tween(0))
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .clip(CircleShape)
+                            .then(
+                                if (sparklesSheenBrush != null) {
+                                    Modifier.background(sparklesSheenBrush, CircleShape)
                                 } else {
-                                    (fadeIn(tween(180)) + scaleIn(initialScale = 0.72f)) togetherWith
-                                        (fadeOut(tween(140)) + scaleOut(targetScale = 0.72f))
+                                    Modifier
+                                }
+                            )
+                    ) {
+                        IconButton(
+                            onClick = {
+                                if (canSend) {
+                                    onTriggerSend()
+                                } else if (canClickComposerAction) {
+                                    haptics.tap()
+                                    onToggleStarterPreview()
                                 }
                             },
-                            label = "send_icon_morph"
-                        ) { state ->
-                            when (state) {
-                                ComposerSendVisualState.SENDING -> NoviqFluidLoader(
-                                    reduceMotion = reduceMotion,
-                                    size = 22.dp
-                                )
-                                ComposerSendVisualState.READY -> Icon(
-                                    imageVector = Icons.AutoMirrored.Rounded.Send,
-                                    contentDescription = "Enviar consulta a Noviq",
-                                    tint = MaterialTheme.colorScheme.onPrimary
-                                )
-                                ComposerSendVisualState.IDLE -> Icon(
-                                    imageVector = Icons.Rounded.AutoAwesome,
-                                    contentDescription = "Vista previa de sugerencias rápidas",
-                                    tint = if (showStarterPreview) {
-                                        MaterialTheme.colorScheme.primary
+                            enabled = canClickComposerAction,
+                            modifier = Modifier.testTag("send_message_button")
+                        ) {
+                            AnimatedContent(
+                                targetState = sendButtonState,
+                                transitionSpec = {
+                                    if (reduceMotion) {
+                                        fadeIn(tween(0)) togetherWith fadeOut(tween(0))
                                     } else {
-                                        MaterialTheme.colorScheme.onSurfaceVariant
-                                    },
-                                    modifier = Modifier.size(20.dp)
-                                )
+                                        (fadeIn(tween(180)) + scaleIn(initialScale = 0.72f)) togetherWith
+                                            (fadeOut(tween(140)) + scaleOut(targetScale = 0.72f))
+                                    }
+                                },
+                                label = "send_icon_morph"
+                            ) { state ->
+                                when (state) {
+                                    ComposerSendVisualState.SENDING -> NoviqFluidLoader(
+                                        reduceMotion = reduceMotion,
+                                        size = 22.dp
+                                    )
+                                    ComposerSendVisualState.READY -> Icon(
+                                        imageVector = Icons.AutoMirrored.Rounded.Send,
+                                        contentDescription = "Enviar consulta a Noviq",
+                                        tint = MaterialTheme.colorScheme.onPrimary
+                                    )
+                                    ComposerSendVisualState.IDLE -> Icon(
+                                        imageVector = Icons.Rounded.AutoAwesome,
+                                        contentDescription = "Vista previa de sugerencias rápidas",
+                                        tint = sparklesIconTint,
+                                        modifier = Modifier.size(20.dp)
+                                    )
+                                }
                             }
                         }
                     }

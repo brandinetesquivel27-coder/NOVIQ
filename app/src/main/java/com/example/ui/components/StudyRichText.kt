@@ -14,7 +14,9 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
@@ -25,6 +27,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.text.AnnotatedString
@@ -278,12 +281,19 @@ fun StudyRichText(
                                     shape = RoundedCornerShape(50),
                                     color = accentColor.copy(alpha = 0.16f)
                                 ) {
+                                    val formulaBadge = when {
+                                        block.formula.contains("\\ce{") || block.formula.contains("->") || block.formula.contains("→") || block.formula.contains("⇌") -> "Química"
+                                        block.formula.contains("sin", ignoreCase = true) || block.formula.contains("sen", ignoreCase = true) ||
+                                            block.formula.contains("cos", ignoreCase = true) || block.formula.contains("tan", ignoreCase = true) ||
+                                            block.formula.contains("cateto", ignoreCase = true) || block.formula.contains("hipotenusa", ignoreCase = true) ||
+                                            block.formula.contains("pitagoras", ignoreCase = true) || block.formula.contains("pitágoras", ignoreCase = true) -> "Trigonometría"
+                                        block.formula.contains("m/s") || block.formula.contains("v_0") || block.formula.contains("kg") ||
+                                            block.formula.contains("J") || block.formula.contains("N") || block.formula.contains("F =") ||
+                                            block.formula.contains("v =") || block.formula.contains("a =") || block.formula.contains("E_") -> "Física"
+                                        else -> "Fórmula"
+                                    }
                                     Text(
-                                        text = if (block.formula.contains("\\ce{") || block.formula.contains("->") || block.formula.contains("\\rightleftharpoons")) {
-                                            "Ecuación"
-                                        } else {
-                                            "Fórmula"
-                                        },
+                                        text = formulaBadge,
                                         style = MaterialTheme.typography.labelSmall,
                                         fontWeight = FontWeight.Bold,
                                         color = accentColor,
@@ -293,14 +303,15 @@ fun StudyRichText(
                             }
                             Column(
                                 modifier = Modifier.horizontalScroll(rememberScrollState()),
-                                verticalArrangement = Arrangement.spacedBy(6.dp)
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
                                 block.formula
-                                    .lines()
+                                    .split(Regex("""\\\\|\r?\n"""))
+                                    .map { it.trim() }
                                     .filter { it.isNotBlank() }
                                     .forEach { formulaLine ->
                                         MathFormulaLineView(
-                                            formulaLine = formulaLine.trim(),
+                                            formulaLine = formulaLine,
                                             textColor = textColor,
                                             accentColor = accentColor
                                         )
@@ -703,22 +714,35 @@ private fun formatInlineRichText(
             }
         }
 
-        // Superscript outside math: ^{...} or ^2 / ^3 / ^n (when preceded by non-space)
+        // Superscript outside math: ^{...} or ^2 / ^3 / ^n or degree ^o / ^\circ
         if (raw[idx] == '^' && idx > 0 && !raw[idx - 1].isWhitespace() && idx + 1 < len) {
             if (raw[idx + 1] == '{') {
                 val close = raw.indexOf('}', idx + 2)
                 if (close > idx + 2) {
-                    withStyle(
-                        SpanStyle(
-                            baselineShift = BaselineShift.Superscript,
-                            fontSize = scriptSize
-                        )
-                    ) {
-                        append(replaceLatexTokens(raw.substring(idx + 2, close)))
+                    val content = raw.substring(idx + 2, close)
+                    if (content == "o" || content == "\\circ" || content == "\\degree") {
+                        append("°")
+                    } else {
+                        withStyle(
+                            SpanStyle(
+                                baselineShift = BaselineShift.Superscript,
+                                fontSize = scriptSize
+                            )
+                        ) {
+                            append(replaceLatexTokens(content))
+                        }
                     }
                     idx = close + 1
                     continue
                 }
+            } else if (raw[idx + 1] == 'o' && (idx + 2 >= len || !raw[idx + 2].isLetter())) {
+                append("°")
+                idx += 2
+                continue
+            } else if (raw.startsWith("^\\circ", idx)) {
+                append("°")
+                idx += 6
+                continue
             } else if (raw[idx + 1].isLetterOrDigit() || raw[idx + 1] == '+' || raw[idx + 1] == '-') {
                 var end = idx + 1
                 while (end < len && (raw[end].isDigit() || raw[end] == '+' || raw[end] == '-' || (end == idx + 1 && raw[end].isLetter()))) {
@@ -733,6 +757,39 @@ private fun formatInlineRichText(
                     append(raw.substring(idx + 1, end))
                 }
                 idx = end
+                continue
+            }
+        }
+
+        // Common Greek or math symbols outside of math mode (e.g. \theta, \alpha, \pi)
+        if (raw[idx] == '\\' && idx + 1 < len && raw[idx + 1].isLetter()) {
+            val potentialToken = raw.substring(idx).takeWhile { it == '\\' || it.isLetter() }
+            val quickSymbol = when (potentialToken) {
+                "\\theta", "\\vartheta" -> "θ"
+                "\\alpha" -> "α"
+                "\\beta" -> "β"
+                "\\gamma" -> "γ"
+                "\\delta" -> "δ"
+                "\\Delta" -> "Δ"
+                "\\pi" -> "π"
+                "\\sigma" -> "σ"
+                "\\omega" -> "ω"
+                "\\Omega" -> "Ω"
+                "\\lambda" -> "λ"
+                "\\mu" -> "μ"
+                "\\times" -> "×"
+                "\\cdot" -> "·"
+                "\\pm" -> "±"
+                "\\approx" -> "≈"
+                "\\ne", "\\neq" -> "≠"
+                "\\le", "\\leq" -> "≤"
+                "\\ge", "\\geq" -> "≥"
+                "\\degree", "\\circ" -> "°"
+                else -> null
+            }
+            if (quickSymbol != null) {
+                append(quickSymbol)
+                idx += potentialToken.length
                 continue
             }
         }
@@ -898,13 +955,13 @@ private fun MathFormulaLineView(
     textColor: Color,
     accentColor: Color
 ) {
-    // Visual stacked fraction rendering when a display line has a top-level \frac{num}{den}
-    val fracMatch = Regex("""^(.*?)\\frac\{([^{}]+)\}\{([^{}]+)\}(.*)$""").find(formulaLine)
-    if (fracMatch != null && !formulaLine.contains("\\begin{cases}")) {
-        val prefix = fracMatch.groupValues[1].trim()
-        val num = fracMatch.groupValues[2].trim()
-        val den = fracMatch.groupValues[3].trim()
-        val suffix = fracMatch.groupValues[4].trim()
+    val cleanLine = formulaLine.trim()
+    val parsedFrac = if (!cleanLine.contains("\\begin{cases}")) parseFirstFraction(cleanLine) else null
+    if (parsedFrac != null) {
+        val prefix = parsedFrac.prefix.trim()
+        val num = parsedFrac.numerator.trim()
+        val den = parsedFrac.denominator.trim()
+        val suffix = parsedFrac.suffix.trim()
         Row(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(6.dp)
@@ -921,10 +978,14 @@ private fun MathFormulaLineView(
             }
             Column(
                 horizontalAlignment = Alignment.CenterHorizontally,
-                modifier = Modifier.padding(horizontal = 2.dp)
+                modifier = Modifier
+                    .width(IntrinsicSize.Min)
+                    .padding(horizontal = 2.dp)
             ) {
+                val cleanNum = stripLatexFormattingCommands(num)
+                val cleanDen = stripLatexFormattingCommands(den)
                 Text(
-                    text = formatMathExpression(num, 14.sp, accentColor),
+                    text = formatMathExpression(cleanNum, 14.sp, accentColor),
                     style = MaterialTheme.typography.bodyMedium.copy(
                         fontFamily = FontFamily.Serif,
                         fontWeight = FontWeight.SemiBold
@@ -934,12 +995,13 @@ private fun MathFormulaLineView(
                 )
                 Box(
                     modifier = Modifier
-                        .width(maxOf(num.length, den.length).coerceIn(3, 28).times(8).dp)
-                        .height(1.4.dp)
-                        .background(accentColor.copy(alpha = 0.85f))
+                        .fillMaxWidth()
+                        .widthIn(min = 32.dp)
+                        .height(1.6.dp)
+                        .background(accentColor.copy(alpha = 0.85f), RoundedCornerShape(1.dp))
                 )
                 Text(
-                    text = formatMathExpression(den, 14.sp, accentColor),
+                    text = formatMathExpression(cleanDen, 14.sp, accentColor),
                     style = MaterialTheme.typography.bodyMedium.copy(
                         fontFamily = FontFamily.Serif,
                         fontWeight = FontWeight.SemiBold
@@ -959,7 +1021,7 @@ private fun MathFormulaLineView(
     } else {
         Text(
             text = formatMathExpression(
-                expr = formulaLine,
+                expr = cleanLine,
                 baseFontSize = 16.sp,
                 accentColor = accentColor
             ),
@@ -972,10 +1034,105 @@ private fun MathFormulaLineView(
     }
 }
 
-private fun replaceLatexTokens(input: String): String {
-    var out = input.trim()
+private fun extractBracedGroup(s: String, startIdx: Int): Pair<String, Int>? {
+    if (startIdx >= s.length || s[startIdx] != '{') return null
+    var depth = 0
+    val start = startIdx + 1
+    for (i in startIdx until s.length) {
+        if (s[i] == '{') depth++
+        else if (s[i] == '}') {
+            depth--
+            if (depth == 0) {
+                return Pair(s.substring(start, i), i + 1)
+            }
+        }
+    }
+    return null
+}
 
-    // Chemistry \ce{...} notation: auto-convert arrows and numbers after elements into subscripts
+private fun stripLatexFormattingCommands(input: String): String {
+    val commands = listOf(
+        "\\textnormal", "\\operatorname", "\\mathrm", "\\mathbf", "\\mathit",
+        "\\textbf", "\\textit", "\\text", "\\mbox", "\\mathbb"
+    )
+    var s = input
+    var changed = true
+    var loops = 0
+    while (changed && loops < 10) {
+        changed = false
+        loops++
+        for (cmd in commands) {
+            val idx = s.indexOf(cmd)
+            if (idx != -1) {
+                var braceIdx = idx + cmd.length
+                while (braceIdx < s.length && s[braceIdx].isWhitespace()) braceIdx++
+                if (braceIdx < s.length && s[braceIdx] == '{') {
+                    val extracted = extractBracedGroup(s, braceIdx)
+                    if (extracted != null) {
+                        val (content, endIdx) = extracted
+                        s = s.substring(0, idx) + content + s.substring(endIdx)
+                        changed = true
+                        break
+                    }
+                }
+            }
+        }
+    }
+    return s
+}
+
+private data class ParsedFraction(
+    val prefix: String,
+    val numerator: String,
+    val denominator: String,
+    val suffix: String
+)
+
+private fun parseFirstFraction(s: String): ParsedFraction? {
+    val tags = listOf("\\dfrac", "\\cfrac", "\\frac")
+    for (tag in tags) {
+        val idx = s.indexOf(tag)
+        if (idx != -1) {
+            var cur = idx + tag.length
+            while (cur < s.length && s[cur].isWhitespace()) cur++
+            if (cur < s.length && s[cur] == '{') {
+                val numRes = extractBracedGroup(s, cur)
+                if (numRes != null) {
+                    val (numContent, afterNum) = numRes
+                    var curDen = afterNum
+                    while (curDen < s.length && s[curDen].isWhitespace()) curDen++
+                    if (curDen < s.length && s[curDen] == '{') {
+                        val denRes = extractBracedGroup(s, curDen)
+                        if (denRes != null) {
+                            val (denContent, afterDen) = denRes
+                            val prefix = s.substring(0, idx)
+                            val suffix = s.substring(afterDen)
+                            return ParsedFraction(prefix, numContent, denContent, suffix)
+                        }
+                    }
+                }
+            }
+        }
+    }
+    return null
+}
+
+private fun replaceLatexTokens(input: String): String {
+    // 0. Normalize escaped backslashes and degrees
+    var out = input.trim()
+        .replace("\\\\sin", "\\sin")
+        .replace("\\\\cos", "\\cos")
+        .replace("\\\\tan", "\\tan")
+        .replace("\\\\theta", "\\theta")
+        .replace("\\\\frac", "\\frac")
+        .replace("\\\\dfrac", "\\dfrac")
+        .replace("\\\\sqrt", "\\sqrt")
+        .replace("\\\\text", "\\text")
+        .replace("^o", "°")
+        .replace("^{\\circ}", "°")
+        .replace("^\\circ", "°")
+
+    // 1. Chemistry \ce{...} notation: auto-convert arrows and numbers after elements into subscripts
     val ceRegex = Regex("""\\ce\{([^{}]+)\}""")
     out = ceRegex.replace(out) { match ->
         val chem = match.groupValues[1]
@@ -986,7 +1143,7 @@ private fun replaceLatexTokens(input: String): String {
         chem.replace(Regex("""([A-Za-z)\]])(\d+)""")) { m -> "${m.groupValues[1]}_${m.groupValues[2]}" }
     }
 
-    // \begin{cases} ... \end{cases}
+    // 2. \begin{cases} ... \end{cases}
     val casesRegex = Regex("""\\begin\{cases\}([\s\S]*?)\\end\{cases\}""")
     out = casesRegex.replace(out) { match ->
         val rows = match.groupValues[1].split("\\\\").map { row ->
@@ -995,19 +1152,19 @@ private fun replaceLatexTokens(input: String): String {
         "{ " + rows.joinToString(" ;  ") + " }"
     }
 
-    // \xrightarrow{cond}
+    // 3. \xrightarrow{cond}
     val xarrowRegex = Regex("""\\xrightarrow\{([^{}]+)\}""")
     out = xarrowRegex.replace(out) { " —[${it.groupValues[1].trim()}]→ " }
 
-    // \binom{n}{k}
+    // 4. \binom{n}{k}
     val binomRegex = Regex("""\\binom\{([^{}]+)\}\{([^{}]+)\}""")
     out = binomRegex.replace(out) { "C(${it.groupValues[1].trim()}, ${it.groupValues[2].trim()})" }
 
-    // \lim_{...}
+    // 5. \lim_{...}
     val limRegex = Regex("""\\lim_\{([^{}]+)\}""")
     out = limRegex.replace(out) { "lím[${it.groupValues[1].trim()}]" }
 
-    // \int_{a}^{b} and \sum_{a}^{b}
+    // 6. Bounds: \int_{a}^{b}, \sum_{a}^{b}, \prod_{a}^{b}
     val intBoundsRegex = Regex("""\\int_\{([^{}]+)\}\^\{([^{}]+)\}""")
     out = intBoundsRegex.replace(out) { "∫[${it.groupValues[1].trim()}→${it.groupValues[2].trim()}]" }
     val sumBoundsRegex = Regex("""\\sum_\{([^{}]+)\}\^\{([^{}]+)\}""")
@@ -1015,50 +1172,101 @@ private fun replaceLatexTokens(input: String): String {
     val prodBoundsRegex = Regex("""\\prod_\{([^{}]+)\}\^\{([^{}]+)\}""")
     out = prodBoundsRegex.replace(out) { "∏[${it.groupValues[1].trim()}→${it.groupValues[2].trim()}]" }
 
-    // Expand \frac{a}{b} (supports nested levels cleanly)
-    val fracRegex = Regex("""\\d?frac\{([^{}]+)\}\{([^{}]+)\}""")
-    var prev: String
-    do {
-        prev = out
-        out = fracRegex.replace(out) { match ->
-            val num = match.groupValues[1].trim()
-            val den = match.groupValues[2].trim()
-            val numWrapped = if (num.contains(' ') || num.contains('+') || num.contains('-')) "($num)" else num
-            val denWrapped = if (den.contains(' ') || den.contains('+') || den.contains('-')) "($den)" else den
-            "$numWrapped/$denWrapped"
-        }
-    } while (out != prev)
+    // 7. Expand fractions for inline text using balanced braces
+    var frac = parseFirstFraction(out)
+    var fracLoops = 0
+    while (frac != null && fracLoops < 8) {
+        fracLoops++
+        val cleanNum = stripLatexFormattingCommands(frac.numerator).trim()
+        val cleanDen = stripLatexFormattingCommands(frac.denominator).trim()
+        val numWrapped = if (cleanNum.contains(' ') || cleanNum.contains('+') || cleanNum.contains('-')) "($cleanNum)" else cleanNum
+        val denWrapped = if (cleanDen.contains(' ') || cleanDen.contains('+') || cleanDen.contains('-')) "($cleanDen)" else cleanDen
+        out = "${frac.prefix}$numWrapped / $denWrapped${frac.suffix}"
+        frac = parseFirstFraction(out)
+    }
 
+    // 8. Square roots with balanced braces
     val nthRootRegex = Regex("""\\sqrt\[([^\[\]]+)\]\{([^{}]+)\}""")
     out = nthRootRegex.replace(out) { "${it.groupValues[1].trim()}√(${it.groupValues[2].trim()})" }
 
-    val sqrtRegex = Regex("""\\sqrt\{([^{}]+)\}""")
-    out = sqrtRegex.replace(out) { "√(${it.groupValues[1].trim()})" }
+    var sqrtIdx = out.indexOf("\\sqrt{")
+    var sqrtLoops = 0
+    while (sqrtIdx != -1 && sqrtLoops < 8) {
+        sqrtLoops++
+        val braceIdx = sqrtIdx + 5
+        val extracted = extractBracedGroup(out, braceIdx)
+        if (extracted != null) {
+            val (content, endIdx) = extracted
+            out = out.substring(0, sqrtIdx) + "√($content)" + out.substring(endIdx)
+            sqrtIdx = out.indexOf("\\sqrt{")
+        } else {
+            break
+        }
+    }
 
+    // 9. Strip text/formatting wrappers
+    out = stripLatexFormattingCommands(out)
+
+    // 10. Vectors and accents
     val vecRegex = Regex("""\\vec\{([^{}]+)\}""")
-    out = vecRegex.replace(out) { "${it.groupValues[1].trim()}\u20D7" }
-
-    val overlineRegex = Regex("""\\overline\{([^{}]+)\}""")
-    out = overlineRegex.replace(out) { "${it.groupValues[1].trim()}\u0304" }
-
-    val barRegex = Regex("""\\bar\{([^{}]+)\}""")
-    out = barRegex.replace(out) { "${it.groupValues[1].trim()}\u0304" }
+    out = vecRegex.replace(out) { "${it.groupValues[1].trim()}⃗" }
 
     val hatRegex = Regex("""\\hat\{([^{}]+)\}""")
-    out = hatRegex.replace(out) { "${it.groupValues[1].trim()}\u0302" }
+    out = hatRegex.replace(out) {
+        when (it.groupValues[1].trim()) {
+            "i" -> "î"
+            "j" -> "ĵ"
+            "k" -> "k̂"
+            else -> "${it.groupValues[1].trim()}̂"
+        }
+    }
 
-    val stylingRegex = Regex("""\\(?:text|mathrm|mathbf|mathit|operatorname|mathbb)\{([^{}]+)\}""")
-    out = stylingRegex.replace(out) { it.groupValues[1] }
+    val overlineRegex = Regex("""\\(?:overline|bar)\{([^{}]+)\}""")
+    out = overlineRegex.replace(out) { "${it.groupValues[1].trim()}̄" }
 
+    // 11. Comprehensive token replacements
     val replacements = listOf(
+        // Trigonometry
+        "\\arcsin" to "arcsen",
+        "\\arcsen" to "arcsen",
+        "\\arccos" to "arccos",
+        "\\arctan" to "arctan",
+        "\\arctg" to "arctan",
+        "\\sinh" to "senh",
+        "\\cosh" to "cosh",
+        "\\tanh" to "tanh",
+        "\\sin" to "sen",
+        "\\sen" to "sen",
+        "\\cos" to "cos",
+        "\\tan" to "tan",
+        "\\tg" to "tan",
+        "\\cot" to "cot",
+        "\\ctg" to "cot",
+        "\\sec" to "sec",
+        "\\csc" to "csc",
+        "\\cosec" to "csc",
+
+        // Functions & Calculus
+        "\\ln" to "ln",
+        "\\log" to "log",
+        "\\exp" to "exp",
+        "\\lim" to "lím",
+        "\\det" to "det",
+        "\\deg" to "°",
+
+        // Arrows & Relations
         "\\rightleftharpoons" to "⇌",
         "\\longrightarrow" to "→",
         "\\rightarrow" to "→",
         "\\leftarrow" to "←",
+        "\\to" to "→",
         "\\Rightarrow" to "⇒",
         "\\Leftrightarrow" to "⇔",
+        "\\leftrightarrow" to "↔",
         "\\implies" to "⇒",
         "\\iff" to "⇔",
+
+        // Math Operators & Comparison
         "\\times" to "×",
         "\\cdot" to "·",
         "\\div" to "÷",
@@ -1088,20 +1296,17 @@ private fun replaceLatexTokens(input: String): String {
         "\\forall" to "∀",
         "\\exists" to "∃",
         "\\nabla" to "∇",
+        "\\partial" to "∂",
         "\\hbar" to "ℏ",
         "\\circ" to "°",
         "\\degree" to "°",
         "\\angle" to "∠",
         "\\triangle" to "△",
-        "\\Delta" to "Δ",
-        "\\Sigma" to "Σ",
-        "\\Omega" to "Ω",
-        "\\Gamma" to "Γ",
-        "\\Theta" to "Θ",
-        "\\Lambda" to "Λ",
-        "\\Pi" to "Π",
-        "\\Phi" to "Φ",
-        "\\Psi" to "Ψ",
+        "\\sum" to "∑",
+        "\\prod" to "∏",
+        "\\int" to "∫",
+
+        // Greek Lowercase
         "\\alpha" to "α",
         "\\beta" to "β",
         "\\gamma" to "γ",
@@ -1111,6 +1316,8 @@ private fun replaceLatexTokens(input: String): String {
         "\\zeta" to "ζ",
         "\\eta" to "η",
         "\\theta" to "θ",
+        "\\vartheta" to "θ",
+        "\\iota" to "ι",
         "\\kappa" to "κ",
         "\\lambda" to "λ",
         "\\mu" to "μ",
@@ -1118,18 +1325,36 @@ private fun replaceLatexTokens(input: String): String {
         "\\xi" to "ξ",
         "\\pi" to "π",
         "\\rho" to "ρ",
+        "\\varrho" to "ρ",
         "\\sigma" to "σ",
+        "\\varsigma" to "σ",
         "\\tau" to "τ",
+        "\\upsilon" to "υ",
         "\\varphi" to "φ",
         "\\phi" to "φ",
+        "\\chi" to "χ",
         "\\psi" to "ψ",
         "\\omega" to "ω",
-        "\\sum" to "∑",
-        "\\prod" to "∏",
-        "\\int" to "∫",
-        "\\partial" to "∂",
+
+        // Greek Uppercase
+        "\\Gamma" to "Γ",
+        "\\Delta" to "Δ",
+        "\\Theta" to "Θ",
+        "\\Lambda" to "Λ",
+        "\\Xi" to "Ξ",
+        "\\Pi" to "Π",
+        "\\Sigma" to "Σ",
+        "\\Upsilon" to "Υ",
+        "\\Phi" to "Φ",
+        "\\Psi" to "Ψ",
+        "\\Omega" to "Ω",
+
+        // Dots & Ellipses
         "\\ldots" to "…",
         "\\cdots" to "⋯",
+        "\\dots" to "…",
+
+        // Delimiters & Spacing
         "\\left(" to "(",
         "\\right)" to ")",
         "\\left[" to "[",
@@ -1140,13 +1365,17 @@ private fun replaceLatexTokens(input: String): String {
         "\\right|" to "|",
         "\\{" to "{",
         "\\}" to "}",
+        "\\ " to " ",
         "\\," to " ",
         "\\;" to " ",
+        "\\:" to " ",
         "\\quad" to "  ",
+        "\\qquad" to "   ",
         "\\!" to ""
     )
     replacements.forEach { (token, symbol) ->
         out = out.replace(token, symbol)
     }
+
     return out.replace("<->", "⇌").replace("->", "→")
 }

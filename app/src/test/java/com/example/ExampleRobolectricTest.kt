@@ -1715,6 +1715,8 @@ class ExampleRobolectricTest {
             vm.uiState.value.aiExercise != null
         }
         composeTestRule.waitForIdle()
+        composeTestRule.onNode(hasScrollToIndexAction())
+            .performScrollToNode(hasTestTag("whiteboard_ai_exercise_box"))
         composeTestRule.onNodeWithTag("whiteboard_ai_exercise_box").assertIsDisplayed()
         composeTestRule.onNode(hasScrollToIndexAction())
             .performScrollToNode(hasTestTag("whiteboard_procedure_input"))

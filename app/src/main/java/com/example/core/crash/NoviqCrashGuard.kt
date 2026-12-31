@@ -58,15 +58,28 @@ object NoviqCrashGuard {
         runCatching {
             val root = generateSequence(throwable) { it.cause }.lastOrNull() ?: throwable
             val summary = "${root.javaClass.simpleName}: ${root.message?.take(180).orEmpty().ifBlank { "Error inesperado de inicio" }}"
-            val traceSnippet = root.stackTrace
-                .take(8)
-                .joinToString("\n") { "at ${it.className.substringAfterLast('.')}.${it.methodName}(${it.fileName}:${it.lineNumber})" }
+            val formattedFrames = root.stackTrace
+                .take(32)
+                .map { "at ${it.className.substringAfterLast('.')}.${it.methodName}(${it.fileName ?: "?"}:${it.lineNumber})" }
+            val appFrames = root.stackTrace
+                .filter { it.className.startsWith("com.example.") }
+                .take(5)
+                .map { "at ${it.className.substringAfterLast('.')}.${it.methodName}(${it.fileName ?: "?"}:${it.lineNumber})" }
+                .filter { it !in formattedFrames }
+            val traceSnippet = formattedFrames.joinToString("\n")
             val detail = buildString {
-                append("Noviq v17.6.5\n")
+                append("Noviq v${com.example.BuildConfig.VERSION_NAME}\n")
                 append(summary)
                 if (traceSnippet.isNotBlank()) {
                     append("\n")
                     append(traceSnippet)
+                }
+                if (appFrames.isNotEmpty()) {
+                    append("\n---")
+                    appFrames.forEach { appFrame ->
+                        append("\nApp: ")
+                        append(appFrame)
+                    }
                 }
             }
             context.applicationContext

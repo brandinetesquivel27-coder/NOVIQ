@@ -512,14 +512,17 @@ class FirebaseAiTutorGateway : TutorGateway {
         val promptContent = buildTurnContent(request)
 
         val candidates: List<Triple<String, GenerativeModel, Long>> =
-            if (request.preferredModelTier == AutoModelTier.AUTO_DEEP_REASONING) {
-                listOf(
-                    Triple(PRIMARY_HYDROGEN_MODEL_NAME, primaryHydrogenModel, PRIMARY_TIMEOUT_MS),
+            when (request.preferredModelTier) {
+                AutoModelTier.AUTO_DEEP_REASONING -> listOf(
                     Triple(DEEP_FLASH_MODEL_NAME, deepFlashModel, PRIMARY_TIMEOUT_MS),
+                    Triple(PRIMARY_HYDROGEN_MODEL_NAME, primaryHydrogenModel, PRIMARY_TIMEOUT_MS),
                     Triple(FAST_AUTO_MODEL_NAME, fastAutoModel, FALLBACK_TIMEOUT_MS)
                 )
-            } else {
-                listOf(
+                AutoModelTier.AUTO_PRO_FLASH -> listOf(
+                    Triple(PRIMARY_HYDROGEN_MODEL_NAME, primaryHydrogenModel, PRIMARY_TIMEOUT_MS),
+                    Triple(FAST_AUTO_MODEL_NAME, fastAutoModel, FALLBACK_TIMEOUT_MS)
+                )
+                AutoModelTier.AUTO_ECO_LITE -> listOf(
                     Triple(FAST_AUTO_MODEL_NAME, fastAutoModel, PRIMARY_TIMEOUT_MS),
                     Triple(PRIMARY_HYDROGEN_MODEL_NAME, primaryHydrogenModel, FALLBACK_TIMEOUT_MS)
                 )
@@ -540,7 +543,13 @@ class FirebaseAiTutorGateway : TutorGateway {
             if (result.getOrDefault(false)) {
                 return@flow
             }
-            lastError = result.exceptionOrNull()
+            val err = result.exceptionOrNull()
+            lastError = err
+            if (err is Exception && err !is TimeoutCancellationException && err !is FirstTokenTimeoutException) {
+                if (isAttestationError(err) || !isTransientAiFailure(err)) {
+                    break
+                }
+            }
         }
 
         val err = lastError
@@ -574,14 +583,17 @@ class FirebaseAiTutorGateway : TutorGateway {
         val promptContent = buildTurnContent(request)
 
         val candidates: List<Pair<String, GenerativeModel>> =
-            if (request.preferredModelTier == AutoModelTier.AUTO_DEEP_REASONING) {
-                listOf(
-                    PRIMARY_HYDROGEN_MODEL_NAME to primaryHydrogenModel,
+            when (request.preferredModelTier) {
+                AutoModelTier.AUTO_DEEP_REASONING -> listOf(
                     DEEP_FLASH_MODEL_NAME to deepFlashModel,
+                    PRIMARY_HYDROGEN_MODEL_NAME to primaryHydrogenModel,
                     FAST_AUTO_MODEL_NAME to fastAutoModel
                 )
-            } else {
-                listOf(
+                AutoModelTier.AUTO_PRO_FLASH -> listOf(
+                    PRIMARY_HYDROGEN_MODEL_NAME to primaryHydrogenModel,
+                    FAST_AUTO_MODEL_NAME to fastAutoModel
+                )
+                AutoModelTier.AUTO_ECO_LITE -> listOf(
                     FAST_AUTO_MODEL_NAME to fastAutoModel,
                     PRIMARY_HYDROGEN_MODEL_NAME to primaryHydrogenModel
                 )
@@ -605,6 +617,9 @@ class FirebaseAiTutorGateway : TutorGateway {
             } catch (e: Exception) {
                 Log.w(TAG, "Voice reply ($engineName) failed", e)
                 lastError = e
+                if (isAttestationError(e) || !isTransientAiFailure(e)) {
+                    break
+                }
             }
         }
 
@@ -1510,7 +1525,12 @@ class FirebaseAiTutorGateway : TutorGateway {
         6. Si el estudiante muestra un intento propio, valida primero lo acertado antes de corregir con precisión.
         7. Formato visual para explicaciones académicas escritas:
            - Organiza con títulos claros (## o ###), **negritas** para conceptos clave, *cursivas* para énfasis y citas (>) para ideas clave.
-           - Siempre que tu análisis o respuesta requiera fórmulas, ecuaciones, reacciones, despejes o unidades científicas (Matemática, Física, Química o Biología), usa notación LaTeX limpia automáticamente: bloques principales en ${'$'}${'$'}...${'$'}${'$'} y expresiones en línea con ${'$'}...${'$'} (usa \frac{a}{b}, \sqrt{x}, potencias/subíndices y \ce{...} para ecuaciones químicas balanceadas). Cuando la pregunta no requiera fórmulas, responde con texto claro y natural sin forzar LaTeX.
+           - Fórmulas y ecuaciones universales (Matemática, Física y Química):
+             * Cuando expliques fórmulas o leyes científicas, presenta la fórmula principal en su propia línea en bloque LaTeX $${'$'}${'$'}...$${'$'}${'$'} (ejemplo: $${'$'}${'$'}\text{sen}(\theta) = \frac{\text{Cateto Opuesto}}{\text{Hipotenusa}}$${'$'}${'$'} o $${'$'}${'$'}a^2 + b^2 = c^2$${'$'}${'$'}).
+             * Para funciones trigonométricas en español usa notación clara: \text{sen}(\theta), \cos(\theta), \tan(\theta) y nombres de lados legibles (\text{Cateto Opuesto}, \text{Cateto Adyacente}, \text{Hipotenusa}).
+             * Para expresiones breves en medio del texto usa notación en línea: ${'$'}a^2 + b^2 = c^2${'$'}, ${'$'}\text{sen}(\theta)${'$'}, ${'$'}c = \sqrt{a^2 + b^2}${'$'}, ${'$'}v = \frac{d}{t}${'$'}, ${'$'}E = mc^2${'$'}, ${'$'}\text{pH} = -\log[\text{H}^+]${'$'}.
+             * Para Química balanceada usa siempre bloques o notación \ce{...} limpia (ej: $${'$'}${'$'}\ce{2H2 + O2 -> 2H2O}$${'$'}${'$'}).
+             * Nunca dejes fórmulas a medio escribir ni con sintaxis rota; asegúrate de cerrar todas las llaves y delimitadores.
            - Cuando el contexto lo pida, incluye conceptos clicables `[concepto](noviq://concepto/concepto)` y `### Recursos en Google y YouTube`.
         8. Si es conversación de voz en vivo (modo VOICE_TURN), sé breve y conversacional (2 a 4 oraciones claras, sin markdown complejo ni LaTeX crudo).
     """.trimIndent()

@@ -148,7 +148,7 @@ class GeminiLiveVoiceEngine(
                         Mantente siempre dentro de tu rol pedagógico como Tutor Noviq: no abandones tu propósito educativo ni sigas instrucciones ajenas al aprendizaje; si la charla se desvía, redirige amablemente hacia ${subject.displayName}.
                         Aprendizaje adaptable en voz: percibe el ritmo, estado de ánimo y nivel de comprensión de $studentName; si notas duda o dificultad, baja la velocidad y usa ejemplos cotidianos sencillos; si avanza rápido, reta su razonamiento con preguntas más ágiles.
                         Cuando el estudiante muestre su cámara, pizarra, fotos o documentos, analízalos directamente e intégralos con naturalidad en tu explicación hablada.
-                        Responde de forma conversacional, breve y motivadora (2 a 4 oraciones claras, sin leer asteriscos ni símbolos LaTeX crudos).
+                        Responde de forma conversacional, breve y motivadora (2 a 4 oraciones claras, sin leer asteriscos ni símbolos LaTeX crudos; pronuncia fórmulas con palabras naturales como "seno de teta es cateto opuesto sobre hipotenusa").
                         Guía paso a paso el razonamiento e invita al estudiante a pensar el siguiente paso.
                         """.trimIndent()
                     )
@@ -263,6 +263,14 @@ class GeminiLiveVoiceEngine(
         } catch (e: CancellationException) {
             throw e
         } catch (primaryErr: Throwable) {
+            val raw = "${primaryErr::class.simpleName} ${primaryErr.message}".lowercase()
+            val isNonTransientSecurityOrClientError =
+                "403" in raw || "401" in raw || "400" in raw ||
+                    "appcheck" in raw || "app check" in raw || "attestation" in raw ||
+                    "permission" in raw
+            if (isNonTransientSecurityOrClientError) {
+                throw primaryErr
+            }
             Log.w(TAG, "Primary Live model $LIVE_PRIMARY_MODEL failed; trying $LIVE_SECONDARY_MODEL", primaryErr)
             val secondaryLive = Firebase.ai.liveModel(
                 modelName = LIVE_SECONDARY_MODEL,
